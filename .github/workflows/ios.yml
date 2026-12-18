@@ -1,0 +1,65 @@
+# 아이폰 앱 파일(.ipa) 만들기. GitHub 의 무료 맥 서버에서 돈다.
+# ios 폴더가 바뀌어 올라오면 자동으로, 또는 Actions 화면의 [Run workflow] 로 직접 돌린다.
+# 서명은 하지 않는다 → 받은 .ipa 를 Sideloadly 가 내 애플 계정으로 서명해서 아이폰에 넣는다.
+# 실패하면: 실행 화면 맨 아래 'Summary' 에 컴파일 오류·규칙 점검 실패만 모여 있고, build-log 파일에 전체 기록이 있다.
+name: 아이폰 앱 만들기
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+concurrency:
+  group: ios
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15            # 고정 (macos-latest 는 Xcode 가 예고 없이 바뀜). 이 이미지가 없어지면 macos-26 으로
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 도구 버전
+        run: xcodebuild -version && swift --version
+
+      - name: 1) 규칙 점검 (본문·캡션·백업 모양이 웹과 같은지)
+        run: |
+          set -o pipefail
+          swiftc -swift-version 5 -O -target "$(uname -m)-apple-macos13" -o "$RUNNER_TEMP/check" ios/BlogDoumi/Core/*.swift ios/Checks/main.swift 2>&1 | tee check.log
+          "$RUNNER_TEMP/check" 2>&1 | tee -a check.log
+
+      - run: brew install xcodegen
+
+      - name: 2) 앱 만들기
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodegen
+          xcodebuild -project BlogDoumi.xcodeproj -target BlogDoumi -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" build 2>&1 | tee build.log
+          plutil -p build/Release-iphoneos/BlogDoumi.app/Info.plist
+          mkdir Payload
+          cp -R build/Release-iphoneos/BlogDoumi.app Payload/
+          zip -qr BlogDoumi.ipa Payload
+
+      - name: 오류만 모아 보기
+        if: failure()
+        run: |
+          {
+            echo "## 고칠 오류 (파일:줄:칸: 내용)"
+            echo '```'
+            cat check.log ios/build.log 2>/dev/null | grep -E "(error|실패|정답 파일 없음|Assertion failed|Fatal error)" | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: |
+            check.log
+            ios/build.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlogDoumi-ipa
+          path: ios/BlogDoumi.ipa
