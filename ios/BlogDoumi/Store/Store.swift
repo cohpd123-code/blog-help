@@ -1,0 +1,563 @@
+// 앱 상태 전부. 설계 문서 §7.4 (이름·인자 그대로), 동작은 화면명세 2·3·8·12·13·14·15·17·18·19장.
+// 글은 struct 배열, 늘 id 로 찾는다. 서버 작업·시작·사진 줄이기는 Store+Jobs.swift.
+import SwiftUI
+import PhotosUI
+import UIKit
+
+enum PostTab { case info, draft }
+struct ToastMsg: Equatable { let id = UUID(); let text: String; let ms: Int }
+struct ConfirmMsg: Identifiable { let id = UUID(); let text: String; let yes: String; let danger: Bool; let action: () -> Void }
+struct ShareItem: Identifiable { let id = UUID(); let urls: [URL] }
+struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day: Date }
+
+@MainActor final class Store: ObservableObject {
+    @Published var posts: [Post] = []
+    @Published var curID: String? = nil
+    @Published var tab: PostTab = .info
+    @Published var sel: Int? = nil
+    @Published var mSel: Int? = nil
+    @Published var shipOpen = false
+    @Published var needLogin = false
+    @Published var loginError = ""
+    @Published var toast: ToastMsg? = nil
+    @Published var confirm: ConfirmMsg? = nil          // 글 지우기 (PostScreen 의 .alert)
+    @Published var copyConfirm = false                 // 표시 문구 없이 복사 (ShipSheet 안의 .alert)
+    @Published var askText = ""
+    @Published var askFocus = 0
+    @Published var preparing: Set<String> = []         // 사진을 줄이는 중인 글
+    @Published var reelProgress: Double? = nil
+    @Published var playKey = 0
+    @Published var feelFocus = 0
+    @Published var tick = 0                            // Store 는 올리지 않음 (§7.6-4: Dock 이 Timer.publish 로 직접)
+    @Published var picking = false
+    @Published var pickItems: [PhotosPickerItem] = []
+    @Published var share: ShareItem? = nil
+    @Published var deadline: DeadlineItem? = nil
+    @Published var coachDone: Set<String> = []
+    @Published var coachOff = false
+    @Published var server = ""
+    @Published var lastBackup: Int? = nil
+    var pendingOpen: String? = nil                     // twin 이 만든 글, 시트가 닫힌 뒤 openPending() 이 연다
+
+    // 내부 상태 (Store+Jobs 도 씀)
+    var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
+    var polling: Set<String> = []
+    var loadFailed = 0
+    var booted = false
+    var pickFor: String? = nil
+    private var saveTasks: [String: Task<Void, Never>] = [:]
+    private var toastTask: Task<Void, Never>? = nil
+    private let defaults = UserDefaults.standard
+
+    init() {
+        let d = UserDefaults.standard
+        coachDone = Set(Store.jsonStrings(d.string(forKey: "coachDone")))
+        coachOff = d.string(forKey: "coach") == "off"
+        server = API.base.absoluteString
+        if let s = d.string(forKey: "lastBackup") { lastBackup = Int(s) } else if let n = d.object(forKey: "lastBackup") as? Int { lastBackup = n }
+    }
+
+    // ---------- 찾기·저장 ----------
+    var cur: Post? { curID.flatMap { id in posts.first { $0.id == id } } }
+    var nowMs: Int { Int(Date().timeIntervalSince1970 * 1000) }
+    func post(_ id: String) -> Post? { posts.first { $0.id == id } }
+
+    // 배열 안 글을 바꾸고 저장 (soon 이면 0.4초 뒤)
+    func edit(_ id: String, soon: Bool = false, _ change: (inout Post) -> Void) {
+        guard let i = posts.firstIndex(where: { $0.id == id }) else { return }
+        change(&posts[i])
+        if soon { saveSoon(id) } else { saveNow(id) }
+    }
+
+    func saveNow(_ id: String) {
+        saveTasks[id]?.cancel()
+        saveTasks[id] = nil
+        guard let i = posts.firstIndex(where: { $0.id == id }) else { return }
+        posts[i].updated = nowMs
+        do { try Disk.write(posts[i]) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000) }
+    }
+
+    func saveSoon(_ id: String) {   // §7.6-3: 글마다 Task 하나
+        saveTasks[id]?.cancel()
+        saveTasks[id] = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            self.saveNow(id)
+        }
+    }
+
+    func flushPendingSaves() {   // 기다리는 지연 저장을 지금 바로
+        for id in Array(saveTasks.keys) { saveNow(id) }
+    }
+
+    func show(_ text: String, _ ms: Int = 2600) {   // 새 토스트가 오면 바로 교체
+        let t = ToastMsg(text: text, ms: ms)
+        toast = t
+        toastTask?.cancel()
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(max(ms, 0)) * 1_000_000)
+            guard !Task.isCancelled else { return }
+            if self.toast?.id == t.id { self.toast = nil }
+        }
+    }
+
+    func failMsg(_ e: Error) -> String {   // 서버명세 1.1 문구. 401 이면 로그인 화면
+        guard let f = e as? API.Fail else { return "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요." }
+        if f.status == 401 { needLogin = true }
+        return f.message
+    }
+
+    func busy() -> Bool { cur?.job != nil }
+    private func blocked() -> Bool {   // BUSY_OK 밖 동작의 첫 줄
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return true }
+        return false
+    }
+
+    // ---------- 설정값 (§5.5) ----------
+    static func jsonStrings(_ s: String?) -> [String] {
+        guard let s = s, let v = try? JSONDecoder().decode([String].self, from: Data(s.utf8)) else { return [] }
+        return v
+    }
+    private func setJSON<T: Encodable>(_ v: T, _ key: String) {
+        if let d = try? JSONEncoder().encode(v), let s = String(data: d, encoding: .utf8) { defaults.set(s, forKey: key) }
+    }
+    func styles() -> [String: [String: String]] {
+        guard let s = defaults.string(forKey: "style"),
+              let v = try? JSONDecoder().decode([String: [String: String]].self, from: Data(s.utf8)) else { return [:] }
+        return v
+    }
+    func styleOf(_ p: Post) -> [String] { Rules.styleOf(styles(), p) }
+    func learnStyle(_ p: Post, _ q: String) {
+        var all = styles()
+        if Rules.learnStyle(&all, key: Rules.styleKey(p), q: q) { setJSON(all, "style") }
+    }
+
+    // ---------- 글 열기·만들기·지우기 ----------
+    func makePost() -> Post {   // 화면명세 2-1 newPost 의 처음 모양 (배열에는 아직 안 넣음)
+        let last = posts.first?.info ?? Info()
+        let lc = defaults.string(forKey: "lastChannel") ?? ""
+        var info = Info()
+        info["채널"] = !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
+        info["유형"] = last["유형"].isEmpty ? "체험단" : last["유형"]
+        info["분야"] = last["분야"]
+        info["플랫폼"] = last["플랫폼"]
+        let now = nowMs
+        return Post(id: Rules.uid(), created: now, updated: now, info: info)
+    }
+
+    func newPost() {
+        coachNext("new")   // 안내한 버튼을 실제로 누르면 그 단계 완료
+        wake()
+        let p = makePost()
+        posts.insert(p, at: 0)
+        saveNow(p.id)
+        open(p.id)
+        pickFor = p.id
+        Task {   // 화면 이동과 고르기 창이 겹치지 않게
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            self.picking = true
+        }
+    }
+
+    func open(_ id: String?) {
+        guard id != curID else { return }
+        if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
+        let target = id.flatMap { post($0) }
+        curID = target?.id
+        sel = nil
+        mSel = nil
+        tab = target?.draft != nil ? .draft : .info
+        if let p = target, p.draft != nil, p.dirty {
+            Task { _ = await self.recheck(p.id); self.saveNow(p.id) }
+        }
+    }
+
+    func back() { open(nil) }
+
+    func delete() {
+        guard let p = cur else { return }
+        let id = p.id
+        confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 되살릴 수 없어요.", yes: "지우기", danger: true) {
+            Task { @MainActor in self.removeNow(id) }
+        }
+    }
+
+    func removeNow(_ id: String) {
+        let gone = post(id)?.media ?? []
+        saveTasks[id]?.cancel()
+        saveTasks[id] = nil
+        reqs[id] = nil
+        posts.removeAll { $0.id == id }
+        Disk.removePost(id)
+        Disk.removeMedia(gone, keepingFor: posts, loadFailed: loadFailed)
+        if curID == id { curID = nil; sel = nil; mSel = nil }
+    }
+
+    // ---------- 탭·사진 격자 ----------
+    func setTab(_ t: PostTab) {
+        guard let p = cur else { return }
+        if t == .draft && p.draft == nil { return }
+        tab = t
+        sel = nil
+        if t == .draft && p.dirty {
+            let id = p.id
+            Task { _ = await self.recheck(id); self.saveNow(id) }
+        }
+    }
+
+    func pick() {
+        wake()
+        pickFor = curID
+        picking = true
+    }
+
+    func pickMore() {
+        if blocked() { return }
+        wake()
+        tab = .info
+        pickFor = curID
+        picking = true
+    }
+
+    func msel(_ i: Int) {
+        guard let id = curID else { return }
+        if let m = mSel, m != i {   // 두 번째로 누른 자리로 옮기기
+            edit(id) { p in
+                guard m < p.media.count, i < p.media.count else { return }
+                let x = p.media.remove(at: m)
+                p.media.insert(x, at: i)
+                if p.draft != nil { p.mediaChanged = true }
+            }
+            mSel = nil
+        } else {
+            mSel = (mSel == i) ? nil : i
+        }
+    }
+
+    func mdel() {
+        if blocked() { return }
+        guard let id = curID, let m = mSel, let p = post(id), m < p.media.count else { return }
+        let gone = p.media[m]
+        edit(id) { q in
+            q.media.remove(at: m)
+            if q.draft != nil { q.mediaChanged = true }
+        }
+        mSel = nil
+        Disk.removeMedia([gone], keepingFor: posts, loadFailed: loadFailed)
+    }
+
+    func feel() {
+        if blocked() { return }
+        feelFocus += 1
+    }
+
+    // ---------- 입력 (화면명세 18장) ----------
+    func setField(_ k: String, _ v: String) {
+        guard let id = curID, let p = post(id) else { return }
+        let t = Rules.jsTrim(v)
+        if p.info[k] == t { return }
+        edit(id, soon: true) { q in
+            q.info[k] = t
+            if q.draft != nil { q.dirty = true }
+        }
+    }
+
+    func setRadio(_ k: String, _ v: String) {
+        guard let id = curID else { return }
+        if k == "채널" { defaults.set(v, forKey: "lastChannel") }   // 다음 새 글도 같은 곳으로
+        edit(id) { q in
+            q.info[k] = v
+            if q.draft != nil { q.dirty = true }
+        }
+    }
+
+    func toggleChip(_ c: String) {
+        guard let id = curID else { return }
+        edit(id, soon: true) { q in
+            if let i = q.info.chips.firstIndex(of: c) { q.info.chips.remove(at: i) } else { q.info.chips.append(c) }
+        }
+    }
+
+    // ---------- 초안 화면 ----------
+    func prefill(_ s: String) {
+        if blocked() { return }
+        askText = s
+        askFocus += 1
+    }
+
+    func blk(_ i: Int) { if sel != i { sel = i } }
+
+    func cut(_ i: Int, text: Bool) {
+        if blocked() { return }
+        guard let id = curID, let old = post(id)?.draft, i >= 0, i < old.blocks.count else { return }
+        var d = old
+        if text { d.blocks[i].text = "" } else { d.blocks[i].media = nil }
+        if d.blocks[i].text.isEmpty && (d.blocks[i].media ?? 0) == 0 { d.blocks.remove(at: i) }
+        d.revision += 1
+        sel = nil
+        let next = d   // Task 안에서는 var 를 잡지 않음
+        Task {
+            if await self.recheck(id, with: next) {
+                self.edit(id) { q in
+                    q.prevDraft = old
+                    q.undone = false
+                    q.copied = false; q.copiedText = false; q.titleCopied = false   // savedPhotos 는 안 지움 (웹 그대로)
+                }
+                self.show("뺐어요 · 되돌리기로 다시 살릴 수 있어요")
+            } else {
+                self.saveNow(id)
+            }
+        }
+    }
+
+    func undo() {
+        if blocked() { return }
+        guard let id = curID, post(id)?.prevDraft != nil else { return }
+        edit(id) { q in
+            let d = q.draft
+            q.draft = q.prevDraft
+            q.prevDraft = d
+            q.undone.toggle()
+        }
+        Task {
+            _ = await self.recheck(id)
+            self.saveNow(id)
+            self.show(self.post(id)?.undone == true ? "한 단계 되돌렸어요" : "다시 앞으로 돌렸어요")
+        }
+    }
+
+    func forgetStyle() {
+        if blocked() { return }
+        guard let p = cur else { return }
+        var all = styles()
+        all.removeValue(forKey: Rules.styleKey(p))
+        setJSON(all, "style")
+        objectWillChange.send()   // 말투는 @Published 가 아니라 직접 알림
+        show("기억한 말투를 지웠어요")
+    }
+
+    func cal() {
+        if blocked() { return }
+        guard let p = cur, let day = Rules.dayDate(p.info["마감일"]) else { return }
+        deadline = DeadlineItem(title: Rules.calTitle(p.info), day: day)
+    }
+
+    func reelPlay() {
+        if blocked() { return }
+        playKey += 1
+    }
+
+    // ---------- 옮기기 창 (화면명세 12장) ----------
+    func ship() {
+        coachNext("ship")
+        guard let p = cur, p.draft != nil else { return }
+        if !p.dirty { shipOpen = true; return }
+        let id = p.id
+        Task {   // dirty 면 먼저 다시 검사, 실패하면 오류 상자만
+            let ok = await self.recheck(id)
+            self.saveNow(id)
+            if ok && self.curID == id { self.shipOpen = true }
+        }
+    }
+
+    func closeShip() { shipOpen = false }
+
+    func copyTitle() {
+        guard let p = cur, let d = p.draft else { return }
+        UIPasteboard.general.string = d.title
+        edit(p.id) { $0.titleCopied = true }
+        show("제목을 복사했어요 · 네이버 제목 칸에 붙여넣으세요", 4000)
+        openURL("https://blog.naver.com/GoBlogWrite.naver")
+    }
+
+    func copyText(confirmed: Bool = false) {
+        guard let p = cur, let d = p.draft else { return }
+        if Rules.needsCopyConfirm(p.warns) && !confirmed { copyConfirm = true; return }
+        let reel = d.isReels, what = reel ? "캡션" : "본문", again = p.copiedText
+        UIPasteboard.general.string = reel ? Rules.exportCaption(d) : Rules.exportText(d)
+        edit(p.id) { q in q.copiedText = true; q.copied = true }
+        show(again ? "\(what)을 다시 복사했어요"
+             : reel ? "캡션을 복사했어요 · 인스타 캡션 칸에 붙여넣으세요" : "본문을 복사했어요 · 네이버 본문 칸에 붙여넣으세요", 4000)
+    }
+
+    func saveUrl(_ v: String) {
+        guard let p = cur else { return }
+        let t = Rules.jsTrim(v), reel = p.draft?.isReels == true
+        if reel ? !Rules.isInstaURL(t) : !Rules.isNaverURL(t) {
+            show(reel ? "인스타 릴스 주소를 넣어 주세요 (instagram.com/…)" : "네이버 블로그 글 주소를 넣어 주세요 (blog.naver.com/…)", 5000)
+            return
+        }
+        let now = nowMs
+        edit(p.id) { q in q.url = t; q.doneAt = now }
+        show("발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요", 4000)
+    }
+
+    func copyUrl() {
+        guard let p = cur, !p.url.isEmpty else { return }
+        UIPasteboard.general.string = p.url
+        show("글 주소를 복사했어요", 4000)
+    }
+
+    func submit() {
+        if blocked() { return }
+        guard let p = cur, !p.url.isEmpty, let site = Rules.siteURL(p.info["플랫폼"]) else { return }
+        UIPasteboard.general.string = p.url
+        show("글 주소를 복사했어요 · 체험단 사이트에서 [리뷰 등록]에 붙여넣으세요", 6000)
+        openURL(site)
+    }
+
+    func twin() {   // 사진·정보를 그대로 가져와 다른 채널 글을 하나 더 만든다
+        if blocked() { return }
+        guard let p = cur, let d = p.draft else { return }
+        var r = makePost()
+        r.media = p.media
+        var info = p.info
+        info["채널"] = d.isReels ? "블로그" : "인스타"
+        r.info = info
+        posts.insert(r, at: 0)
+        saveNow(r.id)
+        pendingOpen = r.id
+        shipOpen = false   // 시트가 닫힌 뒤 onDismiss → openPending()
+        let ig = info["채널"] == "인스타"
+        show("\(ig ? "인스타 릴스" : "블로그 글")용 새 글을 만들었어요 · 아래 [\(ig ? "릴스 초안" : "초안") 만들기]를 누르세요", 5000)
+    }
+
+    func openPending() {
+        guard let id = pendingOpen else { return }
+        pendingOpen = nil
+        open(id)
+        tab = .info
+    }
+
+    func savePhotos() {
+        guard let p = cur, p.draft != nil else { return }
+        let id = p.id
+        Task {
+            guard await Saver.canSave() else {
+                self.show("사진 앱 저장이 꺼져 있어요. 설정 → 블로그도우미 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+                return
+            }
+            self.show("사진 위치정보를 지우는 중…", 20000)
+            let r = await Saver.exportFiles(p)
+            self.show(r.kept > 0 ? "\(r.kept)장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)" : "위치정보를 지웠어요", 4000)
+            do {
+                try await Saver.toPhotos(r.urls)
+                self.edit(id) { $0.savedPhotos = true }
+            } catch {
+                self.show("사진 저장이 막혔어요. 다시 눌러 주세요")
+            }
+        }
+    }
+
+    func reelSave() {
+        if blocked() { return }
+        guard reelProgress == nil, let p = cur, let d = p.draft else { return }
+        let id = p.id
+        let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }   // d.media 순서
+        show("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        reelProgress = 0
+        UIApplication.shared.isIdleTimerDisabled = true
+        Task {
+            await self.makeReel(id, d, sources: sources, name: Rules.reelFileName(p.info))
+            UIApplication.shared.isIdleTimerDisabled = false
+            self.reelProgress = nil
+        }
+    }
+
+    private func makeReel(_ id: String, _ d: Draft, sources: [MediaItem?], name: String) async {
+        let url: URL
+        do {
+            url = try await Reel.makeMP4(d, sources: sources, name: name, progress: { v in
+                Task { @MainActor in self.reelProgress = v }
+            })
+        } catch {
+            show("영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
+            return
+        }
+        guard await Saver.canSave() else {
+            show("사진 앱 저장이 꺼져 있어요. 설정 → 블로그도우미 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+            return
+        }
+        do {
+            try await Saver.toPhotos([url])
+            edit(id) { $0.savedPhotos = true }
+            show("릴스 영상을 저장했어요", 6000)
+        } catch {
+            show("사진 저장이 막혔어요. 다시 눌러 주세요")
+        }
+    }
+
+    // ---------- 백업 (§5.3) ----------
+    func backup() {
+        guard !posts.isEmpty else { return }
+        do {
+            let data = try Backup.make(posts)
+            let url = Disk.tempURL(Backup.fileName(Date()))
+            try data.write(to: url, options: .atomic)
+            share = ShareItem(urls: [url])
+            let now = nowMs
+            lastBackup = now
+            defaults.set(String(now), forKey: "lastBackup")
+            show("글 \(posts.count)개를 백업 파일로 받았어요", 4000)
+        } catch {
+            show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000)
+        }
+    }
+
+    func restore(_ url: URL) {
+        guard let data = try? Data(contentsOf: url), let r = try? Backup.merge(data, into: posts) else {
+            show("블로그도우미 백업 파일이 아니에요", 5000)
+            return
+        }
+        var failed = false
+        for p in r.changed {   // 바뀐 글만 파일로 (updated 는 파일 값 그대로)
+            do { try Disk.write(p) } catch { failed = true }
+        }
+        posts = r.posts
+        if failed { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); return }
+        show(r.n > 0 ? "글 \(r.n)개를 불러왔어요. 사진은 다시 골라 주세요 (사진이 바뀌면 초안을 다시 만들어야 해요)"
+             : "새로 불러올 글이 없었어요 (이미 같은 글이 있음)", 5000)
+    }
+
+    // ---------- 따라하기 (§5.11) ----------
+    func tour() {
+        coachDone = []
+        coachOff = false
+        defaults.removeObject(forKey: "coachDone")
+        defaults.removeObject(forKey: "coach")
+        if curID != nil { back() }
+    }
+
+    func coachNext(_ id: String) {
+        guard !coachDone.contains(id) else { return }
+        coachDone.insert(id)
+        setJSON(Array(coachDone), "coachDone")
+    }
+
+    func coachOffNow() {
+        coachOff = true
+        defaults.set("off", forKey: "coach")
+        show("따라하기를 껐어요. 목록 위 [따라하기]로 다시 볼 수 있어요", 4000)
+    }
+
+    // ---------- 서버 주소·바깥 열기 ----------
+    func setServer(_ v: String) {
+        var s = Rules.jsTrim(v)
+        while s.hasSuffix("/") { s.removeLast() }
+        guard s.range(of: "^https?://", options: .regularExpression) != nil else {
+            show("주소는 https:// 로 시작해야 해요", 4000)
+            return
+        }
+        defaults.set(s, forKey: "server")
+        server = s
+        show("서버 주소를 바꿨어요", 4000)
+        Task { await self.checkMe() }
+    }
+
+    func openGuide() { openURL(API.base.absoluteString + "/guide") }
+
+    func openURL(_ s: String) {
+        guard let u = URL(string: s) else { return }
+        UIApplication.shared.open(u)
+    }
+}

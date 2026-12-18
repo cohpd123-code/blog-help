@@ -1,0 +1,335 @@
+// 서버 작업 흐름: 시작·폴링·마무리·다시 검사·사진 줄여 보내기·로그인·시작(boot)·사진 넣기.
+// 화면명세 4·16·20장, 서버명세 2·4·5장, 설계 문서 §5.6, 아이폰안 5-1.
+import SwiftUI
+import PhotosUI
+import UIKit
+
+// ---------- 요청·응답 모양 ----------
+private struct SendMedia: Encodable { let name: String; let kind: String; let b64: String? }   // b64 nil → 키 없음
+private struct DraftReq: Encodable { let info: Info; let media: [SendMedia] }
+private struct ReviseReq: Encodable { let info: Info; let draft: Draft; let request: String }
+private struct CheckReq: Encodable { let info: Info; let draft: Draft }
+private struct GuideReq: Encodable { let text: String }
+private struct LoginReq: Encodable { let password: String }
+private struct JobStart: Decodable { let job: String }
+private struct JobResp<R: Decodable>: Decodable { let status: String?; let msg: String?; let error: String?; let result: R? }
+private struct DraftResult: Decodable { let draft: Draft; let warns: [String]?; let first: Draft?; let auto: Int? }
+private struct CheckResult: Decodable { let draft: Draft; let warns: [String]? }
+private struct Me: Decodable { let ok: Bool?; let key: Bool? }
+
+private enum JobOut {
+    case run(String)
+    case fail(String)
+    case guide([String: String])
+    case draft(DraftResult)
+}
+
+extension Store {
+    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p)) }
+
+    func wake() {   // 잠든 서버를 미리 깨운다. 결과 무시
+        Task { _ = try? await API.get("/api/me", as: Me.self) }
+    }
+
+    func pollAll() { for p in posts where p.job != nil { poll(p.id) } }
+
+    func onActive() { pollAll() }
+
+    // ---------- 시작 ----------
+    func boot() {
+        guard !booted else { return }
+        booted = true
+        let r = Disk.loadAll()
+        posts = r.posts
+        loadFailed = r.failed
+        Task { await self.checkMe() }
+    }
+
+    func checkMe() async {   // /api/me: 로그인 확인 + 서버 깨우기
+        let slow = Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled { self.show("서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요", 60000) }
+        }
+        do {
+            let me = try await API.get("/api/me", as: Me.self)
+            slow.cancel()
+            if me.key != true {
+                show("서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요", 8000)
+            } else if toast?.text.hasPrefix("서버를") == true {
+                toast = nil
+            }
+            pollAll()
+        } catch {
+            slow.cancel()
+            if let f = error as? API.Fail, f.status == 401 {
+                needLogin = true
+            } else {
+                show("서버에 연결하지 못했어요. 인터넷과 목록 맨 아래 [서버 주소]를 확인해 주세요", 8000)
+            }
+        }
+    }
+
+    func login(_ pw: String) {   // 비밀번호는 저장·출력하지 않는다
+        loginError = ""
+        Task {
+            do {
+                _ = try await API.post("/api/login", LoginReq(password: pw), as: Me.self)
+                self.needLogin = false
+                self.pollAll()
+            } catch {
+                self.loginError = (error as? API.Fail)?.message ?? "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요."
+            }
+        }
+    }
+
+    // ---------- 동작 (작업 중이면 막음) ----------
+    func draft() {
+        coachNext("draft")
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
+        guard let id = curID, !preparing.contains(id) else { return }
+        Task { await self.makeDraft(id) }
+    }
+
+    func redraft() {   // 다시 쓰기 전 초안은 finish 에서 prevDraft 로 남는다
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
+        guard let id = curID, !preparing.contains(id) else { return }
+        Task { await self.makeDraft(id) }
+    }
+
+    func ask(_ q: String) {
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
+        let t = Rules.jsTrim(q)
+        guard !t.isEmpty, let p = cur, let d = p.draft else { return }
+        learnStyle(p, t)
+        askText = ""
+        let id = p.id
+        let body = ReviseReq(info: infoFor(p), draft: d, request: t)
+        Task { await self.startJob(id, "revise", "/api/revise", body) }
+    }
+
+    func guide(_ text: String) {
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
+        guard let id = curID else { return }
+        guard Rules.jsTrim(text).utf16.count >= 10 else { show("가이드 글을 먼저 복사해 주세요", 4000); return }
+        Task { await self.startJob(id, "guide", "/api/guide", GuideReq(text: text)) }   // 보내는 건 trim 전 원문
+    }
+
+    // ---------- 작업 시작·폴링 ----------
+    func startJob<B: Encodable>(_ id: String, _ kind: String, _ path: String, _ body: B) async {
+        edit(id) { $0.error = "" }
+        let enc = JSONEncoder()
+        enc.outputFormatting = .withoutEscapingSlashes
+        do {
+            let data = try enc.encode(body)
+            let r = try await API.postData(path, data, as: JobStart.self)
+            let job = Job(id: r.job, kind: kind, at: nowMs, msg: "")
+            edit(id) { $0.job = job }
+            reqs[id] = (path: path, body: data, tried: false)
+        } catch {
+            let m = failMsg(error)
+            edit(id) { $0.error = m }
+        }
+        poll(id)
+    }
+
+    func poll(_ id: String) {   // 글마다 하나만
+        guard post(id)?.job != nil, !polling.contains(id) else { return }
+        polling.insert(id)
+        Task {
+            await self.pollLoop(id)
+            self.polling.remove(id)
+        }
+    }
+
+    private func pollLoop(_ id: String) async {
+        while post(id)?.job != nil {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let job = post(id)?.job else { return }
+            var out: JobOut
+            do {
+                out = try await fetchJob(job)
+            } catch {
+                let f = error as? API.Fail
+                let status = f?.status ?? 0
+                if status == 401 { needLogin = true; return }   // 로그인 뒤 다시 poll
+                if status == 200 {   // 응답은 왔는데 모양이 다름 → 15분 기다리지 않고 바로 알림 (웹과 같음)
+                    out = .fail("서버 응답을 읽지 못했어요. 다시 눌러 주세요.")
+                } else if status == 404, let rq = reqs[id], !rq.tried {   // 서버가 다시 켜져 작업이 사라짐 → 한 번만 다시 요청
+                    reqs[id] = (path: rq.path, body: rq.body, tried: true)
+                    do {
+                        let r = try await API.postData(rq.path, rq.body, as: JobStart.self)
+                        edit(id) { q in
+                            q.job?.id = r.job
+                            q.job?.msg = "서버가 다시 켜져서 처음부터 다시 요청했어요"
+                        }
+                        continue
+                    } catch {
+                        out = .fail(failMsg(error))
+                    }
+                } else if status == 404 || nowMs - job.at > 15 * 60_000 {
+                    out = .fail(f?.message ?? "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.")
+                } else {
+                    continue   // 잠깐 끊김·서버 깨는 중 → 계속 기다림
+                }
+            }
+            if case .run(let m) = out {
+                if m != job.msg { edit(id) { $0.job?.msg = m } }
+                continue
+            }
+            reqs[id] = nil
+            switch out {
+            case .fail(let e):
+                edit(id) { q in q.job = nil; q.error = e }
+            case .guide(let r):
+                var n = 0
+                edit(id) { q in q.job = nil; n = Rules.applyGuide(&q, r) }
+                show(n > 0 ? "가이드에서 \(n)칸을 채웠어요" : "새로 채울 칸이 없었어요", 4000)
+            case .draft(let r):
+                finish(id, job, r)
+            case .run:
+                break
+            }
+        }
+    }
+
+    private func fetchJob(_ job: Job) async throws -> JobOut {
+        let path = "/api/job/" + job.id
+        let bad = "서버 오류(200)예요. 잠시 뒤 다시 눌러 주세요."
+        if job.kind == "guide" {   // 결과는 16개 문자열 키 (Info 가 문자열만 골라 읽음)
+            let r = try await API.get(path, as: JobResp<Info>.self)
+            if r.status == "run" { return .run(r.msg ?? "") }
+            if r.status == "error" { return .fail(r.error ?? "") }
+            guard let g = r.result else { return .fail(bad) }
+            return .guide(g.s)
+        }
+        let r = try await API.get(path, as: JobResp<DraftResult>.self)
+        if r.status == "run" { return .run(r.msg ?? "") }
+        if r.status == "error" { return .fail(r.error ?? "") }
+        guard let d = r.result else { return .fail(bad) }
+        return .draft(d)
+    }
+
+    // 화면명세 4장 finish (초안·고치기)
+    private func finish(_ id: String, _ job: Job, _ res: DraftResult) {
+        let made = Rules.madeNow()
+        edit(id) { p in
+            if let f = res.first {
+                var x = f
+                x.made = made
+                x.revision = 0
+                p.prevDraft = x
+            } else {
+                p.prevDraft = p.draft
+            }
+            p.undone = false
+            var d = res.draft
+            d.made = made
+            d.revision = job.kind == "revise" ? (p.draft?.revision ?? 0) + 1 : 0
+            d.auto = res.auto ?? 0
+            p.draft = d
+            p.warns = res.warns ?? []
+            p.copied = false; p.copiedText = false; p.savedPhotos = false; p.titleCopied = false
+            p.dirty = false
+            if job.kind == "draft" { p.mediaChanged = false }
+        }
+        sel = nil
+        if job.kind == "draft" && curID == id { tab = .draft }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let auto = res.auto ?? 0
+        show(job.kind == "revise" ? "고쳤어요 · 마음에 안 들면 되돌리기"
+             : auto > 0 ? "초안이 나왔어요 · 고칠 것 \(auto)건은 자동으로 고쳤어요 (처음 초안은 되돌리기)" : "초안이 나왔어요", 5000)
+    }
+
+    // 다시 검사 (AI 안 씀). 응답 초안에 보낸 made·revision 을 붙이고 auto 는 버림
+    @discardableResult
+    func recheck(_ id: String, with draft: Draft? = nil) async -> Bool {
+        guard let p = post(id), let d = draft ?? p.draft else { return false }
+        do {
+            let r = try await API.post("/api/check", CheckReq(info: infoFor(p), draft: d), as: CheckResult.self)
+            edit(id) { q in
+                var nd = r.draft
+                nd.made = d.made
+                nd.revision = d.revision
+                nd.auto = 0
+                q.draft = nd
+                q.warns = r.warns ?? []
+                q.dirty = false
+            }
+            return true
+        } catch {
+            let m = failMsg(error)
+            edit(id) { $0.error = m }
+            return false
+        }
+    }
+
+    // ---------- 사진 줄여 보내기 (서버명세 3.3) ----------
+    func makeDraft(_ id: String) async {
+        guard let p = post(id), !preparing.contains(id) else { return }
+        edit(id) { $0.error = "" }
+        preparing.insert(id)
+        let side: CGFloat = p.media.count > 30 ? 640 : 768
+        var media: [SendMedia] = []
+        var total = 0
+        for m in p.media {   // 한 장씩 줄여 base64 글자만 모음
+            var b64: String? = nil
+            if let data = try? await MediaTools.jpeg(m, side: side, q: 0.8) { b64 = data.base64EncodedString() }
+            total += b64?.utf8.count ?? 0
+            media.append(SendMedia(name: m.id, kind: m.kind, b64: b64))
+        }
+        preparing.remove(id)
+        if total > Rules.MAX_B64 {
+            edit(id) { $0.error = "사진이 너무 많아요. 30장 정도로 줄여 주세요." }
+            return
+        }
+        guard let now = post(id) else { return }
+        if Rules.both(now) {   // 둘 다: 같은 사진으로 인스타 글을 하나 더 (사진 줄이기는 한 번만)
+            edit(id) { $0.info["채널"] = "블로그" }
+            var r = makePost()
+            r.media = now.media
+            var info = post(id)?.info ?? now.info
+            info["채널"] = "인스타"
+            r.info = info
+            posts.insert(r, at: 0)
+            saveNow(r.id)
+            let rid = r.id, rbody = DraftReq(info: infoFor(r), media: media)
+            Task { await self.startJob(rid, "draft", "/api/draft", rbody) }
+            show("블로그 글과 인스타 릴스를 함께 만들어요 · 목록에 글이 2개 생겨요", 5000)
+        }
+        guard let q = post(id) else { return }
+        await startJob(id, "draft", "/api/draft", DraftReq(info: infoFor(q), media: media))
+    }
+
+    // ---------- 사진 넣기 (화면명세 16-1, §5.9) ----------
+    func addPicked(_ items: [PhotosPickerItem]) {
+        guard let id = pickFor ?? curID, !items.isEmpty else { pickItems = []; return }
+        pickItems = []   // 고르기 창을 다시 열 때 이전 선택이 남지 않게 먼저 비움
+        Task { await self.ingest(items, into: id) }
+    }
+
+    private func ingest(_ items: [PhotosPickerItem], into id: String) async {
+        let n = items.count
+        var added: [MediaItem] = []
+        var failed = 0
+        for (i, item) in items.enumerated() {
+            show("사진 \(i + 1)/\(n) 넣는 중…", 20000)
+            guard let f = try? await item.loadTransferable(type: PickedFile.self) else { failed += 1; continue }
+            if let m = await MediaTools.ingest(f) {
+                added.append(m)
+            } else {
+                failed += 1
+                try? FileManager.default.removeItem(at: Disk.url(f.rel))   // 못 읽은 원본은 남기지 않음
+            }
+        }
+        added.sort { $0.t != $1.t ? $0.t < $1.t : $0.name < $1.name }   // 이번에 넣은 것끼리 촬영 순서
+        guard post(id) != nil else {   // 그사이 글이 지워졌으면 복사한 파일 정리
+            Disk.removeMedia(added, keepingFor: posts, loadFailed: loadFailed)
+            return
+        }
+        edit(id) { q in
+            q.media.append(contentsOf: added)
+            if q.draft != nil && !added.isEmpty { q.mediaChanged = true }
+        }
+        show(failed > 0 ? "\(failed)개는 읽지 못했어요" : "\(added.count)개 넣었어요 · 촬영 순서로 정렬", 4000)
+    }
+}

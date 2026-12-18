@@ -1,0 +1,336 @@
+// 규칙 점검: Core/*.swift 와 함께 swiftc 로 만들어 저장소 맨 위 폴더에서 실행한다 (.github/workflows/ios.yml 1단계).
+// 정답 파일 ios/Checks/golden/*.json (웹 함수·서버 조립으로 만든 것, 형식은 설계 문서 §9.1) 과 글자 단위로 비교.
+// 실패하면 "실패: …" 를 찍고 exit(1). assert 는 쓰지 않는다(최적화 빌드에서 빠짐).
+import Foundation
+
+var fails: [String] = []
+var checked = 0
+
+func check(_ ok: Bool, _ what: String) {
+    checked += 1
+    if !ok { fails.append(what) }
+}
+
+func same<T: Equatable>(_ got: T, _ want: T, _ what: String) {
+    checked += 1
+    if got != want { fails.append("\(what) — 나온 값: \(String(reflecting: got)) / 정답: \(String(reflecting: want))") }
+}
+
+let goldenDir = URL(fileURLWithPath: "ios/Checks/golden", isDirectory: true)
+
+func load(_ name: String) -> Data {
+    guard let d = try? Data(contentsOf: goldenDir.appendingPathComponent(name)) else {
+        print("정답 파일 없음: ios/Checks/golden/\(name) (저장소 맨 위 폴더에서 실행하고, tools\\golden.bat 로 만든 파일을 올려 주세요)")
+        exit(1)
+    }
+    return d
+}
+
+func json(_ d: Data) -> Any? { try? JSONSerialization.jsonObject(with: d, options: []) }
+
+func encoded<T: Encodable>(_ v: T) -> [String: Any] {
+    let enc = JSONEncoder()
+    enc.outputFormatting = .withoutEscapingSlashes
+    guard let d = try? enc.encode(v), let o = json(d) as? [String: Any] else { return [:] }
+    return o
+}
+
+// ---------- 1) 정답 파일과 비교: exportText · exportCaption · categoryOf · wrapText ----------
+struct GDraft: Decodable { let name: String; let draft: Draft }
+struct GInfo: Decodable { let name: String; let info: Info }
+struct GWrap: Decodable { let name: String; let text: String; let max: Double }
+struct Inputs: Decodable { let drafts: [GDraft]; let infos: [GInfo]; let wraps: [GWrap] }
+struct Expected: Decodable {
+    let exportText: [String: String]
+    let exportCaption: [String: String]
+    let categoryOf: [String: String]
+    let wrapText: [String: [String]]
+}
+
+let inputsData = load("inputs.json")
+let expectedData = load("expected.json")
+let webData = load("web_backup.json")
+
+var inputs = Inputs(drafts: [], infos: [], wraps: [])
+var expected = Expected(exportText: [:], exportCaption: [:], categoryOf: [:], wrapText: [:])
+do {
+    inputs = try JSONDecoder().decode(Inputs.self, from: inputsData)
+    expected = try JSONDecoder().decode(Expected.self, from: expectedData)
+} catch {
+    print("실패: 정답 파일 모양이 설계 문서 §9.1 과 달라요 — \(error)")
+    exit(1)
+}
+
+var drafts: [String: Draft] = [:]
+for g in inputs.drafts { drafts[g.name] = g.draft }
+var infos: [String: Info] = [:]
+for g in inputs.infos { infos[g.name] = g.info }
+
+check(!expected.exportText.isEmpty, "실패: expected.json 의 exportText 가 비어 있어요")
+for (name, want) in expected.exportText.sorted(by: { $0.key < $1.key }) {
+    guard let d = drafts[name] else { fails.append("실패: exportText 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
+    same(Rules.exportText(d), want, "실패: exportText '\(name)'")
+}
+check(!expected.exportCaption.isEmpty, "실패: expected.json 의 exportCaption 이 비어 있어요")
+for (name, want) in expected.exportCaption.sorted(by: { $0.key < $1.key }) {
+    guard let d = drafts[name] else { fails.append("실패: exportCaption 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
+    same(Rules.exportCaption(d), want, "실패: exportCaption '\(name)'")
+}
+check(!expected.categoryOf.isEmpty, "실패: expected.json 의 categoryOf 가 비어 있어요")
+for (name, want) in expected.categoryOf.sorted(by: { $0.key < $1.key }) {
+    guard let i = infos[name] else { fails.append("실패: categoryOf 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
+    same(Rules.categoryOf(i), want, "실패: categoryOf '\(name)'")
+}
+check(!expected.wrapText.isEmpty, "실패: expected.json 의 wrapText 가 비어 있어요")
+let fakeWidth: (String) -> Double = { Double($0.unicodeScalars.count * 40) }   // 코드포인트 수 × 40
+for w in inputs.wraps {
+    guard let want = expected.wrapText[w.name] else { fails.append("실패: wrapText 정답 '\(w.name)' 이 expected.json 에 없어요"); continue }
+    same(Rules.wrapText(w.text, max: w.max, measure: fakeWidth), want, "실패: wrapText '\(w.name)'")
+}
+
+// 서버로 보낼 때 모양: 블로그 초안에 kind·ad·caption·account 키 없음, 블록마다 media·text 키, 필수 키 늘 있음
+for g in inputs.drafts {
+    let o = encoded(g.draft)
+    for k in ["title", "notice", "blocks", "hashtags", "media", "revision", "auto"] {
+        check(o[k] != nil, "실패: 초안 '\(g.name)' 을 쓸 때 '\(k)' 키가 빠졌어요")
+    }
+    if g.draft.kind == nil {
+        for k in ["kind", "ad", "caption", "account"] {
+            check(o[k] == nil, "실패: 블로그 초안 '\(g.name)' 에 '\(k)' 키가 써졌어요")
+        }
+    }
+    for b in (o["blocks"] as? [[String: Any]]) ?? [] {
+        check(b["media"] != nil && b["text"] != nil, "실패: 초안 '\(g.name)' 의 블록에 media 또는 text 키가 없어요")
+    }
+}
+
+// ---------- 2) 웹 백업 읽기 → 다시 쓰기 → 다시 읽기 ----------
+let POST_KEYS: Set<String> = ["id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job",
+                              "error", "url", "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty",
+                              "mediaChanged", "openFields"]
+
+func nullBlocks(_ d: Any?) -> Int {   // 블록 media 가 null 인 수
+    guard let o = d as? [String: Any], let bs = o["blocks"] as? [[String: Any]] else { return 0 }
+    return bs.filter { $0["media"] is NSNull }.count
+}
+
+func throwsNotBackup(_ s: String) -> Bool {
+    do { _ = try Backup.merge(Data(s.utf8), into: []); return false } catch is Backup.NotBackup { return true } catch { return false }
+}
+
+let webTop = (json(webData) as? [String: Any]) ?? [:]
+let webRows = ((webTop["posts"] as? [Any]) ?? []).compactMap { $0 as? [String: Any] }
+var webByID: [String: [String: Any]] = [:]
+for r in webRows {
+    if let id = r["id"] as? String, !id.isEmpty, r["info"] is [String: Any], webByID[id] == nil { webByID[id] = r }
+}
+check(webRows.count >= 3, "실패: web_backup.json 에 글이 3개 이상 있어야 해요")
+check(webRows.count > webByID.count, "실패: web_backup.json 에 건너뛸 줄(id 없음·info null)이 없어요")
+
+do {
+    let r1 = try Backup.merge(webData, into: [])
+    same(r1.n, webByID.count, "실패: 웹 백업에서 읽은 글 수 (id 없거나 info 가 객체 아닌 줄만 건너뛰어야 함)")
+    same(r1.posts.count, r1.n, "실패: 웹 백업 합친 결과 글 수")
+    check(zip(r1.posts, r1.posts.dropFirst()).allSatisfy({ $0.0.created >= $0.1.created }), "실패: 불러온 글이 created 최신순이 아니에요")
+    check(r1.posts.allSatisfy({ $0.job == nil && $0.media.isEmpty }), "실패: 불러온 글에 job 이 남았거나 사진이 생겼어요")
+
+    let out = try Backup.make(r1.posts)
+    let top = (json(out) as? [String: Any]) ?? [:]
+    same(top["app"] as? String, "blogdoumi", "실패: 백업 app 값")
+    same(top["v"] as? Int, 1, "실패: 백업 v 값")
+    let rows = ((top["posts"] as? [Any]) ?? []).compactMap { $0 as? [String: Any] }
+    same(rows.count, r1.n, "실패: 다시 쓴 백업의 글 수")
+    for row in rows {
+        let id = (row["id"] as? String) ?? ""
+        check(!id.isEmpty, "실패: 다시 쓴 글에 id 가 없어요 (웹 불러오기 조건)")
+        check(row["info"] is [String: Any], "실패: 다시 쓴 글 '\(id)' 의 info 가 객체가 아니에요")
+        check(row["job"] == nil, "실패: 백업에 job 키가 들어갔어요 ('\(id)')")
+        check((row["media"] as? [Any])?.isEmpty == true, "실패: 백업의 media 가 빈 배열이 아니에요 ('\(id)')")
+        let extra = Set(row.keys).subtracting(POST_KEYS)
+        check(extra.isEmpty, "실패: 다시 쓴 글 '\(id)' 에 모르는 키가 남았어요: \(extra.sorted())")
+        let info = (row["info"] as? [String: Any]) ?? [:]
+        for (k, v) in info {
+            check(k == "느낌칩" ? (v is [Any]) : (v is String), "실패: 다시 쓴 글 '\(id)' 의 info.\(k) 형이 틀렸어요")
+        }
+        guard let orig = webByID[id] else { fails.append("실패: 다시 쓴 글 '\(id)' 이 원본에 없어요"); continue }
+        let oInfo = (orig["info"] as? [String: Any]) ?? [:]
+        same((info["느낌칩"] as? [String]) ?? [], (oInfo["느낌칩"] as? [String]) ?? [], "실패: '\(id)' info.느낌칩 이 그대로 돌아오지 않았어요")
+        for key in ["draft", "prevDraft"] {
+            guard let od = orig[key] as? [String: Any] else { continue }
+            let nd = (row[key] as? [String: Any]) ?? [:]
+            check(!nd.isEmpty, "실패: '\(id)' 의 \(key) 가 사라졌어요")
+            let lost = Set(od.keys).subtracting(nd.keys)
+            check(lost.isEmpty, "실패: '\(id)' \(key) 의 키가 사라졌어요: \(lost.sorted())")
+            same(nd["map"] as? String, od["map"] as? String, "실패: '\(id)' \(key) 의 map(네이버 지도 링크)")
+            if od["kind"] == nil { check(nd["kind"] == nil, "실패: '\(id)' 블로그 \(key) 에 kind 키가 생겼어요") }
+            same(nullBlocks(nd), nullBlocks(od), "실패: '\(id)' \(key) 의 media:null 블록 수")
+            for b in (nd["blocks"] as? [[String: Any]]) ?? [] {
+                check(b["media"] != nil, "실패: '\(id)' \(key) 의 블록에 media 키가 없어요")
+            }
+        }
+    }
+    if let first = webRows.first {   // ① (웹 글 키 목록 = 모델 키 목록)
+        let extra = Set(first.keys).subtracting(POST_KEYS).subtracting(["zzz"])
+        check(extra.isEmpty, "실패: 웹 글에 모델에 없는 키가 있어요: \(extra.sorted())")
+    }
+
+    let r2 = try Backup.merge(out, into: [])
+    check(r2.posts == r1.posts, "실패: 백업을 다시 쓰고 다시 읽은 내용이 달라요")
+
+    // 합치기 규칙
+    if let p0 = r1.posts.first {
+        let pic = MediaItem(id: "m1", name: "IMG_1.jpg", kind: "사진", t: "2026:12:18 10:00:00", file: "media/m1.jpg", thumb: "thumbs/m1.jpg")
+        var newer = p0
+        newer.updated = p0.updated + 1
+        newer.media = [pic]
+        let a = try Backup.merge(webData, into: [newer])
+        check(!a.changed.contains(where: { $0.id == p0.id }), "실패: 합치기 — 기기 글이 더 새것인데 덮어썼어요")
+        check(a.posts.first(where: { $0.id == p0.id }) == newer, "실패: 합치기 — 기기 글이 그대로 남지 않았어요")
+        var older = p0
+        older.updated = p0.updated - 1
+        older.media = [pic]
+        older.job = Job(id: "j", kind: "draft", at: 1, msg: "")
+        let b = try Backup.merge(webData, into: [older])
+        let got = b.posts.first(where: { $0.id == p0.id })
+        check(b.changed.contains(where: { $0.id == p0.id }), "실패: 합치기 — 파일 글이 더 새것인데 건너뛰었어요")
+        same(got?.media ?? [], [pic], "실패: 합치기 — 기기에 있던 사진이 지켜지지 않았어요")
+        check(got?.job == nil, "실패: 합치기 — 들어온 글의 job 이 비워지지 않았어요")
+    }
+} catch {
+    fails.append("실패: 웹 백업을 읽거나 쓰다가 오류 — \(error)")
+}
+check(throwsNotBackup("{\"app\":\"other\",\"v\":1,\"posts\":[]}"), "실패: app 이 다른 파일을 백업으로 받아들였어요")
+check(throwsNotBackup("{\"app\":\"blogdoumi\",\"v\":1,\"posts\":{}}"), "실패: posts 가 배열이 아닌 파일을 받아들였어요")
+check(throwsNotBackup("백업 아님"), "실패: JSON 이 아닌 파일을 받아들였어요")
+check(!throwsNotBackup("{\"app\":\"blogdoumi\",\"posts\":[]}"), "실패: v 가 없는 백업을 거부했어요 (v 는 검사하지 않음)")
+
+// ---------- 3) 손으로 만든 견본: steps · trackNote · dday · warnRows · applyGuide 등 ----------
+func post(_ id: String, _ info: [String: String] = [:]) -> Post {
+    var p = Post(id: id, created: 0, updated: 0)
+    p.info.s = info
+    return p
+}
+
+same(Rules.jsTrim("\u{3000}\u{FEFF}\t 가 나 \n\u{A0}"), "가 나", "실패: jsTrim 양 끝 공백")
+same(Rules.jsTrim("\u{200B}가"), "\u{200B}가", "실패: jsTrim 은 \\u200B 를 지우지 않음")
+same(Rules.num("10장 이상"), 10, "실패: num")
+same(Rules.num(nil), 0, "실패: num(nil)")
+same(Rules.pad(3) + Rules.pad(12) + Rules.pad(100), "0312100", "실패: pad")
+same(Rules.mmss(67), "1:07", "실패: mmss")
+same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 1.5), Block(media: 2, text: ""), Block(media: 3, text: "", sec: 3.0)])), 7, "실패: secs")
+
+var fp = post("f", ["느낌": "파스타 18000원"])
+fp.info.chips = ["맛있었어요", "가성비 좋아요"]
+same(Rules.feeling(fp), "맛있었어요. 가성비 좋아요. 파스타 18000원", "실패: feeling")
+
+var sp = post("s")
+same(Rules.steps(sp).done, [false, false, false, false, false, false], "실패: steps 빈 글")
+same(Rules.steps(sp).now, 0, "실패: steps 빈 글 now")
+same(Rules.trackNote(sp), "느낀 점을 체크해 주세요", "실패: trackNote 빈 글")
+sp.info["대상"] = "판교 파스타"
+sp.media = [MediaItem(id: "a", name: "a.jpg", kind: "사진", t: "", file: "media/a.jpg", thumb: nil)]
+sp.draft = Draft(title: "제목")
+sp.warns = ["a", "b"]
+same(Rules.steps(sp).now, 3, "실패: steps 경고 있음")
+same(Rules.trackNote(sp), "고칠 것 **2건** — 버튼 한 번으로 고쳐요", "실패: trackNote 경고")
+sp.job = Job(id: "j", kind: "revise", at: 0, msg: "고칠 곳을 반영하는 중이에요 — 잠시만")
+same(Rules.steps(sp).now, 3, "실패: steps 고치는 중")
+same(Rules.trackNote(sp), "**고치는 중** — 고칠 곳을 반영하는 중이에요", "실패: trackNote 작업 중")
+sp.job = nil
+sp.url = "https://blog.naver.com/x/1"
+sp.info["유형"] = "체험단"
+same(Rules.steps(sp).done, [true, true, true, true, true, true], "실패: steps 발행")
+same(Rules.steps(sp).now, -1, "실패: steps 발행 now")
+same(Rules.trackNote(sp), "**발행 완료** — 체험단 사이트에 글 주소를 제출하세요", "실패: trackNote 발행")
+
+if let base = Rules.dayDate("2026-12-18") {
+    let today = base.addingTimeInterval(8.5 * 3600)   // 오전 8시 30분에도 같은 날
+    same(Rules.dayString(today), "2026-12-18", "실패: dayString 오전 9시 전")
+    same(Rules.dday(post("d1", ["마감일": "2026-12-20"]), today: today), 2, "실패: dday D-2")
+    same(Rules.dday(post("d2", ["마감일": "2026-12-18"]), today: today), 0, "실패: dday 오늘")
+    same(Rules.dday(post("d3", ["마감일": "2026-12-17"]), today: today), -1, "실패: dday 지남")
+    same(Rules.dday(post("d4"), today: today), nil, "실패: dday 없음")
+    var done = post("d5", ["마감일": "2026-12-20"])
+    done.url = "https://blog.naver.com/x/1"
+    same(Rules.dday(done, today: today), nil, "실패: dday 발행하면 없음")
+    var a = post("a", ["마감일": "2026-12-25"]), b = post("b"), c = post("c")
+    a.created = 1; b.created = 2; c.created = 3
+    same([b, c, a].sorted(by: { Rules.byDeadline($0, $1, today: today) }).map { $0.id }, ["a", "c", "b"], "실패: byDeadline")
+} else {
+    fails.append("실패: dayDate(\"2026-12-18\") 이 nil")
+}
+same(Rules.dayDate("2026-13-40") == nil, true, "실패: dayDate 틀린 날짜")
+
+let wd = Draft(title: "판교 파스타 [확인 필요: 메뉴 가격]", blocks: [Block(media: nil, text: "맛있어요 [확인 필요] 그리고 [확인 필요:메뉴 가격]")])
+let warns = ["필수 키워드 '판교맛집' 가 제목·본문에 없어요 — '판교맛집 넣어 줘'라고 요청",
+             "[확인 필요] 2곳 — 내용을 알려 주며 고쳐 달라고 하거나 네이버에서 직접 고치기",
+             "사진이 8장이에요. 최소 10장 필요 — 사진을 더 넣어 주세요",
+             "쿠팡 링크 칸이 비어 있어요",
+             "'제공받은 것' 칸이 비어 표시 문구에 '서비스'로 들어가요 — 실제로 받은 것을 적어 주세요"]
+same(Rules.warnRows(warns, wd), [
+    WarnRow(text: "필수 키워드 '판교맛집' 가 제목·본문에 없어요", buttons: [.ask(label: "'판교맛집 넣어 줘' 요청하기", q: "판교맛집 넣어 줘")]),
+    WarnRow(text: "[확인 필요] 2곳", buttons: [.prefill(label: "메뉴 가격 알려 주기", text: "메뉴 가격: "),
+                                            .ask(label: "모르면 빼기", q: "[확인 필요] 표시된 문장은 빼 줘")]),
+    WarnRow(text: "사진이 8장이에요. 최소 10장 필요", buttons: [.pickMore]),
+    WarnRow(text: "쿠팡 링크 칸이 비어 있어요", buttons: [.goInfo]),
+    WarnRow(text: "'제공받은 것' 칸이 비어 표시 문구에 '서비스'로 들어가요", buttons: [.goInfo])], "실패: warnRows")
+same(Rules.requests(warns), ["판교맛집 넣어 줘"], "실패: requests")
+same(Rules.hardWarn(warns), "쿠팡 링크 칸이 비어 있어요", "실패: hardWarn")
+same(Rules.hardWarn(["사진이 3장이에요"]), nil, "실패: hardWarn 없음")
+same(Rules.needsCopyConfirm(warns), true, "실패: needsCopyConfirm")
+same(Rules.needsCopyConfirm(["'제공받은 것' 칸이 비어 — x"]), false, "실패: needsCopyConfirm 제공받은 것만")
+
+var gp = post("g", ["대상": "내가 적은 이름"])
+gp.draft = Draft(title: "t")
+let filled = Rules.applyGuide(&gp, ["대상": "가이드 이름", "플랫폼": "디너의 여왕", "분야": "여행", "소개": "소개글", "마감일": ""])
+same(filled, 2, "실패: applyGuide 채운 칸 수")
+same(gp.info["대상"], "내가 적은 이름", "실패: applyGuide 사람이 적은 칸을 덮음")
+same(gp.info["플랫폼"], "디너의여왕", "실패: applyGuide 플랫폼 맞춤")
+same(gp.info["분야"], "", "실패: applyGuide 분야 목록 밖 값")
+same(gp.openFields && gp.dirty, true, "실패: applyGuide openFields·dirty")
+var gp2 = post("g2", ["플랫폼": "레뷰"])
+same(Rules.applyGuide(&gp2, ["플랫폼": "리뷰노트", "분야": "맛집"]), 1, "실패: applyGuide 두 번째")
+same(gp2.dirty, false, "실패: applyGuide 초안 없으면 dirty 아님")
+
+var styles: [String: [String: String]] = [:]
+same(Rules.learnStyle(&styles, key: "blog", q: "더 담백하게"), true, "실패: learnStyle 기억")
+same(Rules.learnStyle(&styles, key: "blog", q: "더 짧게 줄여 줘"), true, "실패: learnStyle 기억 2")
+same(Rules.learnStyle(&styles, key: "blog", q: "가격 이야기 빼 줘"), false, "실패: learnStyle 아무 문장")
+same(Rules.styleOf(styles, post("b1", ["채널": "둘다"])), ["더 짧게 줄여 줘", "더 담백하게"], "실패: styleOf STYLE 순서")
+same(Rules.styleOf(styles, post("r1", ["채널": "인스타"])), [], "실패: styleOf 릴스는 따로")
+let sent = Rules.infoFor(fp, style: ["더 짧게 줄여 줘", "더 담백하게"])
+same(sent["한줄평"] + "|" + sent["말투"], "맛있었어요. 가성비 좋아요. 파스타 18000원|더 짧게 줄여 줘, 더 담백하게", "실패: infoFor")
+
+same(Rules.saveName(3, "IMG_1.HEIC", jpeg: true), "03_IMG_1.jpg", "실패: saveName 사진")
+same(Rules.saveName(12, "a.b.mov", jpeg: false), "12_a.b.mov", "실패: saveName 원본")
+same(Rules.reelFileName(post("rf", ["대상": "판교 OO/파스타  집?"]).info), "릴스_판교_OO_파스타_집_.mp4", "실패: reelFileName")
+same(Rules.reelFileName(Info()), "릴스_reel.mp4", "실패: reelFileName 빈 대상")
+same(Rules.calTitle(post("c1", ["플랫폼": "레뷰"]).info), "[리뷰 마감] 체험단 · 레뷰", "실패: calTitle")
+same([Rules.isNaverURL("https://m.blog.naver.com/a/1"), Rules.isNaverURL("https://naver.me/x"),
+      Rules.isNaverURL("https://blog.naver.com.evil.com/"), Rules.isInstaURL("https://www.instagram.com/reel/x"),
+      Rules.isInstaURL("instagram.com/x")], [true, true, false, true, false], "실패: 주소 검사")
+same(Rules.wrapText("가나 다", max: 80, measure: fakeWidth), ["가나", "다"], "실패: wrapText 새 줄 앞 공백")
+same(Rules.showOf(post("sh", ["유형": "쿠팡", "채널": "인스타"])), ["쿠팡링크", "제공받은것"], "실패: showOf 쿠팡 릴스")
+same(Rules.showOf(post("sh2", ["유형": "내돈내산", "채널": "둘다"])).last, "계정태그", "실패: showOf 둘다 계정태그")
+same(Rules.showOf(post("sh3", ["유형": "제품리뷰", "분야": "맛집", "채널": "블로그"])).last, "지도", "실패: showOf 제품리뷰+맛집 지도 칸")
+same(Rules.showOf(post("sh4", ["유형": "쿠팡", "분야": "맛집", "채널": "블로그"])).contains("지도"), false, "실패: showOf 쿠팡 맛집에 지도 칸")
+same(Rules.showOf(post("sh5", ["유형": "체험단", "분야": "맛집", "채널": "블로그"])).filter({ $0 == "지도" }).count, 1, "실패: showOf 체험단 지도 칸 중복")
+same(Rules.TIPS.count, 13, "실패: TIPS 13개")
+
+let blk = encoded(Block(media: nil, text: "글만"))
+check(blk["media"] is NSNull, "실패: Block media nil 이 null 로 써지지 않았어요")
+check(blk["sec"] == nil, "실패: Block sec 가 없는데 써졌어요")
+let lenient = try? JSONDecoder().decode(Draft.self, from: Data("{\"title\":\"t\",\"blocks\":[{\"text\":null}],\"revision\":null}".utf8))
+same(lenient?.blocks.first?.text, "", "실패: Draft 읽기 text null")
+same(lenient?.revision, 0, "실패: Draft 읽기 revision null")
+check((try? JSONDecoder().decode(Post.self, from: Data("{\"info\":{}}".utf8))) == nil, "실패: id 없는 글을 읽었어요")
+check((try? JSONDecoder().decode(Post.self, from: Data("{\"id\":\"x\",\"info\":null}".utf8))) == nil, "실패: info 가 null 인 글을 읽었어요")
+
+// ---------- 결과 ----------
+if fails.isEmpty {
+    print("규칙 점검 통과: \(checked)개 확인")
+} else {
+    for f in fails { print(f) }
+    print("실패: 규칙 점검 \(fails.count)건 실패 (\(checked)개 중)")
+    exit(1)
+}

@@ -1,0 +1,104 @@
+// 서버 통신. 설계 문서 §5.6, 서버명세 1.1·2장. MainActor 아님 (Store 가 결과를 받아 화면에 반영).
+// 쿠키는 플랫폼 저장소를 끄고 UserDefaults "session" 에 직접 보관한다. 비밀번호·쿠키 값은 출력하지 않는다.
+import Foundation
+
+enum API {
+    static let defaultBase = "https://blog-doumi.onrender.com"
+
+    struct Fail: Error {
+        let status: Int
+        let message: String
+    }
+
+    static var base: URL { URL(string: baseString) ?? URL(string: defaultBase)! }
+
+    private static var baseString: String {   // 설정값 "server" 또는 기본값, 끝의 / 는 뗌
+        var s = Rules.jsTrim(UserDefaults.standard.string(forKey: "server") ?? "")
+        if s.isEmpty { s = defaultBase }
+        while s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+
+    private static let offline = "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요."
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.httpCookieStorage = nil
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData   // 작업 상태 폴링이 옛 답을 받지 않게
+        c.timeoutIntervalForRequest = 90
+        return URLSession(configuration: c)
+    }()
+
+    static func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
+        let data = try await send(path, body: nil)
+        return try decode(data, type)
+    }
+
+    static func post<B: Encodable, T: Decodable>(_ path: String, _ body: B, as type: T.Type) async throws -> T {
+        let enc = JSONEncoder()
+        enc.outputFormatting = .withoutEscapingSlashes
+        let data = try enc.encode(body)
+        return try await postData(path, data, as: type)
+    }
+
+    // 404 재요청용: 처음 인코딩한 본문을 그대로 다시 보낸다
+    static func postData<T: Decodable>(_ path: String, _ body: Data, as type: T.Type) async throws -> T {
+        let data = try await send(path, body: body)
+        return try decode(data, type)
+    }
+
+    private static func decode<T: Decodable>(_ data: Data, _ type: T.Type) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            throw Fail(status: 200, message: "서버 오류(200)예요. 잠시 뒤 다시 눌러 주세요.")
+        }
+    }
+
+    // 서버명세 1.1: 연결 실패 → 0 / 401+login → 401 / 비2xx → error 또는 기본 문구
+    private static func send(_ path: String, body: Data?) async throws -> Data {
+        guard let url = URL(string: baseString + path) else { throw Fail(status: 0, message: offline) }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 90
+        if let body = body {
+            req.httpMethod = "POST"
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        if let cookie = UserDefaults.standard.string(forKey: "session"), !cookie.isEmpty {
+            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+        let pair: (Data, URLResponse)
+        do {
+            pair = try await session.data(for: req)
+        } catch {
+            throw Fail(status: 0, message: offline)
+        }
+        let data = pair.0
+        guard let http = pair.1 as? HTTPURLResponse else { throw Fail(status: 0, message: offline) }
+        keepCookie(http)
+        let status = http.statusCode
+        let obj = ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
+        let err = (obj["error"] as? String) ?? ""
+        if status == 401 && err == "login" { throw Fail(status: 401, message: "비밀번호를 넣어 주세요") }
+        if !(200...299).contains(status) {
+            throw Fail(status: status, message: err.isEmpty ? "서버 오류(\(status))예요. 잠시 뒤 다시 눌러 주세요." : err)
+        }
+        return data
+    }
+
+    // 모든 응답의 Set-Cookie 중 session= 으로 시작하는 것의 ; 앞부분을 저장 (여러 개면 ", " 로 합쳐 옴)
+    private static func keepCookie(_ http: HTTPURLResponse) {
+        guard let header = http.value(forHTTPHeaderField: "Set-Cookie") else { return }
+        for part in header.components(separatedBy: ",") {
+            let t = part.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("session=") {
+                let v = t.components(separatedBy: ";")[0]
+                UserDefaults.standard.set(v, forKey: "session")
+            }
+        }
+    }
+}
