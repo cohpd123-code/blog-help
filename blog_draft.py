@@ -46,13 +46,14 @@ CAUTION = {
     "육아": ["안전", "무해", "무첨가", "아토피", "예방", "효과"],
 }
 
-TEMPLATES = {
-    "제품리뷰": "받게 된 계기 → 외관·구성품 → 실제 사용기 → 장점 → 아쉬운 점 → 이런 분께 추천",
-    "쿠팡": "사용하게 된 계기(작성자가 알려 준 경우만) → 외관·구성품 → 실제 사용기 → 장점 → 아쉬운 점 → 이런 분께 추천",
-    "체험단": "위치·찾아가는 길·주차 → 외관·내부 분위기 → 메뉴/서비스 → 맛·만족도 → 아쉬운 점 → 총평",
-    "내돈내산": "가게·장소라면: 가게 된 계기 → 위치·주차 → 외관·분위기 → 메뉴/서비스 → 맛·만족도 → 아쉬운 점 → 재방문 의사\n"
-              "산 물건이라면: 사게 된 계기 → 외관·구성품 → 실제 사용기 → 장점 → 아쉬운 점 → 이런 분께 추천",
+TEMPLATES = {   # 모두 '결론 먼저'로 시작해 '한눈에 정리 → 솔직 한줄평'으로 끝난다 (글스타일안_V01 「솔직 단골노트」)
+    "제품리뷰": "결론 한두 문장 → 받게 된 계기(짧게) → 📦 구성·첫인상 → 🧪 써 보니 → 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평",
+    "쿠팡": "결론 한두 문장 → 사용하게 된 계기(작성자가 알려 준 경우만) → 📦 구성·첫인상 → 🧪 써 보니 → 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평",
+    "체험단": "결론 한두 문장 → 📍 위치·분위기 → 🍽️ 메뉴 이야기(맛집: 메뉴별 맛) 또는 💁 받아 보니(서비스) → 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평",
+    "내돈내산": "가게·장소라면: 결론 한두 문장 → 가게 된 계기(짧게) → 📍 위치·분위기 → 🍽️ 메뉴 이야기 → 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평\n"
+              "산 물건이라면: 결론 한두 문장 → 사게 된 계기(짧게) → 📦 구성·첫인상 → 🧪 써 보니 → 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평",
 }
+EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2B06\u2934\u2935\u3030\u303D\u3297\u3299]")
 POINTS = {
     "맛집": "위치·주차·웨이팅, 메뉴 가격, 양, 구체적인 맛 표현, 좌석·분위기, 재방문 의사",
     "가전": "구성품, 크기·무게, 실제 사용 장면, 소음·전력·관리 방법, 가격 대비 만족도",
@@ -155,7 +156,8 @@ def video_frame(path, max_side=1024):
 def rules(info):
     """초안·수정 둘 다 지키는 글쓰기 규칙."""
     return f"""[규칙]
-- 친근한 존댓말("~했어요", "~더라고요"). 문단은 2~4줄로 짧게.
+{signature(info)}
+- 문단은 2~4줄로 짧게.
 - 작성자의 느낀 점을 중심으로 쓴다. 작성자가 겪지 않은 경험을 지어내지 않는다.
 - 사진·정보로 알 수 없는 것(거리, 주차 요금, 웨이팅, 영업시간, 좌석 수, 재료 등)은 아예 꺼내지 않는다.
   "정확한 ~는 모르지만", "~는 확인이 필요하지만" 같은 문장도 쓰지 않는다.
@@ -166,15 +168,34 @@ def rules(info):
   효과는 "제 경우엔 ~느껴졌어요"처럼 작성자 개인 느낌으로만 쓴다.
 - 피부 반응·아이 반응은 "제 경우", "저희 아이는"으로만 쓰고, 다른 사람·모든 아이에게 맞는다거나 안전하다고 일반화하지 않는다.
 - 판매가·할인 여부는 쓰지 않는다. 작성자가 알려 준 가격만 "작성일 기준"을 붙여 쓴다.
-- 과한 감탄, 이모지, "~해 보았습니다!" 같은 광고 말투를 쓰지 않는다.
+- "미쳤다·역대급·인생○○" 같은 과한 감탄, "~해 보았습니다!" 같은 광고 말투, 숫자 점수(별점·10점 만점)를 쓰지 않는다.
 - 다음 키워드를 제목과 본문에 자연스럽게 넣는다: {info.get("필수키워드") or "(없음)"}{extra_rules(info)}
 - 목표 길이는 공백 제외 {info.get("최소글자수") or 1500}자. 단, 모르는 내용으로 길이를 채우지 않는다. 쓸 내용이 부족하면 짧게 끝낸다.
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
 {{"title": "제목", "blocks": [{{"media": 1, "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
 - media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null.
-- hashtags 는 10개 이내.
-- 광고 표시 문구, 쿠팡 고지 문구, 구매 링크, 주소 줄은 프로그램이 따로 넣으니 쓰지 마라."""
+- hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서.
+- 광고 표시 문구, 쿠팡 고지 문구, 구매 링크, 주소·지도 줄은 프로그램이 따로 넣으니 쓰지 마라."""
+
+
+def signature(info):
+    """작성자의 고정 글 스타일 「솔직 단골노트」 (글스타일안_V01.md 팀 회의 결과). 블로그용."""
+    food = info.get("분야") == "맛집"
+    visit = food or info.get("유형") == "체험단" or bool(place_of(info))   # 가게·서비스에 간 글
+    mid = "🍽️ 메뉴 이야기" if food else "💁 받아 보니" if visit else "📦 구성·첫인상 / 🧪 써 보니"
+    heads = f"{'📍 위치·분위기 / ' if visit else ''}{mid} / 🤔 아쉬운 점 / ✅ 한눈에 정리 / 📝 솔직 한줄평"
+    feel = "맛·식감 감각 표현(꾸덕한, 쫄깃한, 바삭한 등)" if food else "느낌을 살린 감각 표현(산뜻한, 묵직한, 포근한 등)"
+    return f"""[글 스타일] 단골 친구가 결론부터 알려 주는 솔직한 노트 (이 스타일 설명·이름은 글에 쓰지 않는다)
+- 제목: {"지역(시·구·동 또는 역) + 메뉴 맛집 + (상황 키워드: 데이트·가족외식 등, 알 때만) + 상호 + 솔직후기" if food else "지역 + 서비스 종류 + 상호 + 솔직후기" if visit else "제품명 + 핵심 특징 + 솔직후기"}. 제목에는 이모지·특수문자를 넣지 않는다.
+- 첫 문단(표시 문구 바로 다음)은 결론 한두 문장: 어땠는지 + 누구에게 맞는지. 예) "결론부터 말하면 ~".
+- 내용이 바뀌는 문단의 첫 줄에 소제목 한 줄을 단다. 소제목은 이 다섯 가지만, 이모지까지 그대로 쓴다: {heads}
+  알 수 없는 내용의 소제목은 만들지 않는다 (예: 위치를 모르면 '📍 위치·분위기' 대신 '📍 분위기').
+- 이모지는 소제목 맨 앞과 '✅ 한눈에 정리'의 ✔ 줄에만 쓴다. 본문 문장에는 이모지를 넣지 않는다.
+- 친근한 존댓말("~했어요", "~더라고요"). {feel}을 글 전체에서 2~3번, 사진·느낀 점에 근거가 있을 때만 쓴다.
+- '✅ 한눈에 정리' 문단은 줄마다 ✔ 로 시작: "✔ 좋았던 점: …" "✔ 아쉬운 점: …" "✔ 이런 분께: …" (작성자가 알려 준 메뉴·가격이 있으면 "✔ 메뉴·가격: …" 도).
+- 마지막 문단은 "📝 솔직 한줄평" 소제목 + 한 문장으로 끝낸다.
+- 재방문 의사·추천 강도는 작성자가 말한 만큼만 쓴다. 작성자가 알려 주지 않은 요령·팁(주문 요령, 간 조절 부탁, 추천 메뉴 등)을 지어내지 않는다."""
 
 
 def given(info):
@@ -191,7 +212,8 @@ def self_paid(info):
 def style_rule(info):
     """작성자가 지난 글들에서 자주 요청한 방향 (앱이 기억해 보냄). 처음부터 반영해 고치기 횟수를 줄인다."""
     s = (info.get("말투") or "").strip()
-    return f"\n- 작성자가 지난 글에서 요청했던 방향(처음부터 반영한다. 단, 위 규칙이 우선): {s}" if s else ""
+    return (f"\n- 작성자가 지난 글에서 요청했던 방향(처음부터 반영한다. [나만의 스타일]보다 우선하고, 사실·표시 규칙보다는 뒤): {s}"
+            if s else "")
 
 
 def pay_rule(info):
@@ -230,17 +252,21 @@ def reels_rules(info):
     rule = (info.get("금지사항") or "").strip()
     return f"""[릴스 구성]
 - 장면 1개 = 미디어 1개. 모든 사진·영상을 한 번씩, 보기 좋은 순서로 쓴다 (촬영 순서와 달라도 된다).
-- 첫 장면(1~2초)은 훅: 가장 눈길 끄는 장면 + 궁금증을 만드는 자막. 인사·자기소개로 시작하지 않는다.
-- 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → 아쉬운 점이나 꿀팁 한 가지 → 마무리(저장·공유 권하기).
-- 장면 길이 sec: 사진 1.5~2.5초, 영상 2~5초. 전체 15~30초.
-- 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말.
-- title: 커버(썸네일) 문구, 12자 이내.
+- 스타일: 단골 친구가 결론부터 알려 주는 솔직한 릴스 (이 설명은 자막·캡션에 쓰지 않는다). 아래 예시 문구는 모양만 참고하고 그대로 베끼지 않는다.
+- 첫 장면(1~2초)은 훅: 가장 맛있어 보이는(눈길 끄는) 사진 + 아래 셋 중 하나의 자막. 인사·자기소개·가게 외관으로 시작하지 않는다.
+  질문형("이 ○○ 진짜일까?") / 결론형("○○에서 ○○ 정착") / 숫자형("○○원에 이 양?" — 숫자는 작성자가 알려 준 것만)
+- 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → 아쉬운 점 한 가지 → 마지막 장면 = 솔직 한줄평 자막 (작성자의 느낀 점 그대로. 작성자가 말하지 않은 재방문 의사·추천은 쓰지 않는다).
+- 장면 길이 sec: 사진 1.5~2.5초, 영상 2~5초. 전체 15~25초.
+- 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지.
+- title: 커버(썸네일) 문구, 12자 이내, 이모지 없이.
 
 [캡션]
-- 첫 줄은 핵심 한 줄(30자 이내). '더 보기' 전에 보이는 부분이다.
-- 이어서 3~6줄을 짧은 줄로. 마지막 줄은 저장·공유를 권하는 한 문장.
+- 첫 줄은 핵심 한 줄(30자 이내). '더 보기' 전에 보이는 부분이다. 영상은 감각, 캡션은 정보.
+- 이어서 정보 목록을 줄마다 이모지 하나로 시작해 한 줄 한 문장(40자 이내)으로 쓴다 (아는 것만, 없는 줄은 뺀다):
+  "🍽️ 메뉴: …" "💰 가격: …(작성자가 알려 준 가격만)" "👍 좋았던 점: …" "🤔 아쉬운 점: …" "✔ 꿀팁: …(작성자·가이드가 알려 준 사실만. 없으면 이 줄을 뺀다)"
+- 그다음 "📝 솔직 한줄평: …" 한 줄, 마지막 줄은 저장을 권하는 한 문장 하나만 (공유·태그 요청은 넣지 않는다).
 - 다음 키워드를 캡션에 자연스럽게 1번 이상 넣는다 (인스타 검색은 캡션 글자를 본다): {info.get("필수키워드") or "(없음)"}
-- 친근한 존댓말. 이모지는 줄마다 최대 1개.
+- 친근한 존댓말. 이모지는 줄마다 최대 1개, 줄 맨 앞에. "미쳤다·역대급" 같은 과한 감탄과 숫자 점수는 쓰지 않는다.
 
 [사실 규칙]
 - 작성자의 느낀 점과 사진에 보이는 것, 가게·제품 소개에 적힌 것만 쓴다. 겪지 않은 경험을 지어내지 않는다.
@@ -252,7 +278,7 @@ def reels_rules(info):
 [출력] 아래 모양의 JSON 하나만 출력한다.
 {{"title": "커버 문구", "blocks": [{{"media": 1, "sec": 2, "text": "자막"}}], "caption": "캡션", "hashtags": ["#태그"]}}
 - blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음).
-- hashtags 는 5개 이내 (인스타는 5개까지만 허용).
+- hashtags 는 3~5개 (인스타는 5개까지만 허용). 지역+맛집 → 상호 → 메뉴 → 상황 순서.
 - 광고 표시 문구, 쿠팡 고지, 구매 링크, 위치, 계정 태그는 프로그램이 따로 넣으니 쓰지 마라."""
 
 
@@ -487,6 +513,27 @@ def place_of(info):
     return (info.get("지도") or "").strip() if has_place(info) else ""
 
 
+# 구글 지도 한국어 화면에서 해외 주소를 복사하면 "일본 도쿄도 …" 처럼 나라 이름이 앞에 붙는다
+COUNTRIES = ("일본", "중국", "대만", "홍콩", "마카오", "태국", "베트남", "필리핀", "싱가포르", "말레이시아", "인도네시아", "발리",
+             "괌", "사이판", "하와이", "미국", "캐나다", "멕시코", "호주", "뉴질랜드", "영국", "프랑스", "이탈리아", "스페인",
+             "포르투갈", "독일", "스위스", "오스트리아", "체코", "네덜란드", "튀르키예", "터키", "몽골", "라오스", "캄보디아")
+
+
+def abroad(info):
+    """해외 주소인지: 한글이 하나도 없거나(현지 주소 그대로) 나라 이름으로 시작하면 해외. 네이버 지도는 해외 가게를 못 찾는다."""
+    a = place_of(info)
+    return bool(a) and (not re.search("[가-힣]", a) or a.startswith(COUNTRIES))
+
+
+def map_link(info):
+    """(지도 이름, 주소). 국내는 네이버 지도, 해외는 구글 지도. 지도를 넣지 않는 글이면 ("", "")."""
+    if abroad(info):   # 구글은 이름만으로는 세계 곳곳의 같은 이름이 나와서 이름 + 주소로 찾는다
+        q = " ".join(x for x in ((info.get("대상") or "").strip(), place_of(info)) if x)
+        return "구글 지도", "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(q)
+    url = naver_map(info)
+    return ("네이버 지도", url) if url else ("", "")
+
+
 def naver_map(info):
     """네이버 지도 검색 링크. 가게 이름으로 찾아야 가게 정보·리뷰가 나와서 이름을 먼저 쓰고, 없으면 주소."""
     if not has_place(info) or not (place_of(info) or info.get("분야") == "맛집"):
@@ -529,6 +576,9 @@ def assemble_reels(ai, info, media, fill_missing):
     }
 
 
+LEAK = re.compile(r"^\s*\[?(나만의 스타일|글 스타일|솔직 단골노트)[^\n]*$", re.M)
+
+
 def assemble(ai, info, media, fill_missing=True, kind=None):
     if (kind or ai.get("kind") or ("reels" if reels(info) else "blog")) == "reels":
         return assemble_reels(ai, info, media, fill_missing)
@@ -539,9 +589,12 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
     for b in ai.get("blocks", []):
         m = b.get("media")
         m = m if isinstance(m, int) and 1 <= m <= n and m not in used else None
+        text = LEAK.sub("", str(b.get("text", ""))).strip()
+        if not (m or text):
+            continue
         if m:
             used.add(m)
-        blocks.append({"media": m, "text": str(b.get("text", "")).strip()})
+        blocks.append({"media": m, "text": text})
     if fill_missing:
         for m in range(1, n + 1):
             if m not in used:
@@ -553,7 +606,8 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
         "blocks": blocks,
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
         "place": place_of(info),
-        "map": naver_map(info),
+        "map": map_link(info)[1],
+        "mapName": map_link(info)[0],
         "hashtags": tags,
         "media": media,
     }
@@ -587,6 +641,8 @@ def check_reels(d, info):
     req = hashtag_list(info.get("필수해시태그"))
     if len(req) > 5:
         warn.append(f"인스타는 해시태그가 5개까지라 필수 해시태그 {len(req)}개 중 앞 5개만 넣었어요 — 체험단 사이트에 어떤 걸 쓸지 물어보세요")
+    if len(EMOJI.findall(subs + d["title"])) > 2:
+        warn.append("자막·커버에 이모지가 많아요 — '자막 이모지를 2개 이하로 줄여 줘'라고 요청")
     long = [i for i, b in enumerate(d["blocks"], 1) if len(b["text"]) > 20]
     if long:
         warn.append(f"장면 {long[0]} 자막이 길어요 (화면에서 읽기 어려움) — '자막을 모두 15자 안으로 줄여 줘'라고 요청")
@@ -639,6 +695,12 @@ def check(draft, info):
     marks = (draft["title"] + text).count("[확인 필요")
     if marks:
         warn.append(f"[확인 필요] {marks}곳 — 내용을 알려 주며 고쳐 달라고 하거나 네이버에서 직접 고치기")
+    if EMOJI.search(draft["title"]):
+        warn.append("제목에 이모지가 있어요 (검색 제목은 깔끔하게) — '제목에서 이모지를 빼 줘'라고 요청")
+    body = sum(len(EMOJI.findall(line)) for b in draft["blocks"] for line in b["text"].split("\n")
+               if not EMOJI.match(line.strip()))   # 소제목·✔ 줄은 줄 맨 앞 이모지라 뺀다
+    if body >= 3:
+        warn.append(f"본문 문장 속 이모지가 {body}개예요 (광고처럼 보임) — '본문 문장 속 이모지를 빼 줘'라고 요청")
     flat = re.sub(r"\s", "", draft["title"] + text + " ".join(draft["hashtags"]))
     banned = [w for w in BANNED if not (self_paid(info) and w in DENY)]
     for w in banned + CAUTION.get(info.get("분야", ""), []):
@@ -684,9 +746,9 @@ def preview_html(draft, warns, skipped):
     if draft["link"]:
         body += f"<p>구매 링크: <a href='{escape(draft['link'])}'>{escape(draft['link'])}</a></p>"
     if draft.get("place"):
-        body += f"<p>위치: {escape(draft['place'])}</p>"
+        body += f"<p>📍 위치: {escape(draft['place'])}</p>"
     if draft.get("map"):
-        body += f"<p>네이버 지도: <a href='{escape(draft['map'])}'>{escape(draft['map'])}</a></p>"
+        body += f"<p>🗺️ {draft.get('mapName') or '네이버 지도'}: <a href='{escape(draft['map'])}'>{escape(draft['map'])}</a></p>"
     body += f"<p class='tags'>{escape(' '.join(draft['hashtags']))}</p>"
     return f"""<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>{escape(draft['title'])}</title>
 <style>body{{max-width:720px;margin:24px auto;padding:0 16px;font:16px/1.8 'Malgun Gothic',sans-serif;color:#222}}
@@ -711,9 +773,9 @@ def export_text(draft):
     if draft["link"]:
         out += [f"구매 링크: {draft['link']}", ""]
     if draft.get("place"):
-        out += [f"위치: {draft['place']}", ""]
+        out += [f"📍 위치: {draft['place']}", ""]
     if draft.get("map"):
-        out += [f"네이버 지도: {draft['map']}", ""]
+        out += [f"🗺️ {draft.get('mapName') or '네이버 지도'}: {draft['map']}", ""]
     out.append(" ".join(draft["hashtags"]))
     return "\n".join(out)
 

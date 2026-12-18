@@ -604,8 +604,9 @@ function infoPane(p) {
       <textarea data-guide aria-label="가이드 붙여넣기 칸" placeholder="여기에 붙여넣어도 돼요" style="min-height:56px"></textarea>` : ''}
     <details ${filled || !GUIDE.has(t) || p.openFields ? 'open' : ''}><summary>칸 직접 보기·고치기</summary>
       <div class="grid2" style="margin-top:12px">${show.map(k => field(p, k)).join('')}</div>
-      ${show.includes('지도') && p.info.분야 === '맛집' ? `<p class="hint" style="margin-top:10px"><a class="btn small" href="https://map.naver.com/p/search/${encodeURIComponent(p.info.대상 || '')}" target="_blank" rel="noopener">${ic('out')}네이버 지도에서 주소 찾기</a>
-        가게를 눌러 주소 옆 [복사] → '주소' 칸에 붙여넣으세요. 글 끝에 위치와 <b>네이버 지도 링크</b>가 들어가요.</p>` : ''}</details>
+      ${show.includes('지도') && p.info.분야 === '맛집' ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><a class="btn small" href="https://map.naver.com/p/search/${encodeURIComponent(p.info.대상 || '')}" target="_blank" rel="noopener">${ic('out')}네이버 지도에서 주소 찾기</a>
+        <a class="btn small" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.info.대상 || '')}" target="_blank" rel="noopener">${ic('out')}해외면 구글 지도에서</a></div>
+        <p class="hint" style="margin-top:8px">가게를 눌러 주소를 복사해 '주소' 칸에 붙여넣으세요. 글 끝에 위치와 지도 링크가 들어가요 — 국내는 <b>네이버 지도</b>, 해외 주소(영문·현지 주소, 또는 '일본 …'처럼 나라 이름으로 시작)는 <b>구글 지도</b>.</p>` : ''}</details>
     ${/^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') ? `<button class="btn" data-act="cal">${ic('cal')}마감일 ${h(p.info.마감일.slice(5).replace('-', '/'))} 달력에 넣기</button>` : ''}
     ${t !== '쿠팡' ? `<p class="hint">${DATA_NOTE}</p>` : ''}
   </div></section>` : ''}
@@ -669,8 +670,8 @@ function draftPane(p) {
     ${d.notice.length ? `<div class="notice"><span class="cap">네이버 본문 첫 줄에 들어가는 문구</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
     ${body}
     ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
-    ${d.place ? `<p class="extra">위치: ${h(d.place)}</p>` : ''}
-    ${d.map ? `<p class="extra">네이버 지도: <a href="${h(d.map)}" target="_blank" rel="noopener">${h(d.map)}</a></p>` : ''}
+    ${d.place ? `<p class="extra">📍 위치: ${h(d.place)}</p>` : ''}
+    ${d.map ? `<p class="extra">🗺️ ${h(d.mapName || '네이버 지도')}: <a href="${h(d.map)}" target="_blank" rel="noopener">${h(d.map)}</a></p>` : ''}
     <p class="tags">${h(d.hashtags.join(' '))}</p>
   </article>`;
 }
@@ -701,7 +702,7 @@ function reelPaper(p, d, media) {
     <div class="caption"><span class="lbl">캡션</span>${h(d.caption).replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</div>
     ${d.account ? `<p class="extra">계정 태그: ${h(d.account)}</p>` : ''}
     ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
-    ${d.place ? `<p class="extra">위치: ${h(d.place)}</p>` : ''}
+    ${d.place ? `<p class="extra">📍 위치: ${h(d.place)}</p>` : ''}
     <p class="tags">${h(d.hashtags.join(' '))} <small style="color:var(--ink-3)">(인스타는 5개까지)</small></p>
   </article>`;
 }
@@ -746,7 +747,7 @@ function reelFrame(ctx, d, i, src, t, sec) {
   };
   if (i === 0 && d.title) box(d.title, H * .2, 26, '#fff', '#111');
   const b = d.blocks[i];
-  if (b?.text) box(b.text, H * .74, 21, 'rgba(0,0,0,.72)', '#fff');
+  if (b?.text) box(b.text, H * .64, 21, 'rgba(0,0,0,.72)', '#fff');
   if (d.ad) {   // 공정위: 동영상은 처음과 끝, 중간에도 반복 표시 → 처음부터 끝까지 계속 보이게
     ctx.font = `800 ${13 * u}px sans-serif`; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(14 * u, 18 * u, 44 * u, 24 * u, 5 * u); ctx.fill();
     ctx.fillStyle = '#111'; ctx.fillText('광고', 36 * u, 30.5 * u);
@@ -795,7 +796,7 @@ async function saveFiles(files) {
   }
 }
 function exportCaption(d) {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게)
-  const out = [...d.notice, d.caption, '', d.account, d.place && `위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
+  const out = [...d.notice, d.caption, '', d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
   return (out.join('\n') + '\n\n' + d.hashtags.join(' ')).replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -953,8 +954,8 @@ function exportText(d) {   // 네이버 본문용: 표시 문구가 첫 줄. 제
   }
   flush();
   if (d.link) out.push(`구매 링크: ${d.link}`, '');
-  if (d.place) out.push(`위치: ${d.place}`, '');
-  if (d.map) out.push(`네이버 지도: ${d.map}`, '');
+  if (d.place) out.push(`📍 위치: ${d.place}`, '');
+  if (d.map) out.push(`🗺️ ${d.mapName || '네이버 지도'}: ${d.map}`, '');
   out.push(d.hashtags.join(' '));
   return out.join('\n');
 }
