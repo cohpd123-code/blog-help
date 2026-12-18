@@ -338,7 +338,7 @@ const FIELDS = {
   필수해시태그: ['필수 해시태그', '예) #판교맛집 #파스타'],
   최소사진수: ['최소 사진 수', '숫자만'],
   최소글자수: ['최소 글자 수', '숫자만'],
-  지도: ['주소', '글 끝에 위치로 들어가요'],
+  지도: ['주소', '글 끝에 위치·네이버 지도 링크로 들어가요'],
   마감일: ['리뷰 마감일', ''],
   키워드횟수: ['키워드 최소 횟수', '본문에 몇 번 이상 (숫자만)'],
   제목키워드: ['제목에 꼭 넣을 키워드', '쉼표로 구분'],
@@ -347,7 +347,8 @@ const FIELDS = {
   계정태그: ['인스타 계정 태그', '예) @pangyo_pasta (가이드에 있으면 채워져요)'],
 };
 const BLOG_ONLY = ['최소글자수', '키워드횟수', '제목키워드'];
-const showOf = p => (SHOW[p.info.유형] || []).filter(k => !(isReels(p) && BLOG_ONLY.includes(k)))
+const showOf = p => (SHOW[p.info.유형] || []).concat(p.info.분야 === '맛집' && p.info.유형 !== '쿠팡' && !(SHOW[p.info.유형] || []).includes('지도') ? ['지도'] : [])
+  .filter(k => !(isReels(p) && BLOG_ONLY.includes(k)))
   .concat((isReels(p) || both(p)) && p.info.유형 !== '쿠팡' ? ['계정태그'] : []);
 const SHOW = {
   체험단: ['소개', '마감일', '제공받은것', '필수키워드', '키워드횟수', '제목키워드', '필수해시태그', '최소사진수', '최소글자수', '영상필수', '지도', '금지사항'],
@@ -602,7 +603,9 @@ function infoPane(p) {
       <p class="hint">체험단 캠페인 화면을 <b>업체 소개부터 가이드까지 통째로</b> 복사한 뒤 위 버튼을 누르면 가게 소개·키워드·사진 수 같은 칸이 저절로 채워져요. 링크는 AI 가 열어 볼 수 없어서 글을 복사해 와야 해요. 버튼이 안 되면 아래 칸에 길게 눌러 붙여넣으세요.</p>
       <textarea data-guide aria-label="가이드 붙여넣기 칸" placeholder="여기에 붙여넣어도 돼요" style="min-height:56px"></textarea>` : ''}
     <details ${filled || !GUIDE.has(t) || p.openFields ? 'open' : ''}><summary>칸 직접 보기·고치기</summary>
-      <div class="grid2" style="margin-top:12px">${show.map(k => field(p, k)).join('')}</div></details>
+      <div class="grid2" style="margin-top:12px">${show.map(k => field(p, k)).join('')}</div>
+      ${show.includes('지도') && p.info.분야 === '맛집' ? `<p class="hint" style="margin-top:10px"><a class="btn small" href="https://map.naver.com/p/search/${encodeURIComponent(p.info.대상 || '')}" target="_blank" rel="noopener">${ic('out')}네이버 지도에서 주소 찾기</a>
+        가게를 눌러 주소 옆 [복사] → '주소' 칸에 붙여넣으세요. 글 끝에 위치와 <b>네이버 지도 링크</b>가 들어가요.</p>` : ''}</details>
     ${/^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') ? `<button class="btn" data-act="cal">${ic('cal')}마감일 ${h(p.info.마감일.slice(5).replace('-', '/'))} 달력에 넣기</button>` : ''}
     ${t !== '쿠팡' ? `<p class="hint">${DATA_NOTE}</p>` : ''}
   </div></section>` : ''}
@@ -667,6 +670,7 @@ function draftPane(p) {
     ${body}
     ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
     ${d.place ? `<p class="extra">위치: ${h(d.place)}</p>` : ''}
+    ${d.map ? `<p class="extra">네이버 지도: <a href="${h(d.map)}" target="_blank" rel="noopener">${h(d.map)}</a></p>` : ''}
     <p class="tags">${h(d.hashtags.join(' '))}</p>
   </article>`;
 }
@@ -839,7 +843,7 @@ function shipDialog(p) {
         <p>발행할 때 고를 카테고리: <b>${h(categoryOf(p.info))}</b></p>
         <div class="acts"><a class="btn ${p.savedPhotos && !p.titleCopied ? 'primary' : ''}" data-act="copyTitle" href="https://blog.naver.com/GoBlogWrite.naver" target="_blank" rel="noopener">${ic('out')}제목 복사 + 네이버 열기</a></div></li>
       <li class="${p.copiedText ? 'did' : ''}"><b>이 앱으로 돌아와 본문 복사</b>
-        <p>표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, <b>[사진 03~06]</b> 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요.</p>
+        <p>표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, <b>[사진 03~06]</b> 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요.${p.draft.map ? ' 가게 지도 카드도 넣으려면 네이버 글쓰기 위쪽의 <b>[장소]</b> 버튼 → 가게 이름 검색 → [추가]를 누르세요.' : ''}</p>
         <div class="acts"><button type="button" class="btn wide ${p.titleCopied && !p.copiedText ? 'primary' : ''}" data-act="copyText">${ic('copy')}${p.copiedText ? '본문 다시 복사' : '본문 복사'}</button></div></li>
       <li class="${p.url ? 'did' : ''}"><b>${p.url ? '발행 완료' : '발행한 글 주소 넣기'}</b>
         <p>네이버에서 발행한 뒤 글 주소를 복사해 오세요.${GUIDE.has(p.info.유형) ? ' 체험단 사이트에 낼 주소로 보관돼요.' : ''}</p>
@@ -950,6 +954,7 @@ function exportText(d) {   // 네이버 본문용: 표시 문구가 첫 줄. 제
   flush();
   if (d.link) out.push(`구매 링크: ${d.link}`, '');
   if (d.place) out.push(`위치: ${d.place}`, '');
+  if (d.map) out.push(`네이버 지도: ${d.map}`, '');
   out.push(d.hashtags.join(' '));
   return out.join('\n');
 }

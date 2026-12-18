@@ -84,6 +84,15 @@ def split_list(v):
     return [x for x in re.split(r"[,\s]+", v or "") if x]
 
 
+def hashtag_list(*vals):
+    """'#a#b, #c' 처럼 붙여 쓴 것도 하나씩 떼어 '#a', '#b', '#c' (중복 제거)."""
+    tags = []
+    for t in re.split(r"[,\s#]+", " ".join(str(v or "") for v in vals)):
+        if t and "#" + t not in tags:
+            tags.append("#" + t)
+    return tags
+
+
 def josa(word, has_final="을", no_final="를"):
     """받침에 맞는 조사. 한글이 아니면 '을(를)'."""
     c = (re.sub(r"[\s)\]}.\"'”’]+$", "", word or "") or " ")[-1]  # '코스 (5만원 상당)' → '당' 기준
@@ -469,6 +478,23 @@ def insta_notice(info):
     return [f"[광고] {got}{josa(got)} {how}"] if got else []
 
 
+def has_place(info):
+    """주소·지도가 들어가는 글: 가게에 간 글(체험단·내돈내산) 또는 분야가 맛집인 글 (쿠팡 제외)."""
+    return info.get("유형") != "쿠팡" and (info.get("유형") in ("체험단", "내돈내산") or info.get("분야") == "맛집")
+
+
+def place_of(info):
+    return (info.get("지도") or "").strip() if has_place(info) else ""
+
+
+def naver_map(info):
+    """네이버 지도 검색 링크. 가게 이름으로 찾아야 가게 정보·리뷰가 나와서 이름을 먼저 쓰고, 없으면 주소."""
+    if not has_place(info) or not (place_of(info) or info.get("분야") == "맛집"):
+        return ""
+    q = (info.get("대상") or "").strip() or place_of(info)
+    return "https://map.naver.com/p/search/" + urllib.parse.quote(q) if q else ""
+
+
 def assemble_reels(ai, info, media, fill_missing):
     n = len(media)
     blocks, used = [], set()
@@ -486,11 +512,7 @@ def assemble_reels(ai, info, media, fill_missing):
         for m in range(1, n + 1):
             if m not in used:
                 blocks.append({"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 1.5, "text": ""})
-    tags = []
-    for t in split_list(info.get("필수해시태그")) + [str(t) for t in ai.get("hashtags", [])]:
-        t = "#" + t.lstrip("#")
-        if t != "#" and t not in tags:
-            tags.append(t)
+    tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     notice = insta_notice(info)
     return {
         "kind": "reels",
@@ -501,7 +523,7 @@ def assemble_reels(ai, info, media, fill_missing):
         "caption": str(ai.get("caption", "")).strip(),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
-        "place": info.get("지도", "") if info.get("유형") in ("체험단", "내돈내산") else "",
+        "place": place_of(info),
         "hashtags": tags[:5],   # 인스타는 해시태그 5개까지 (2025-12 변경)
         "media": media,
     }
@@ -524,17 +546,14 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
         for m in range(1, n + 1):
             if m not in used:
                 blocks.append({"media": m, "text": ""})
-    tags = []
-    for t in split_list(info.get("필수해시태그")) + [str(t) for t in ai.get("hashtags", [])]:
-        t = "#" + t.lstrip("#")
-        if t != "#" and t not in tags:
-            tags.append(t)
+    tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     return {
         "title": str(ai.get("title", "")).strip(),
         "notice": disclosure(info),
         "blocks": blocks,
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
-        "place": info.get("지도", "") if info.get("유형") in ("체험단", "내돈내산") else "",
+        "place": place_of(info),
+        "map": naver_map(info),
         "hashtags": tags,
         "media": media,
     }
@@ -565,7 +584,7 @@ def check_reels(d, info):
     for kw in split_list(info.get("필수키워드")):
         if kw not in d.get("caption", "") + d["title"] + subs:
             warn.append(f"필수 키워드 '{kw}' 가 캡션에 없어요 — '{kw} 캡션에 넣어 줘'라고 요청")
-    req = split_list(info.get("필수해시태그"))
+    req = hashtag_list(info.get("필수해시태그"))
     if len(req) > 5:
         warn.append(f"인스타는 해시태그가 5개까지라 필수 해시태그 {len(req)}개 중 앞 5개만 넣었어요 — 체험단 사이트에 어떤 걸 쓸지 물어보세요")
     long = [i for i, b in enumerate(d["blocks"], 1) if len(b["text"]) > 20]
@@ -627,6 +646,8 @@ def check(draft, info):
             warn.append(f"광고·과장으로 문제 될 수 있는 표현 '{w}' — '{w} 들어간 표현을 빼 줘'라고 요청")
     if info.get("유형") == "체험단" and not re.sub(r"\s", "", info.get("제공받은것") or ""):
         warn.append("'제공받은 것' 칸이 비어 표시 문구에 '서비스'로 들어가요 — 실제로 받은 것을 적어 주세요")
+    if info.get("분야") == "맛집" and has_place(info) and not place_of(info):
+        warn.append("주소 칸이 비어 있어요. 넣으면 글 끝에 위치와 네이버 지도 링크가 들어가요 — 정보 칸에서 주소를 넣어 주세요")
     if info.get("유형") == "쿠팡" and not draft["link"]:
         warn.append("쿠팡 링크 칸이 비어 있어요")
     if info.get("유형", "제품리뷰") not in ("쿠팡", "내돈내산") and not draft["notice"]:
@@ -664,6 +685,8 @@ def preview_html(draft, warns, skipped):
         body += f"<p>구매 링크: <a href='{escape(draft['link'])}'>{escape(draft['link'])}</a></p>"
     if draft.get("place"):
         body += f"<p>위치: {escape(draft['place'])}</p>"
+    if draft.get("map"):
+        body += f"<p>네이버 지도: <a href='{escape(draft['map'])}'>{escape(draft['map'])}</a></p>"
     body += f"<p class='tags'>{escape(' '.join(draft['hashtags']))}</p>"
     return f"""<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>{escape(draft['title'])}</title>
 <style>body{{max-width:720px;margin:24px auto;padding:0 16px;font:16px/1.8 'Malgun Gothic',sans-serif;color:#222}}
@@ -689,6 +712,8 @@ def export_text(draft):
         out += [f"구매 링크: {draft['link']}", ""]
     if draft.get("place"):
         out += [f"위치: {draft['place']}", ""]
+    if draft.get("map"):
+        out += [f"네이버 지도: {draft['map']}", ""]
     out.append(" ".join(draft["hashtags"]))
     return "\n".join(out)
 
