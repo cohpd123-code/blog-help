@@ -267,6 +267,12 @@ enum Rules {
     }
 
     // ---------- 내보내기 (서버명세 8장, 설계 §5.7) ----------
+    /// 지도 줄 이름: 서버가 해외 주소면 "구글 지도" 를 준다 (웹 d.mapName || '네이버 지도')
+    static func mapLabel(_ d: Draft) -> String {
+        if let n = d.mapName, !n.isEmpty { return n }
+        return "네이버 지도"
+    }
+
     static func exportText(_ d: Draft) -> String {   // 표시 문구가 본문 첫 줄. 제목은 따로 복사
         var out: [String] = d.notice.isEmpty ? [] : d.notice + [""]
         var run: [(n: Int, kind: String)] = []
@@ -288,8 +294,8 @@ enum Rules {
         }
         flush()
         if let l = d.link, !l.isEmpty { out.append("구매 링크: " + l); out.append("") }
-        if let p = d.place, !p.isEmpty { out.append("위치: " + p); out.append("") }
-        if let m = d.map, !m.isEmpty { out.append("네이버 지도: " + m); out.append("") }
+        if let p = d.place, !p.isEmpty { out.append("📍 위치: " + p); out.append("") }
+        if let m = d.map, !m.isEmpty { out.append("🗺️ " + mapLabel(d) + ": " + m); out.append("") }
         out.append(d.hashtags.joined(separator: " "))
         return out.joined(separator: "\n")
     }
@@ -299,7 +305,7 @@ enum Rules {
         if let c = d.caption { lines.append(c) }
         lines.append("")
         if let a = d.account { lines.append(a) }
-        if let p = d.place { lines.append(p.isEmpty ? "" : "위치: " + p) }
+        if let p = d.place { lines.append(p.isEmpty ? "" : "📍 위치: " + p) }
         if let l = d.link { lines.append(l.isEmpty ? "" : "구매 링크: " + l) }
         let s = lines.joined(separator: "\n") + "\n\n" + d.hashtags.joined(separator: " ")
         return jsTrim(s.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression))

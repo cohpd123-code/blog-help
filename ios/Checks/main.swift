@@ -162,6 +162,7 @@ do {
             let lost = Set(od.keys).subtracting(nd.keys)
             check(lost.isEmpty, "실패: '\(id)' \(key) 의 키가 사라졌어요: \(lost.sorted())")
             same(nd["map"] as? String, od["map"] as? String, "실패: '\(id)' \(key) 의 map(네이버 지도 링크)")
+            same(nd["mapName"] as? String, od["mapName"] as? String, "실패: '\(id)' \(key) 의 mapName(지도 이름)")
             if od["kind"] == nil { check(nd["kind"] == nil, "실패: '\(id)' 블로그 \(key) 에 kind 키가 생겼어요") }
             same(nullBlocks(nd), nullBlocks(od), "실패: '\(id)' \(key) 의 media:null 블록 수")
             for b in (nd["blocks"] as? [[String: Any]]) ?? [] {

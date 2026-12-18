@@ -40,7 +40,7 @@ enum Reel {
             box(d.title, y: H * 0.2, size: 26, bg: .white, fg: dark)                       // 커버 문구
         }
         if i >= 0 && i < d.blocks.count && !d.blocks[i].text.isEmpty {
-            box(d.blocks[i].text, y: H * 0.74, size: 21, bg: UIColor(white: 0, alpha: 0.72), fg: .white)   // 자막
+            box(d.blocks[i].text, y: H * 0.64, size: 21, bg: UIColor(white: 0, alpha: 0.72), fg: .white)   // 자막
         }
         if let ad = d.ad, !ad.isEmpty { badge() }                                          // 광고 배지 (맨 위)
     }

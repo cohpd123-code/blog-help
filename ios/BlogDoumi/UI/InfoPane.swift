@@ -206,7 +206,11 @@ private struct RadioCard: View {
                 Label("네이버 지도에서 주소 찾기", systemImage: "arrow.up.right.square")
             }
             .buttonStyle(LineButton(small: true))
-            Hint("가게를 눌러 주소 옆 [복사] → '주소' 칸에 붙여넣으세요. 글 끝에 위치와 **네이버 지도 링크**가 들어가요.")
+            Button { s.openURL("https://www.google.com/maps/search/?api=1&query=" + q) } label: {
+                Label("해외면 구글 지도에서", systemImage: "arrow.up.right.square")
+            }
+            .buttonStyle(LineButton(small: true))
+            Hint("가게를 눌러 주소를 복사해 '주소' 칸에 붙여넣으세요. 글 끝에 위치와 지도 링크가 들어가요 — 국내는 **네이버 지도**, 해외 주소(영문·현지 주소, 또는 '일본 …'처럼 나라 이름으로 시작)는 **구글 지도**.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

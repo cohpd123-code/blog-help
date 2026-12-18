@@ -173,9 +173,9 @@ func madeNote(_ d: Draft, unit: String) -> String {
                 }
             }
             if let l = draft.link, !l.isEmpty { Text("구매 링크: \(l)").font(.system(size: 15)).foregroundStyle(Theme.ink2) }
-            if let pl = draft.place, !pl.isEmpty { Text("위치: \(pl)").font(.system(size: 15)).foregroundStyle(Theme.ink2) }
+            if let pl = draft.place, !pl.isEmpty { Text("📍 위치: \(pl)").font(.system(size: 15)).foregroundStyle(Theme.ink2) }
             if let m = draft.map, !m.isEmpty, let u = URL(string: m) {
-                Link(destination: u) { Text(verbatim: "네이버 지도: \(m)").multilineTextAlignment(.leading) }
+                Link(destination: u) { Text(verbatim: "🗺️ \(Rules.mapLabel(draft)): \(m)").multilineTextAlignment(.leading) }
                     .font(.system(size: 15)).foregroundStyle(Theme.link)
             }
             Text(draft.hashtags.joined(separator: " ")).font(.system(size: 15)).foregroundStyle(Theme.link)

@@ -71,7 +71,7 @@ import SwiftUI
                 .fixedSize(horizontal: false, vertical: true)
             if let a = draft.account, !a.isEmpty { extra("계정 태그: \(a)") }
             if let l = draft.link, !l.isEmpty { extra("구매 링크: \(l)") }
-            if let pl = draft.place, !pl.isEmpty { extra("위치: \(pl)") }
+            if let pl = draft.place, !pl.isEmpty { extra("📍 위치: \(pl)") }
             (Text(draft.hashtags.joined(separator: " ")).foregroundColor(Theme.link)
                 + Text(" (인스타는 5개까지)").font(.system(size: 12)).foregroundColor(Theme.ink3))
                 .font(.system(size: 15))
