@@ -1,0 +1,22 @@
+# Render 블루프린트: 저장소를 연결하면 이 내용대로 서버가 만들어진다.
+services:
+  - type: web
+    name: blog-doumi
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # workers 1: 진행 중인 작업 목록을 메모리에 두기 때문. timeout 은 제미나이 재시도(최대 몇 분)를 기다리려고 넉넉히.
+    startCommand: gunicorn server:app --workers 1 --threads 8 --timeout 600 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false        # 배포할 때 Render 화면에서 직접 넣는다
+      - key: APP_PASSWORD
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PYTHON_VERSION   # Render 기본값이 바뀌어도 시험한 버전 그대로
+        value: "3.14.10"
