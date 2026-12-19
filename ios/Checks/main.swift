@@ -389,6 +389,22 @@ check((try? JSONDecoder().decode(Post.self, from: Data("{\"id\":\"x\",\"info\":n
 
 // ---------- 릴스 디벨롭 (릴스디벨롭안_V01): 숫자 강조 조각 · 정보 카드 길이 · pin/card 보존 · 촬영 팁 ----------
 func hiParts(_ l: String) -> [String] { Rules.numParts(l).filter { $0.1 }.map { $0.0 } }
+// 숫자 강조 golden (웹 numParts → expected.json numParts: [[조각, 노랑]])
+if let top = json(expectedData) as? [String: Any], let np = top["numParts"] as? [String: [[Any]]], !np.isEmpty {
+    for (l, want) in np.sorted(by: { $0.key < $1.key }) {
+        let w: [String] = want.map { (row: [Any]) -> String in "\((row.first as? String) ?? "")|\((row.last as? Bool) == true)" }
+        same(Rules.numParts(l).map { (part: (String, Bool)) -> String in "\(part.0)|\(part.1)" }, w, "실패: numParts '\(l)' (golden)")
+    }
+} else {
+    fails.append("실패: expected.json 에 numParts 가 없어요 (tools\\golden.bat 다시 실행)")
+}
+// W-03 소제목 줄 (웹 isHead·headOf)
+same(Rules.isHead("📍 판교역 3번 출구"), true, "실패: isHead 그림 글자")
+same(Rules.isHead("✔ 체크"), false, "실패: isHead ✔ 는 소제목 아님")
+same(Rules.isHead("2인 세트"), false, "실패: isHead 숫자는 소제목 아님")
+same(Rules.headOf("🍽️ 메뉴\n크림파스타 18,000원").0, "🍽️ 메뉴", "실패: headOf 소제목")
+same(Rules.headOf("🍽️ 메뉴\n크림파스타 18,000원").1, "크림파스타 18,000원", "실패: headOf 나머지")
+same(Rules.headOf("그냥 문단\n둘째 줄").0, "", "실패: headOf 소제목 없음")
 same(hiParts("5단계라 맵다"), ["5단계"], "실패: numParts '5단계라' 는 조사 빼고 '5단계' 만 노랑")
 same(Rules.numParts("5단계라 맵다").map { $0.0 }.joined(), "5단계라 맵다", "실패: numParts 조각을 이으면 원래 글")
 same(hiParts("18,000원에 먹었어요"), ["18,000원"], "실패: numParts '18,000원에' → '18,000원'")

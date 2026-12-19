@@ -388,6 +388,31 @@ enum Rules {
         return "네이버 지도"
     }
 
+    static let BUY = "👉 가격 확인하기: "   // 쿠팡 링크 문구 (웹 BUY·서버 blog_draft.BUY 와 같게, W-05). 릴스 캡션은 '구매 링크' 그대로
+
+    /// 그림 글자(웹 \p{Extended_Pictographic})로 시작하는 소제목 줄인가. ✔ 로 시작하면 아님 (웹 isHead).
+    /// 안드로이드 Rules.kt isHead 와 같은 범위 (golden 으로 검사)
+    static func isHead(_ s: String) -> Bool {
+        guard let c = s.unicodeScalars.first, !s.hasPrefix("✔") else { return false }
+        let cp: UInt32 = c.value
+        let ranges: [ClosedRange<UInt32>] = [0x1F000...0x1FAFF, 0x2600...0x27BF, 0x23E9...0x23F3, 0x23F8...0x23FA,
+                                             0x2194...0x2199, 0x21A9...0x21AA, 0x2B05...0x2B07, 0x2B1B...0x2B1C, 0x25FB...0x25FE,
+                                             0x2934...0x2935, 0x231A...0x231B]
+        let singles: Set<UInt32> = [0xA9, 0xAE, 0x203C, 0x2049, 0x2122, 0x2139, 0x2328, 0x2388, 0x23CF, 0x24C2, 0x25AA, 0x25AB,
+                                    0x25B6, 0x25C0, 0x2B50, 0x2B55, 0x3030, 0x303D, 0x3297, 0x3299]
+        return singles.contains(cp) || ranges.contains { $0.contains(cp) }
+    }
+
+    /// 문단 첫 줄이 소제목이면 (소제목, 나머지) — 소제목은 사진 위 (웹 headOf, W-03)
+    static func headOf(_ t: String) -> (String, String) {
+        let u = t.unicodeScalars   // 글자(Character) 대신 코드포인트로 나눔: "\r\n" 도 웹 split('\n') 과 같게
+        let nl: String.UnicodeScalarView.Index? = u.firstIndex(of: "\n")
+        let f: String = jsTrim(String(String.UnicodeScalarView(u[..<(nl ?? u.endIndex)])))
+        guard isHead(f) else { return ("", t) }
+        let r: String = nl.map { String(String.UnicodeScalarView(u[u.index(after: $0)...])) } ?? ""
+        return (f, jsTrim(r))
+    }
+
     static func exportText(_ d: Draft) -> String {   // 표시 문구가 본문 첫 줄. 제목은 따로 복사
         var out: [String] = d.notice.isEmpty ? [] : d.notice + [""]
         var run: [(n: Int, kind: String)] = []
@@ -406,13 +431,17 @@ enum Rules {
                 run.append((n: n, kind: (m >= 1 && m <= d.media.count) ? d.media[m - 1].kind : "사진"))
             }
             if !b.text.isEmpty {
+                let has: Bool = (b.media ?? 0) != 0
+                let (hd, rest) = has ? headOf(b.text) : ("", b.text)
+                if !hd.isEmpty { out.append(hd); out.append("") }   // 소제목은 사진 위 (W-03)
                 flush()
-                if (b.media ?? 0) != 0, let c = b.cap, !c.isEmpty { out.append("▲ " + c) }   // 사진 설명은 사진 자리 바로 아래
-                out.append(b.text); out.append("")
+                if has, let c = b.cap, !c.isEmpty { out.append("▲ " + c) }   // 사진 설명은 사진 자리 바로 아래
+                if !rest.isEmpty { out.append(rest); out.append("") }
+                if let l = d.link, !l.isEmpty, b.text.hasPrefix("✅") { out.append(BUY + l); out.append("") }   // 쿠팡 링크: 한눈에 정리 아래 + 글 끝 (W-05)
             }
         }
         flush()
-        if let l = d.link, !l.isEmpty { out.append("구매 링크: " + l); out.append("") }
+        if let l = d.link, !l.isEmpty { out.append(BUY + l); out.append("") }
         if let p = d.place, !p.isEmpty { out.append("📍 위치: " + p); out.append("") }
         if let m = d.map, !m.isEmpty { out.append("🗺️ " + mapLabel(d) + ": " + m); out.append("") }
         out.append(d.hashtags.joined(separator: " "))
@@ -428,7 +457,7 @@ enum Rules {
         var end = false
     }
 
-    /// P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(구매 링크·위치·지도·해시태그). 내용은 exportText 와 같다
+    /// P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(가격 확인하기·위치·지도·해시태그). 내용은 exportText 와 같다
     static func pieces(_ d: Draft) -> [Piece] {
         var out: [Piece] = [Piece(text: d.title, title: true)]
         var run: [Int] = []
@@ -441,12 +470,19 @@ enum Rules {
                 run.append(n)
             }
             if !b.text.isEmpty {
-                out.append(Piece(photos: run, cap: m != 0 ? (b.cap ?? "") : "", text: head + b.text))
+                let (hd, rest) = m != 0 ? headOf(b.text) : ("", b.text)
+                if !hd.isEmpty, let li = out.indices.last, !out[li].title {
+                    out[li].text += "\n\n" + hd   // 소제목은 사진 위: 앞 조각 끝에 붙여 사진보다 먼저 붙여넣게 (W-03)
+                } else if !hd.isEmpty {
+                    out.append(Piece(text: head + hd)); head = ""
+                }
+                out.append(Piece(photos: run, cap: m != 0 ? (b.cap ?? "") : "", text: head + rest))
                 run = []; head = ""
+                if let l = d.link, !l.isEmpty, b.text.hasPrefix("✅"), let li = out.indices.last { out[li].text += "\n\n" + BUY + l }
             }
         }
         var tail: [String] = []
-        if let l = d.link, !l.isEmpty { tail.append("구매 링크: " + l) }
+        if let l = d.link, !l.isEmpty { tail.append(BUY + l) }
         if let pl = d.place, !pl.isEmpty { tail.append("📍 위치: " + pl) }
         if let m = d.map, !m.isEmpty { tail.append("🗺️ " + mapLabel(d) + ": " + m) }
         let tags: String = d.hashtags.joined(separator: " ")

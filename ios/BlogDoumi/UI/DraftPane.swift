@@ -217,7 +217,7 @@ struct SelectBox: ViewModifier {
     }
 }
 
-// 본문 카드: 제목 → 메타 → 표시 문구 → 블록들 → 구매 링크·위치·지도·해시태그
+// 본문 카드: 제목 → 메타 → 표시 문구 → 블록들 → 가격 확인하기(쿠팡)·위치·지도·해시태그
 @MainActor private struct BlogPaper: View {
     let post: Post
     let draft: Draft
@@ -244,7 +244,7 @@ struct SelectBox: ViewModifier {
     }
 
     @ViewBuilder private var links: some View {
-        if let l = draft.link, !l.isEmpty { Text(verbatim: "구매 링크: \(l)").font(.subheadline).foregroundStyle(.secondary) }
+        if let l = draft.link, !l.isEmpty { Text(verbatim: Rules.BUY + l).font(.subheadline).foregroundStyle(.secondary) }   // W-05
         if let pl = draft.place, !pl.isEmpty { Text(verbatim: "📍 위치: \(pl)").font(.subheadline).foregroundStyle(.secondary) }
         if let m = draft.map, !m.isEmpty, let u = URL(string: m) {
             Link(destination: u) { Text(verbatim: "🗺️ \(Rules.mapLabel(draft)): \(m)").multilineTextAlignment(.leading) }
@@ -266,16 +266,24 @@ struct SelectBox: ViewModifier {
     var body: some View {
         let b: Block = draft.blocks[i]
         let on: Bool = store.sel == i
+        let (hd, rest) = (b.media ?? 0) != 0 ? Rules.headOf(b.text) : ("", b.text)   // 소제목은 사진 위 (W-03, 복사도 이 순서)
         VStack(alignment: .leading, spacing: 8) {
+            if !hd.isEmpty {
+                Text(verbatim: hd).font(.body.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if let n = b.media { figure(b, n: n, on: on) }
-            if !b.text.isEmpty {
+            if !rest.isEmpty {
                 if on { Text("문단 \(i + 1)").font(.caption).foregroundStyle(.secondary) }
                 if let name = placeName(b) {
                     PlaceSpot(name: name)
                 } else {
-                    Text(markText(b.text)).font(.body).lineSpacing(6)
+                    Text(markText(rest)).font(.body).lineSpacing(6)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if let l = draft.link, !l.isEmpty, b.text.hasPrefix("✅") {   // 쿠팡 링크: 한눈에 정리 아래 (W-05)
+                Text(verbatim: Rules.BUY + l).font(.subheadline).foregroundStyle(.secondary)
             }
             if on { tools(b) }
         }
