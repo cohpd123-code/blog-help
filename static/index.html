@@ -213,6 +213,7 @@ details[open]>summary::before{transform:rotate(45deg)}
 .blk figure{margin:0 0 6px}
 .blk img,.blk video{display:block;width:100%;border-radius:var(--r);background:var(--paper-2)}
 .blk .lbl{display:block;font-size:12px;font-weight:700;color:var(--ink-3);margin:2px 0}
+.paper h1 .lbl{display:block;font-size:12px;font-weight:700;color:var(--ink-3);margin:0 0 4px}
 .blk p{margin:0}
 .blk mark{background:var(--mark);padding:0 2px}
 .gone{display:grid;place-items:center;aspect-ratio:4/3;border:1.5px dashed var(--ink-3);border-radius:var(--r);color:var(--ink-3);font-size:14px}
@@ -280,6 +281,22 @@ dialog .band{font-size:15px;padding:10px 16px}
 .welcome{max-width:520px;margin:12vh auto;padding:0 24px;color:var(--kraft-ink)}
 .welcome h2{color:var(--ink);font-size:22px;margin:0 0 8px}
 .locked{max-width:420px;margin:20vh auto;padding:24px;text-align:center;font-weight:700}
+/* 넓은 PC 화면 2단 (목업_넓은화면2단_V01). 폰·좁은 창은 wide 가 false 라 예전 그대로 그린다 */
+@media (min-width:1440px){
+  .post-head .track,.post-head .track-note{max-width:1180px}
+  .post-head .tabs{max-width:1148px}
+  .pane.two{max-width:1180px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .pane.two.draft{grid-template-columns:minmax(0,720px) minmax(320px,1fr)}
+  .pane.two>:not(.col){grid-column:1/-1}
+  .pane.two>.col{display:grid;gap:16px;min-width:0}
+  .pane.two{grid-auto-flow:row dense}.pane.two>.side{grid-column:2}.pane.two.draft>.col:not(.side){grid-column:1}   /* 고칠 것(오른쪽)이 글 순서로는 먼저 */
+  .pane.two>.side{position:sticky;top:16px;max-height:calc(100vh - 150px);overflow:auto;overscroll-behavior:contain;border-radius:var(--r)}
+  .pane.two .paper .blk>figure img,.pane.two .paper .blk>figure video{max-height:420px;object-fit:contain;background:var(--paper-2)}
+  .stage-card{padding:16px}.stage-card h2{margin:0 0 12px;font-size:16px}
+  .stage-card .reel-stage{flex-direction:column;align-items:flex-start;margin:0}
+  .stage-card .reel-cv{width:240px;height:auto}
+  .dock{max-width:1180px}.dock-in{max-width:1148px}
+}
 </style>
 <link rel="stylesheet" href="/static/theme.css">
 </head>
@@ -453,6 +470,8 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const mmss = s => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
 const num = v => +String(v || '').replace(/\D/g, '') || 0;
 const touch = matchMedia('(pointer:coarse)').matches;
+const wide = matchMedia('(min-width:1440px)');   // 넓은 PC 화면이면 글 화면을 2단으로
+wide.addEventListener('change', () => cur && renderMain());
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function toast(msg, ms = 2600) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
@@ -640,7 +659,7 @@ function renderMain() {
       <button role="tab" data-act="tab" data-v="draft" aria-selected="${tab === 'draft'}" ${p.draft ? '' : 'disabled'}>초안${p.draft?.revision ? ` · ${p.draft.revision}번 고침` : ''}</button>
     </nav>
   </div>
-  <div class="pane">${p.error ? `<div class="errbox" role="alert">${h(p.error)}</div>` : ''}${tab === 'info' ? infoPane(p) : draftPane(p)}</div>
+  <div class="pane${wide.matches ? ` two ${tab}` : ''}">${p.error ? `<div class="errbox" role="alert">${h(p.error)}</div>` : ''}${tab === 'info' ? infoPane(p) : draftPane(p)}</div>
   <footer class="dock"><div class="dock-in" id="dock">${dock(p)}</div></footer>`;
 }
 const tick = (type, name, v, on, label = v) => `<label class="tick"><input type="${type}" name="${name}" value="${h(v)}" ${on ? 'checked' : ''}><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span>${h(label)}</label>`;
@@ -649,8 +668,8 @@ const field = (p, k) => k === '소개' ? `<div class="field wide"><label for="f-
 function infoPane(p) {
   const t = p.info.유형, chips = FEEL[areaOf(p.info)] || FEEL[''], picked = p.info.느낌칩 || [];
   const extra = picked.filter(c => !chips.includes(c)), show = showOf(p);
-  const filled = show.filter(k => p.info[k]).length, need = needPhotos(p);
-  return `
+  const filled = show.filter(k => p.info[k]).length, need = needPhotos(p), W = wide.matches;
+  return `${W ? '<div class="col">' : ''}
   <section class="sheet"><h2>어디에 올릴까요</h2><div class="in">
     <div class="types chans" role="radiogroup" aria-label="올릴 곳">${CHANNELS.map(([v, c, b, d]) =>
       `<label class="type t-${c}"><input type="radio" name="채널" value="${v}" ${(p.info.채널 || '블로그') === v ? 'checked' : ''}><span class="band">${b}</span><span class="d">${d}</span></label>`).join('')}</div>
@@ -679,7 +698,7 @@ function infoPane(p) {
     ${/^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') ? `<button class="btn" data-act="cal">${ic('cal')}마감일 ${h(p.info.마감일.slice(5).replace('-', '/'))} 달력에 넣기</button>` : ''}
     ${t !== '쿠팡' ? `<p class="hint">${DATA_NOTE}</p>` : ''}
   </div></section>` : ''}
-
+${W ? '</div><div class="col">' : ''}
   <section class="sheet"><h2>사진·영상 ${need ? `<small class="need">가이드 기준 ${num(p.info.최소사진수)}장 · ${need}장 더 필요</small>` : `<small>${p.media.length ? `${p.media.length}개 · 촬영 순서` : '글 순서대로 들어가요'}</small>`}</h2><div class="in">
     <div class="photos">${p.media.map((m, i) => `<button class="ph ${mSel === i ? 'sel' : ''}" data-act="msel" data-i="${i}" aria-label="${h(m.kind)} ${i + 1}${mSel === i ? ' 선택됨' : ''}">
       ${m.thumb ? `<img src="${m.thumb}" alt="">` : ''}<span class="n">${i + 1}</span>${m.kind === '영상' ? `<span class="vid">${ic('play')}</span>` : ''}</button>`).join('')}
@@ -702,7 +721,7 @@ function infoPane(p) {
     </div>
     ${styleOf(p).length ? `<p class="hint">기억한 내 말투: <b>${h(styleOf(p).join(' · '))}</b> — 초안을 처음부터 이렇게 써요. <button class="btn text" data-act="forgetStyle">잊기</button></p>` : ''}
   </div></section>
-  <div style="text-align:center"><button class="btn text" data-act="delete">이 글 지우기</button></div>`;
+  <div style="text-align:center"><button class="btn text" data-act="delete">이 글 지우기</button></div>${W ? '</div>' : ''}`;
 }
 
 function draftPane(p) {
@@ -722,7 +741,8 @@ function draftPane(p) {
     }).join('')}</ul>${reqs.length > 1 ? `<div class="all"><button class="btn primary wide" data-act="ask" data-q="${h(reqs.join(' / '))}">요청 ${reqs.length}개 한 번에 고치기</button></div>` : ''}</section>`
     : `<div class="okbox">${ic('check')}검사 통과 — 표시 문구·필수 항목이 모두 들어 있어요</div>`;
   const media = d.media.map(mm => p.media.find(x => x.id === mm.file));
-  if (reel) return swap + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + warnBox + reelPaper(p, d, media);
+  const W = wide.matches;
+  if (reel) return swap + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
     const fig = b.media ? `<figure><span class="lbl">${kind} ${b.media}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` :
@@ -738,7 +758,7 @@ function draftPane(p) {
     return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="${b.text ? '문단 ' + (i + 1) : kind + ' ' + b.media} 고치기">${fig}${txt}${tools}</div>`;
   }).join('');
   return `${swap}${p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 쓰기</button></div>` : ''}
-  ${warnBox}
+  ${W ? `<div class="col side">${warnBox}</div><div class="col">` : warnBox}
   <article class="paper">
     <h1>${h(d.title)}</h1>
     <p class="meta">${d.revision ? `${d.revision}번 고친 글` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 문단이나 사진을 누르면 그 부분만 고칠 수 있어요</p>
@@ -748,11 +768,11 @@ function draftPane(p) {
     ${d.place ? `<p class="extra">📍 위치: ${h(d.place)}</p>` : ''}
     ${d.map ? `<p class="extra">🗺️ ${h(d.mapName || '네이버 지도')}: <a href="${h(d.map)}" target="_blank" rel="noopener">${h(d.map)}</a></p>` : ''}
     <p class="tags">${h(d.hashtags.join(' '))}</p>
-  </article>`;
+  </article>${W ? '</div>' : ''}`;
 }
 
 const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0));
-function reelPaper(p, d, media) {
+function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 오른쪽 칸에 둘 고칠 것 목록 (미리보기도 오른쪽으로)
   queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
   const scenes = d.blocks.map((b, i) => {
     const on = sel === i, m = media[b.media - 1], kind = h(d.media[b.media - 1]?.kind || '');
@@ -766,10 +786,11 @@ function reelPaper(p, d, media) {
     return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="장면 ${i + 1} 고치기">
       <div class="scene"><figure>${fig}</figure><div><span class="lbl">장면 ${i + 1} · ${kind} ${b.media} · ${b.sec || 2}초</span><p class="sub">${h(b.text || '(자막 없음)').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p></div></div>${tools}</div>`;
   }).join('');
-  return `<article class="paper">
-    <div class="reel-stage"><canvas id="reelCv" class="reel-cv" width="720" height="1280" aria-label="릴스 미리보기"></canvas>
+  const stage = `<div class="reel-stage"><canvas id="reelCv" class="reel-cv" width="720" height="1280" aria-label="릴스 미리보기"></canvas>
       <div><p class="meta" style="margin:0 0 8px">세로 릴스 · ${d.blocks.length}장면 · 약 ${secs(d)}초${d.ad ? '<br>영상 왼쪽 위에 [광고] 표시가 계속 보여요' : ''}</p>
-      <button class="btn" data-act="reelPlay">${ic('play')}미리보기 재생</button></div></div>
+      <button class="btn" data-act="reelPlay">${ic('play')}미리보기 재생</button></div></div>`;
+  return `${side !== null ? `<div class="col side">${side}<section class="sheet stage-card"><h2>릴스 미리보기</h2>${stage}</section></div><div class="col">` : ''}<article class="paper">
+    ${side !== null ? '' : stage}
     <h1><small class="lbl">커버 문구</small>${h(d.title)}</h1>
     <p class="meta">${d.revision ? `${d.revision}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
     ${scenes}
@@ -779,7 +800,7 @@ function reelPaper(p, d, media) {
     ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
     ${d.place ? `<p class="extra">📍 위치: ${h(d.place)}</p>` : ''}
     <p class="tags">${h(d.hashtags.join(' '))} <small style="color:var(--ink-3)">(인스타는 5개까지)</small></p>
-  </article>`;
+  </article>${side !== null ? '</div>' : ''}`;
 }
 
 // ---------- 릴스 영상 (브라우저에서 그려서 녹화, 서버·비용 없음) ----------
