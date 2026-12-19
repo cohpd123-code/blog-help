@@ -969,7 +969,7 @@ async function myStyleSave(el) {
 function igSetup() {
   const on = !!igTok;
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">인스타 연결</div><div class="ig-body">
-    <p>검수한 릴스를 버튼 한 번으로 내 인스타에 올리려면 처음 한 번만 연결하면 돼요. 자세한 화면은 [사용법] → '인스타 바로 올리기'에 있어요.</p>
+    <p>검수한 릴스를 버튼 한 번으로 내 인스타에 올리려면 처음 한 번만 연결하면 돼요. 번호 붙은 화면은 [사용법] → '인스타 연결하기'에 있어요.</p>
     <div class="mini"><p>인스타 앱 → 설정 → 계정 유형 → <b>프로페셔널 계정(크리에이터)</b>으로 바꾸기 (무료)</p>
       <p><b>developers.facebook.com</b> → 앱 만들기 → 이용 사례 <b>Instagram에서 메시지 및 콘텐츠 관리</b> → 비즈니스 포트폴리오 연결(없으면 새로 만들기)</p>
       <p>이용 사례 맞춤 설정 → <b>API setup with Unified login</b> → ① [새로운 구성 만들기] → 앱 역할에서 내 인스타를 <b>Instagram 테스터</b>로 추가(인스타 설정 → 웹사이트 권한에서 수락)</p>
