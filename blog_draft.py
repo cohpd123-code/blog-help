@@ -213,14 +213,15 @@ def rules(info):
 - 치료·개선·예방·안전·무독성·저자극·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다.
   효과는 "제 경우엔 ~느껴졌어요"처럼 작성자 개인 느낌으로만 쓴다.
 - 피부 반응·아이 반응은 "제 경우", "저희 아이는"으로만 쓰고, 다른 사람·모든 아이에게 맞는다거나 안전하다고 일반화하지 않는다.
-- 판매가·할인 여부는 쓰지 않는다. 작성자가 알려 준 가격만 "작성일 기준"을 붙여 쓴다.
+- 판매가·할인 여부는 쓰지 않는다. 작성자가 알려 준 가격만 "{when(info)}"을 붙여 쓴다.
 - "미쳤다·역대급·인생○○" 같은 과한 감탄, "~해 보았습니다!" 같은 광고 말투, 숫자 점수(별점·10점 만점)를 쓰지 않는다.
 - 다음 키워드를 제목과 본문에 자연스럽게 넣는다: {info.get("필수키워드") or "(없음)"}{extra_rules(info)}
 - 목표 길이는 공백 제외 {info.get("최소글자수") or 1500}자. 단, 모르는 내용으로 길이를 채우지 않는다. 쓸 내용이 부족하면 짧게 끝낸다.
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"title": "제목", "blocks": [{{"media": 1, "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
+{{"title": "제목", "blocks": [{{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
 - media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null.
+- cap 은 사진 바로 아래 붙는 설명 한 줄(15자 이내, 이모지 없이). 그 사진에 보이는 것만 쓴다 (예: "맵기 5단계 돈코츠 라멘", "1인 칸막이석"). 문단이 붙은 사진에만 쓰고, 나머지는 뺀다.
 - hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서. 글에 나온 지역·가게·메뉴·상황만 쓴다 (글과 상관없는 다른 음식·방송·유행어 태그 금지).
 - 광고 표시 문구, 쿠팡 고지 문구, 구매 링크, 주소·지도 줄은 프로그램이 따로 넣으니 쓰지 마라."""
 
@@ -238,14 +239,16 @@ def signature(info):
     feel = SENSE.get(a) or ("맛·식감 감각 표현(꾸덕한, 쫄깃한, 바삭한 등)" if food else "느낌을 살린 감각 표현(산뜻한, 묵직한, 포근한 등)")
     title = TITLES.get(a) or ("지역 + 서비스 종류 + 상호 + 솔직후기" if visit else "제품명 + 핵심 특징 + 솔직후기")
     return f"""[글 스타일] 단골 친구가 결론부터 알려 주는 솔직한 노트 (이 스타일 설명·이름은 글에 쓰지 않는다)
-- 제목: {title}. 제목에는 이모지·특수문자를 넣지 않는다.
-- 첫 문단(표시 문구 바로 다음)은 결론 한두 문장: 어땠는지 + 누구에게 맞는지. 예) "결론부터 말하면 ~".
-- 내용이 바뀌는 문단의 첫 줄에 소제목 한 줄을 단다. 소제목은 이 {n}가지만, 이모지까지 그대로 쓴다: {heads}
-  알 수 없는 내용의 소제목은 만들지 않는다 (예: 위치를 모르면 '📍 위치·분위기' 대신 '📍 분위기').
+- 제목: {title}. 30자 이내, 같은 낱말을 두 번 쓰지 않는다 (예: "신바시 … 신바시점" 처럼 겹치면 하나만). 제목에는 이모지·특수문자를 넣지 않는다.
+- 첫 문단(표시 문구 바로 다음)은 결론 한두 문장: 어땠는지 + 누구에게 맞는지. 표현은 이 글의 내용으로 새로 쓴다 ("결론부터 말하면", "한마디로" 같은 정해진 첫마디로 시작하지 않는다).
+- 내용이 바뀌는 문단의 첫 줄에 소제목 한 줄을 단다. 소제목은 이 {n}가지 순서와 앞 이모지를 그대로 쓴다: {heads}
+  📍·🍽️ 처럼 내용을 소개하는 소제목은 이모지 뒤 이름 대신, 그 문단의 핵심 사실을 손님이 검색할 말로 쓴다 (20자 이내, 작성자가 말한 사실만).
+  예) "📍 위치·분위기" → "📍 신바시점 웨이팅 15분 · 1인 칸막이석", "🍽️ 메뉴 이야기" → "🍽️ 돈코츠 라멘 맵기 5단계 맛". 쓸 사실이 없으면 원래 이름 그대로.
+  '🤔 아쉬운 점', '✅ 한눈에 정리', '📝 솔직 한줄평' 은 이름을 바꾸지 않는다. 알 수 없는 내용의 소제목은 만들지 않는다.
 - 이모지는 소제목 맨 앞과 '✅ 한눈에 정리'의 ✔ 줄에만 쓴다. 본문 문장에는 이모지를 넣지 않는다.
 - 친근한 존댓말("~했어요", "~더라고요"). {feel}을 글 전체에서 2~3번, 사진·느낀 점에 근거가 있을 때만 쓴다.
 - 글에 처음 나오는 사진(결론 문단에 붙는 사진)은 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진으로 고른다. 네이버 목록에 썸네일로 보인다. 외관·간판·메뉴판 사진은 그 내용 문단에 둔다.
-- '✅ 한눈에 정리' 문단은 줄마다 ✔ 로 시작: "✔ 좋았던 점: …" "✔ 아쉬운 점: …" "✔ 이런 분께: …" (작성자가 알려 준 것만 더한다: "✔ 메뉴·가격: …" "✔ 주차·웨이팅: …" "✔ 재방문: …").
+- '✅ 한눈에 정리' 문단은 줄마다 ✔ 로 시작: "✔ 좋았던 점: …" "✔ 아쉬운 점: …" "✔ 이런 분께: …" (작성자가 알려 준 것만 더한다: "✔ 메뉴·가격: …" "✔ 주차·웨이팅: …" "✔ 재방문: …"). '✔ 재방문' 줄은 작성자가 재방문·또 가겠다는 말을 했을 때만 쓰고, 말하지 않았으면 줄을 뺀다.
 - 한 문장 안에서 같은 말을 되풀이하지 않는다 (예: "아쉬운 점은 김치만 나와서 아쉬웠어요" → "아쉬운 점은 반찬이 김치뿐이라는 거였어요").
 - 마지막 문단은 "📝 솔직 한줄평" 소제목 + 한 문장으로 끝낸다.
 - 재방문 의사·추천 강도는 작성자가 말한 만큼만 쓴다. 작성자가 알려 주지 않은 요령·팁(주문 요령, 간 조절 부탁, 추천 메뉴 등)을 지어내지 않는다."""
@@ -465,7 +468,7 @@ def build_revise_prompt(info, draft, request):
         return build_reels_revise_prompt(info, draft, request)
     current = {
         "title": draft["title"],
-        "blocks": [{"문단": i, "media": b["media"], "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "blocks": [{"문단": i, "media": b["media"], **({"cap": b["cap"]} if b.get("cap") else {}), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
         "hashtags": draft["hashtags"],
     }
     media = "\n".join(f"{i}. {m['kind']}" for i, m in enumerate(draft["media"], 1))
@@ -655,6 +658,13 @@ def place_spot(info):
     return f"{PLACE_MARK}: {name}] ← 네이버 글쓰기 위쪽 [장소] 버튼 → '{name}' 검색 → 추가. 이 줄은 지우세요"
 
 
+def when(info):
+    """가격 기준 날짜: 글을 만드는 달 (가게·서비스에 간 글은 '방문 기준'). 1년 뒤 읽는 사람도 언제 가격인지 안다."""
+    now = datetime.now()
+    visit = area(info) in FOOD or area(info) in PLACES or info.get("유형") == "체험단" or bool(place_of(info))
+    return f"{now.year}년 {now.month}월 {'방문 ' if visit else ''}기준"
+
+
 def tidy(text):
     """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며)."""
     return re.sub(r"(\d원) (이며|이고|이에요|이었어요|이었고|이라|이니|인데|으로|입니다)", r"\1\2", text)
@@ -748,7 +758,8 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
             continue
         if m:
             used.add(m)
-        blocks.append({"media": m, "text": text})
+        cap = re.sub(r"^[▲\s]+", "", str(b.get("cap") or "")).strip()[:20] if m else ""
+        blocks.append({"media": m, "text": text, **({"cap": cap} if cap else {})})
     if fill_missing:
         for m in range(1, n + 1):
             if m not in used:
@@ -836,6 +847,18 @@ def check_reels(d, info):
     return warn
 
 
+SHORT = 800   # 맛집 글 짧음 안내 기준 (가이드 기준이 없을 때만, 블로그디벨롭안_V01)
+
+
+def twice(title):
+    """제목에 두 번 들어간 낱말 ('신바시 … 신바시점' 처럼 '점·역' 만 붙은 것도). 없으면 ''."""
+    ws = [w for w in re.findall(r"[가-힣A-Za-z0-9]+", title) if len(w) >= 2]
+    for i, a in enumerate(ws):
+        if any(b == a or b in (a + "점", a + "역") or a in (b + "점", b + "역") for b in ws[i + 1:]):
+            return a
+    return ""
+
+
 def check(draft, info):
     """체험단 가이드·필수 항목·위험 표현 검사. 빈 목록이면 통과. 문구는 프로그램 화면 이름으로."""
     if draft.get("kind") == "reels":
@@ -867,6 +890,14 @@ def check(draft, info):
     marks = (draft["title"] + text).count("[확인 필요")
     if marks:
         warn.append(f"[확인 필요] {marks}곳 — 내용을 알려 주며 고쳐 달라고 하거나 네이버에서 직접 고치기")
+    if len(draft["title"]) > 30:
+        warn.append(f"제목이 {len(draft['title'])}자라 길어요 (검색 결과에서 잘림) — '제목을 30자 안으로 줄여 줘'라고 요청")
+    if w := twice(draft["title"]):
+        warn.append(f"제목에 '{w}' 가 두 번 들어가요 — '제목에서 {w} 하나만 남겨 줘'라고 요청")
+    if w := untold(draft["title"] + text, info):
+        warn.append(f"'{w}' 은 작성자가 말하지 않은 내용이에요 — '{w} 이야기는 빼 줘'라고 요청")
+    if not need and area(info) in FOOD and chars < SHORT:
+        warn.append(f"맛집 글이 공백 제외 {chars}자로 짧은 편이에요 (보통 {SHORT}자 이상). 지어내지 않고 늘리려면 느낀 점 아래 질문에 더 답해 주세요")
     if EMOJI.search(draft["title"]):
         warn.append("제목에 이모지가 있어요 (검색 제목은 깔끔하게) — '제목에서 이모지를 빼 줘'라고 요청")
     body = sum(len(EMOJI.findall(line)) for b in draft["blocks"] for line in b["text"].split("\n")

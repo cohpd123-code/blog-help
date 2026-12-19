@@ -297,6 +297,7 @@ dialog .band{font-size:15px;padding:10px 16px}
   .stage-card .reel-cv{width:240px;height:auto}
   .dock{max-width:1180px}.dock-in{max-width:1148px}
 }
+.paper .blk figcaption{font-size:13px;color:var(--ink-3,#6B7077);text-align:center;margin-top:6px}
 </style>
 <link rel="stylesheet" href="/static/theme.css">
 </head>
@@ -732,7 +733,7 @@ function draftPane(p) {
   const warnBox = w.length ? `<section class="sheet warns" role="alert"><div class="band t-warn">올리기 전에 고칠 것 ${w.length}건</div><ul>${w.map(s => {
       const f = (s.match(/'([^']+)'라고 요청/) || [])[1];
       let acts = '';
-      if (f) acts = (/질문에/.test(s) ? `<button class="btn small" data-act="qa">질문에 답하러 가기</button>` : '') + `<button class="btn small" data-act="ask" data-q="${h(f)}">'${h(f)}' 요청하기</button>`;
+      if (f || /질문에/.test(s)) acts = (/질문에/.test(s) ? `<button class="btn small" data-act="qa">질문에 답하러 가기</button>` : '') + (f ? `<button class="btn small" data-act="ask" data-q="${h(f)}">'${h(f)}' 요청하기</button>` : '');
       else if (/\[확인 필요\]/.test(s)) acts = asks.map(a => a ? `<button class="btn small" data-act="prefill" data-q="${h(a)}: ">${h(a)} 알려 주기</button>` : '').join('') +
         `<button class="btn small" data-act="ask" data-q="[확인 필요] 표시된 문장은 빼 줘">모르면 빼기</button>`;
       else if (/사진이|영상을/.test(s)) acts = `<button class="btn small" data-act="pickMore">${ic('image')}사진 더 고르기</button>`;
@@ -746,7 +747,7 @@ function draftPane(p) {
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
     const fig = b.media ? `<figure><span class="lbl">${kind} ${b.media}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` :
-      m.kind === '영상' ? `<video src="${urlOf(m)}" controls preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`}</figure>` : '';
+      m.kind === '영상' ? `<video src="${urlOf(m)}" controls preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`}${b.cap ? `<figcaption>▲ ${h(b.cap)}</figcaption>` : ''}</figure>` : '';
     const txt = b.text ? `<span class="lbl">문단 ${i + 1}</span><p>${h(b.text).replace(/\n/g, '<br>').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p>` : '';
     const tools = on ? `<div class="blk-tools">${b.text ? `
       <button class="btn small" data-act="ask" data-q="문단 ${i + 1} 더 짧게 줄여 줘">더 짧게</button>
@@ -1066,7 +1067,7 @@ function shipDialog(p) {
         <p>발행할 때 고를 카테고리: <b>${h(categoryOf(p.info))}</b></p>
         <div class="acts"><a class="btn ${p.savedPhotos && !p.titleCopied ? 'primary' : ''}" data-act="copyTitle" href="https://blog.naver.com/GoBlogWrite.naver" target="_blank" rel="noopener">${ic('out')}제목 복사 + 네이버 열기</a></div></li>
       <li class="${p.copiedText ? 'did' : ''}"><b>이 앱으로 돌아와 본문 복사</b>
-        <p>표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, <b>[사진 03~06]</b> 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 맨 앞 [사진 01]이 목록에 보이는 대표 사진이 돼요.${p.draft.blocks.some(b => b.text.startsWith('[장소 넣기')) ? ' 글 끝 <b>[장소 넣기]</b> 줄은 네이버 글쓰기 위쪽 <b>[장소]</b> 버튼 → 가게 이름 검색 → [추가]로 지도 카드를 넣은 뒤 지우세요.' : p.draft.map ? ' 가게 지도 카드도 넣으려면 네이버 글쓰기 위쪽의 <b>[장소]</b> 버튼 → 가게 이름 검색 → [추가]를 누르세요.' : ''}</p>
+        <p>표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, <b>[사진 03~06]</b> 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 맨 앞 [사진 01]이 목록에 보이는 대표 사진이 돼요.${p.draft.blocks.some(b => b.cap) ? ' 사진 자리 아래 <b>▲ 줄</b>은 사진 설명이에요. 그대로 두거나, 사진을 누르면 나오는 설명 칸으로 옮기세요.' : ''}${p.draft.blocks.some(b => b.text.startsWith('[장소 넣기')) ? ' 글 끝 <b>[장소 넣기]</b> 줄은 네이버 글쓰기 위쪽 <b>[장소]</b> 버튼 → 가게 이름 검색 → [추가]로 지도 카드를 넣은 뒤 지우세요.' : p.draft.map ? ' 가게 지도 카드도 넣으려면 네이버 글쓰기 위쪽의 <b>[장소]</b> 버튼 → 가게 이름 검색 → [추가]를 누르세요.' : ''}</p>
         <div class="acts"><button type="button" class="btn wide ${p.titleCopied && !p.copiedText ? 'primary' : ''}" data-act="copyText">${ic('copy')}${p.copiedText ? '본문 다시 복사' : '본문 복사'}</button></div></li>
       <li class="${p.url ? 'did' : ''}"><b>${p.url ? '발행 완료' : '발행한 글 주소 넣기'}</b>
         <p>네이버에서 발행한 뒤 글 주소를 복사해 오세요.${GUIDE.has(p.info.유형) ? ' 체험단 사이트에 낼 주소로 보관돼요.' : ''}</p>
@@ -1253,7 +1254,7 @@ function exportText(d) {   // 네이버 본문용: 표시 문구가 첫 줄. 제
   };
   for (const b of d.blocks) {
     if (b.media) run.push({ n: ++n, kind: d.media[b.media - 1].kind });
-    if (b.text) { flush(); out.push(b.text, ''); }
+    if (b.text) { flush(); if (b.media && b.cap) out.push('▲ ' + b.cap); out.push(b.text, ''); }   // 사진 설명은 사진 자리 바로 아래 (네이버 사진 설명 칸으로 옮겨도 돼요)
   }
   flush();
   if (d.link) out.push(`구매 링크: ${d.link}`, '');
