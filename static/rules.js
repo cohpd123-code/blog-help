@@ -98,10 +98,11 @@ function numParts(l) {
   if (last < l.length) out.push([l.slice(last), false]);
   return out;
 }
-function exportCaption(d) {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게)
+function exportCaption(d, me = '') {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게). me = 연결한 내 인스타 아이디 (내 계정 태그는 뺀다)
   const [first, ...rest] = String(d.caption ?? '').split('\n'), lead = d.notice.length === 1 && first.trim() ? `${d.notice[0]} · ${first.trim()}` : '';
   const head = lead && lead.length <= 60 ? [lead, rest.join('\n')] : [...d.notice, d.caption];   // [광고] 줄 + 핵심 한 줄을 한 줄로 (T4·R-01)
-  const out = [...head, '', d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
+  const mine = me && String(d.account || '').replace(/^@/, '').trim().toLowerCase() === String(me).replace(/^@/, '').toLowerCase();
+  const out = [...head, '', mine ? '' : d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
   return (out.join('\n') + '\n\n' + d.hashtags.join(' ')).replace(/\n{3,}/g, '\n\n').trim();
 }
 // 네이버 블로그 카테고리 추천 = blog.naver.com/cohpd 카테고리 (카테고리안_V01.md, 두 앱 categoryOf 와 같게)

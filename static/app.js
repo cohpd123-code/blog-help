@@ -22,7 +22,7 @@ const FIELDS = {
   제목키워드: ['제목에 꼭 넣을 키워드', '쉼표로 구분'],
   영상필수: ['영상 필수', '필수면 예'],
   금지사항: ['가이드 금지 사항', '예) 다른 업체 언급 금지'],
-  계정태그: ['인스타 계정 태그', '예) @pangyo_pasta (가이드에 있으면 채워져요)'],
+  계정태그: ['인스타 계정 태그', '가게·브랜드 계정 예) @pangyo_pasta (가이드에 있으면 채워져요. 내 계정은 넣지 않아도 돼요)'],
   필수첨부: ['가이드 필수 첨부', '예) 지도, 배너 (올리기 창에서 넣었는지 체크해요)'],
   사용기간: ['써 본 기간', '예) 3개월 (알면 제목·소제목에 들어가요)'],
 };
@@ -490,13 +490,17 @@ function reelFrame(ctx, d, i, src, t, sec) {
   ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H);
   if (i === d.blocks.length) return reelCard(ctx, d, src, t);   // 마지막 정보 카드
   // 릴스화면개선안_V01 (이치란 릴스 분석, 2026-12-19): 1.8배 디테일 컷은 흐리고 그릇을 잘라 뺐다.
-  // 가로·정사각 사진은 세로 화면에 꽉 채우면 양옆이 절반 넘게 잘리므로, 사진 전체를 보여 주고 위아래는 같은 사진을 흐리게 깐다.
-  const fit = wideOf(src);
+  // 릴스첫게시_점검보고_V01 (2026-12-20): 가로 사진을 줄여 넣으니 화면 절반이 흐린 띠 → 화면을 꽉 채우고 끝에서 끝까지 천천히 훑는다(패닝).
+  // 메뉴판처럼 글씨를 끝까지 읽어야 하는 장면(whole)도 훑는다. 아주 긴 파노라마(가로 2.2배 넘게)만 예전처럼 전체 보기 + 흐린 배경.
+  const b0 = d.blocks[i], pano = wideOf(src) === 'pano', fit = pano, pan = !pano && (wideOf(src) || b0?.whole);
   if (src) {
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = t / sec;
     const punch = i ? 1 : 1 + .12 * (1 - Math.min(1, t / .4)) ** 2;   // 첫 장면은 0.4초 동안 살짝 다가오며 시작
-    const move = src.videoWidth ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
-    if (fit) {
+    const move = src.videoWidth || pan ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
+    if (pan) {
+      const s = Math.max(W / sw, H / sh) * punch, e = k * k * (3 - 2 * k), q = i % 2 ? 1 - e : e;   // 처음·끝은 천천히, 장면마다 방향을 번갈아
+      ctx.drawImage(src, -(sw * s - W) * q, -(sh * s - H) * q, sw * s, sh * s);
+    } else if (fit) {
       const c = Math.max(W / sw, H / sh) * 1.1;
       ctx.save(); ctx.filter = 'blur(18px) brightness(.55)';
       ctx.drawImage(src, (W - sw * c) / 2, (H - sh * c) / 2, sw * c, sh * c);
@@ -580,10 +584,10 @@ function reelCard(ctx, d, src, t) {
 // 사진을 18x32 로 줄여 밝기 차이(가로·세로 이웃 칸)의 평균으로 복잡함을 잰다. 아래가 위보다 20% 이상 덜 복잡할 때만 아래. 커버가 있는 첫 장면은 아래.
 const calm = new WeakMap();
 const FIT_Y = .47, FIT_ZOOM = 1.15;   // 전체 보기 사진의 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
-function wideOf(src) {   // 가로·정사각 사진·가로 영상 (세로 3:4 보다 넓으면): 9:16 에 꽉 채우면 절반 넘게 잘려서 전체 보기.
-  // 폰 기본 세로 사진(3:4)은 꽉 채워도 양옆 12%만 잘리고, 작게 보이는 것보다 먹음직스러워 꽉 채운다 (전후 비교 회의)
+function wideOf(src) {   // 가로·정사각 사진·가로 영상 (세로 3:4 보다 넓으면) → 꽉 채워 훑기, 가로 2.2배 넘는 파노라마는 'pano' → 전체 보기.
+  // 폰 기본 세로 사진(3:4)은 꽉 채워도 양옆 12%만 잘리고, 작게 보이는 것보다 먹음직스러워 꽉 채운다 (전후 비교 회의). 메뉴판이면 whole 로 훑기
   const sw = src?.videoWidth || src?.width, sh = src?.videoHeight || src?.height;
-  return !!(sw && sh && sw / sh > .8);
+  return !!(sw && sh) && (sw / sh > 2.2 ? 'pano' : sw / sh > .8);
 }
 function fitSub(src, W, H) {   // 사진 윗변 바로 위 흐린 띠. 단 [광고] 표시(93~117u, 화면 18%까지) 아래로: 24.5% 보다 위로는 안 올림
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, top = FIT_Y - sh * W * FIT_ZOOM / sw / H / 2;
@@ -672,6 +676,8 @@ async function runReel(p, cv, pre) {
 }
 async function recordReel(p, cv) {
   if (!window.MediaRecorder || !cv.captureStream) throw new Error('nosupport');
+  const hd = !matchMedia('(pointer: coarse)').matches;   // PC 는 인스타 권장 1080×1920, 폰은 버벅이지 않게 720×1280 (점검보고 5번)
+  cv.width = hd ? 1080 : 720; cv.height = hd ? 1920 : 1280;
   const srcs = await reelSources(p);   // 먼저 다 불러 둔다: 녹화를 먼저 켜면 첫 0.x초가 검게 찍혀 표지가 검어진다 (B-01)
   const stream = cv.captureStream(30), vids = srcs.filter(x => x instanceof HTMLVideoElement), music = musicOf(p);
   let ac = null, bed = null;
@@ -689,7 +695,7 @@ async function recordReel(p, cv) {
   const kinds = ac ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const type = kinds.find(t => MediaRecorder.isTypeSupported(t));
   if (!type) throw new Error('nosupport');
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6e6 }), parts = [];
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: hd ? 12e6 : 6e6 }), parts = [];
   rec.ondataavailable = e => e.data.size && parts.push(e.data);
   const stopped = new Promise(ok => { rec.onstop = ok; });
   reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);
@@ -887,7 +893,7 @@ function monthDlg(ym) {   // G-05 월간 돌아보기 + G-03 포트폴리오 복
 }
 async function igCheck(p) {   // B-05: 올리기가 끊겼을 때 정말 올라갔는지 (최근 게시물 캡션 대조)
   try {
-    const r = await api('/api/ig/check', { token: igTok, caption: exportCaption(p.draft) });
+    const r = await api('/api/ig/check', { token: igTok, caption: exportCaption(p.draft, localStorage.igUser) });
     if (!r.found) return toast('최근 게시물에 이 릴스가 없어요. 아직 처리 중이면 1~2분 뒤 다시 확인해 주세요', 6000);
     p.url = r.found.url || p.url; p.igPosted = r.found.id; p.doneAt ||= Date.now(); await save(p);
     if ($('#ig').open) $('#ig').close();
@@ -943,7 +949,7 @@ async function igReview(p, el) {
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">올리기 전에 확인</div><div class="ig-body">
     <video src="${URL.createObjectURL(p._reel)}" controls playsinline muted></video>
     <p class="meta" style="text-align:center"><b>@${h(localStorage.igUser)}</b> · 약 ${secs(d)}초 · 음악 없음 · 피드에도 보임</p>
-    <div class="caption"><span class="lbl">캡션</span>${h(exportCaption(d))}</div>
+    <div class="caption"><span class="lbl">캡션</span>${h(exportCaption(d, localStorage.igUser))}</div>
     ${paid ? `<p class="dlg-warn" style="margin:0">올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → <b>유료 파트너십 레이블 추가</b>를 켜 주세요. 이 표시는 자동으로 못 켜요.</p>` : ''}
     ${d.place || d.account ? `<p class="hint">${d.place ? '위치' : ''}${d.place && d.account ? '·' : ''}${d.account ? '사람 태그' : ''}는 올린 뒤 수정에서 넣어 주세요.</p>` : ''}
     <p class="hint">고칠 곳이 있으면 닫고 초안에서 고친 뒤 다시 누르세요. 한 번 올리면 여기서 지울 수 없어요(인스타 앱에서 삭제).</p>
@@ -956,7 +962,7 @@ async function igPost(p, el) {
   if (!$('#igOk').checked) return toast('영상과 캡션을 확인했으면 체크해 주세요', 4000);
   if (p.igJob) return toast('이 릴스는 지금 올리는 중이에요 · 끝나면 알려 드릴게요', 5000);
   const d = p.draft, fd = new FormData(), msg = t => { const m = $('#igMsg'); if (m) m.textContent = t; };
-  fd.append('video', p._reel); fd.append('caption', exportCaption(d)); fd.append('token', igTok);
+  fd.append('video', p._reel); fd.append('caption', exportCaption(d, localStorage.igUser)); fd.append('token', igTok);
   fd.append('ad', d.notice.some(x => x.startsWith('[광고]')) ? '1' : '0');
   fd.append('thumb', Math.round((d.blocks[0]?.sec || 2) * 500));   // 표지 = 첫 장면 가운데 (ms)
   el.disabled = true; msg('영상을 서버로 보내는 중이에요…');
@@ -1376,7 +1382,7 @@ async function copyBody(p, again) {
   const hard = (p.warns || []).some(s => /표시 문구|쿠팡 링크/.test(s));
   if (hard && !confirm('광고 표시 문구나 쿠팡 링크가 빠져 있어요. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요. 그래도 복사할까요?')) return;
   const reel = p.draft.kind === 'reels', what = reel ? '캡션' : '본문';
-  if (await copy(reel ? exportCaption(p.draft) : exportText(p.draft))) { p.copiedText = p.copied = true; toast(again ? `${what}을 다시 복사했어요` : reel ? '캡션을 복사했어요 · 인스타 캡션 칸에 붙여넣으세요' : '본문을 복사했어요 · 네이버 본문 칸에 붙여넣으세요', 4000); }
+  if (await copy(reel ? exportCaption(p.draft, localStorage.igUser) : exportText(p.draft))) { p.copiedText = p.copied = true; toast(again ? `${what}을 다시 복사했어요` : reel ? '캡션을 복사했어요 · 인스타 캡션 칸에 붙여넣으세요' : '본문을 복사했어요 · 네이버 본문 칸에 붙여넣으세요', 4000); }
   else toast('복사가 막혔어요. [본문 복사]를 눌러 주세요');
   save(p); shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p); $('.post-head .track').outerHTML = track(p);
 }
