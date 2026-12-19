@@ -402,7 +402,9 @@ def reels_rules(info):
 - 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다). 커버(title)에 있는 말을 되풀이하지 말고 커버에 없는 정보(지점·메뉴·숫자)를 붙인다. '솔직 후기' 같은 말은 커버에만.
 - 자막은 감탄보다 정보: 메뉴 이름·맵기·양처럼 화면과 작성자 말에 있는 구체적인 것을 쓴다.
 - title: 커버(썸네일) 문구, 12자 이내, 이모지 없이. 첫 장면 자막과 같은 말을 되풀이하지 않는다 (커버 = 가게·메뉴 이름, 첫 자막 = 훅).
-- pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
+- best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 첫 장면과 썸네일이 된다.
+- 메뉴판·영수증·안내문처럼 글씨를 끝까지 읽어야 하는 사진 장면에는 "whole": true 를 붙인다 (화면이 잘리지 않게 훑어 보여 준다).
+- pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 둘째 장면 자막에 같은 말이 있으면 "". 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
 - card: 영상 마지막 1.5초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내.
   작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 쓸 사실이 2개보다 적으면 [].
 
@@ -423,7 +425,8 @@ def reels_rules(info):
 - 치료·개선·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다. 판매가·할인 여부는 쓰지 않는다.{f"{chr(10)}- 가이드 금지 사항(반드시 지킨다): {rule}" if rule else ""}
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "blocks": [{{"media": 1, "sec": 2, "text": "자막"}}], "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
+{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "blocks": [{{"media": 1, "sec": 2, "text": "자막"}}, {{"media": 2, "sec": 3, "text": "메뉴판 자막", "whole": true}}], "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
+- see 를 먼저 쓴다: 미디어마다 번호와 화면에 실제로 보이는 것을 한 줄씩 (예: "3: 가게 입구와 간판"). 장면 자막·best·whole 은 이 see 와 맞게 고른다 (입구 사진에 좌석 이야기를 붙이는 식으로 섞지 않는다).
 - blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음).
 - hashtags 는 3~5개 (인스타는 5개까지만 허용). 지역+맛집 → 상호 → 메뉴 → 상황 순서.
 - 광고 표시 문구, 쿠팡 고지, 구매 링크, 위치, 계정 태그는 프로그램이 따로 넣으니 쓰지 마라."""
@@ -760,7 +763,7 @@ def card_rows(v):
 
 def carry(ai, draft):
     """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다."""
-    out = {**{k: draft[k] for k in ("pin", "card", "hooks") if k in draft}, **ai}
+    out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best") if k in draft}, **ai}
     start = {b["media"]: b["start"] for b in draft.get("blocks", []) if b.get("start")}
     for b in out.get("blocks", []):
         if isinstance(b, dict) and b.get("media") in start and "start" not in b:
@@ -775,7 +778,8 @@ def assemble_reels(ai, info, media, fill_missing):
         m = b.get("media")
         if not (isinstance(m, int) and 1 <= m <= n and m not in used):
             continue   # 릴스 장면은 사진·영상이 꼭 있어야 한다
-        used.add(m)
+        if blocks:
+            used.add(m)   # 첫 장면(훅)은 대표 사진을 미리 보여 주는 장면이라 뒤에서 그 사진을 한 번 더 써도 된다
         try:
             sec = min(10.0, max(0.5, float(b.get("sec") or 2)))
         except (TypeError, ValueError):
@@ -784,10 +788,23 @@ def assemble_reels(ai, info, media, fill_missing):
             start = round(max(0.0, min(600.0, float(b.get("start") or 0))), 1)
         except (TypeError, ValueError):
             start = 0
-        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text", "")).strip(), **({"start": start} if start else {})})
+        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text", "")).strip(), **({"start": start} if start else {}),
+                       **({"whole": True} if b.get("whole") is True else {})})
+    best = ai.get("best")
+    if isinstance(best, int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" and blocks and blocks[0]["media"] != best:
+        # 첫 장면·썸네일은 대표 메뉴 사진 (릴스첫게시_점검보고_V01: 입구 사진이 첫 장면이라 썸네일에 음식이 없었음).
+        # 원래 첫 장면(입구 등)은 자막 없이 둘째 장면으로 → 위치 칩이 붙는다
+        old = blocks[0]
+        blocks.insert(0, {"media": best, "sec": min(2.0, old["sec"]), "text": old["text"]})
+        old["text"], old["sec"] = "", max(old["sec"], 2.0)
+        if len(blocks) > 2 and blocks[2]["media"] == best:   # 대표 사진이 바로 다음 '어디·무엇' 장면이었으면 같은 그릇이 연달아 나오지 않게
+            old["text"] = blocks.pop(2)["text"]                 # 그 자막(가게 이름·동네)은 원래 첫 장면(입구 등)으로
+    if len(blocks) > 1 and (pin := re.sub(r"\s", "", str(ai.get("pin") or ""))) and pin in re.sub(r"\s", "", blocks[1]["text"]):
+        ai = {**ai, "pin": ""}   # 둘째 장면 자막에 같은 위치가 있으면 칩은 겹쳐서 뺀다
     if fill_missing:
+        seen = {b["media"] for b in blocks}
         for m in range(1, n + 1):
-            if m not in used:
+            if m not in seen:
                 blocks.append({"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 2.5, "text": ""})
     stretch(blocks, media)
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
@@ -799,6 +816,7 @@ def assemble_reels(ai, info, media, fill_missing):
         "ad": "광고" if notice else "",   # 영상 처음과 끝에 넣을 자막 (공정위: 동영상은 시작·끝에 표시)
         "blocks": blocks,
         "pin": str(ai.get("pin") or "").strip()[:16],
+        **({"best": ai["best"]} if isinstance(ai.get("best"), int) else {}),
         "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip()][:3] if isinstance(ai.get("hooks"), list) else [],
         "card": card_rows(ai.get("card")),
         "caption": str(ai.get("caption", "")).strip(),
