@@ -47,7 +47,7 @@ import SwiftUI
             .onChange(of: store.feelFocus) { withAnimation { proxy.scrollTo("feel", anchor: .top) } }
             .onChange(of: store.qaFocus) { withAnimation { proxy.scrollTo("qa", anchor: .top) } }
         }
-        .navigationTitle(Rules.titleOf(post))
+        .navigationTitle(shortName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
     }
@@ -60,7 +60,21 @@ import SwiftUI
         }
     }
 
+    // 가운데는 가게 이름만 (긴 초안 제목은 본문 맨 위에). 길면 한 줄로 줄여 [옮기기]와 겹치지 않게
+    private var shortName: String {
+        let n = post.info["대상"].trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "이름 없는 글" : n
+    }
+
     @ToolbarContentBuilder private var bar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Text(shortName)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 180)
+                .accessibilityAddTraits(.isHeader)
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if post.draft != nil {
                 Button { store.ship() } label: {
@@ -68,6 +82,7 @@ import SwiftUI
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
+                .controlSize(.small)
             }
         }
     }

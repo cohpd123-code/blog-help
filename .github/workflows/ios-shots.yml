@@ -47,6 +47,24 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk1a2b3c4d;                 snap 03_블로그초안
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk1a2b3c4d SIMCTL_CHILD_SHOT_TAB=info; snap 04_정보
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk3i8j9k0l;                 snap 05_릴스초안
+          B=mk1a2b3c4d; R=mk3i8j9k0l
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1; snap 06_옮기기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_COACH=1;                         snap 07_따라하기
+          # 어두운 화면
+          xcrun simctl ui "$UDID" appearance dark
+          run env SIMCTL_CHILD_SHOT=1;                                  snap 11_어두운_글목록
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B;        snap 12_어두운_블로그초안
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_TAB=info; snap 13_어두운_정보
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1;   snap 14_어두운_옮기기
+          xcrun simctl ui "$UDID" appearance light
+          # 아주 큰 글씨
+          xcrun simctl ui "$UDID" content_size accessibility-large
+          run env SIMCTL_CHILD_SHOT=1;                                  snap 21_큰글씨_글목록
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B;        snap 22_큰글씨_블로그초안
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_TAB=info; snap 23_큰글씨_정보
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R;        snap 24_큰글씨_릴스초안
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1;   snap 25_큰글씨_옮기기
+          xcrun simctl ui "$UDID" content_size large
           ls -la shots
 
       - uses: actions/upload-artifact@v4

@@ -54,11 +54,12 @@ extension Store {
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
-        coachOff = true
+        coachOff = env["SHOT_COACH"] == nil
         if let f = env["SHOT_BACKUP"] { restore(URL(fileURLWithPath: f)) }
         toast = nil
         if let id = env["SHOT_OPEN"] { open(id) }
         if env["SHOT_TAB"] == "info" { tab = .info }
+        if env["SHOT_SHIP"] != nil { ship() }
         return true
     }
     #endif
