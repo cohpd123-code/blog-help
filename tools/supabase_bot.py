@@ -127,6 +127,10 @@ def main():
     if not url or not key or mode not in ("wake", "clean"):
         print("설정 오류: SUPABASE_URL·SUPABASE_SECRET_KEY 와 MODE(wake/clean) 가 필요함")
         return 2
+    key = key.strip()
+    if not key.startswith("sb_secret_"):   # 2026-12-20: 공개용 키(sb_publishable_)를 넣어 모든 단계가 401 이었음
+        print("설정 오류: 비밀값 SUPABASE_SECRET_KEY 가 sb_secret_ 로 시작하지 않음 (공개용 키를 넣은 듯). 수파베이스 Settings → API Keys 의 Secret key 로 바꿔 넣을 것")
+        return 2
     s = Supa(url, key)
     failed = []
 
