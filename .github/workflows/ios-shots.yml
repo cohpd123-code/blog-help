@@ -36,10 +36,11 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
           snap() { sleep 5; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
-          run() { xcrun simctl terminate "$UDID" $BID 2>/dev/null; "$@" xcrun simctl launch "$UDID" $BID; }
+          # 앞에 켜진 앱은 launch 가 끄고 다시 켠다 (꺼진 앱에 terminate 를 하면 2분 넘게 멈춘 뒤 실패함)
+          run() { "$@" xcrun simctl launch --terminate-running-process "$UDID" $BID; }
 
           run env SIMCTL_CHILD_SHOT=1;                                  snap 01_첫화면
-          xcrun simctl terminate "$UDID" $BID;                          snap 00_홈화면
+          xcrun simctl terminate "$UDID" $BID || true;                  snap 00_홈화면
           DATA=$(xcrun simctl get_app_container "$UDID" $BID data)
           mkdir -p "$DATA/Documents"; cp ios/Checks/golden/web_backup.json "$DATA/Documents/shot.json"
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_BACKUP="$DATA/Documents/shot.json"; snap 02_글목록
