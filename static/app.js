@@ -183,7 +183,7 @@ const urls = new Map();
 const urlOf = m => { if (!urls.has(m.id)) urls.set(m.id, URL.createObjectURL(m.blob)); return urls.get(m.id); };
 
 // ---------- 상태 ----------
-let posts = [], cur = null, tab = 'info', sel = null, mSel = null;
+let posts = [], cur = null, tab = 'info', sel = null, mSel = null, view = null, perfYm = null;   // view 'perf' = 성과 페이지
 // 내 말투: 고치기에서 쓴 방향 버튼(길이·말투·자막·첫 장면)을 채널별로 기억해 다음 초안부터 처음부터 반영
 const STYLE = { 길이: ['더 길게 써 줘', '더 짧게 줄여 줘'], 말투: ['말투를 더 친근하게', '더 담백하게'], 자막: ['자막을 더 짧게'], 첫장면: ['첫 장면을 더 강하게'] };
 const styleKey = p => isReels(p) ? 'reels' : 'blog';
@@ -237,7 +237,7 @@ function byDeadline(a, b) {   // 마감 가까운 순, 마감일 없는 글은 �
 
 // ---------- 그리기 ----------
 function render() {
-  document.body.classList.toggle('in-post', !!cur);
+  document.body.classList.toggle('in-post', !!cur || view === 'perf');
   renderSide(); renderMain();
 }
 function renderSide() {
@@ -257,6 +257,7 @@ function renderSide() {
     <div class="backup">
       <div class="row"><button class="btn small" data-act="backup" ${posts.length ? '' : 'disabled'}>${ic('down')}백업 받기</button>
         <button class="btn small" data-act="restore">불러오기</button>
+        <button class="btn small" data-act="perf">성과 보기</button>
         <button class="btn small" data-act="igSetup">${localStorage.igUser ? '인스타 @' + h(localStorage.igUser) : '인스타 연결'}</button>
         <button class="btn small" data-act="myStyle">${localStorage.myStyle ? '내 말투 ✓' : '내 말투 배우기'}</button>
         <button class="btn small" data-act="myInsta">${localStorage.myInsta ? '글 끝 ' + h(localStorage.myInsta) : '글 끝 인스타 안내'}</button></div>
@@ -268,7 +269,7 @@ function renderSide() {
 function rhythmHtml() {   // G-02: 발행한 글이 있을 때만
   if (!posts.some(p => p.url)) return '';
   const r = rhythm(posts, Date.now()), last = Object.entries(r.last).sort((a, b) => a[1] < b[1] ? 1 : -1);
-  return `<div class="rhythm ${r.warn ? 'warn' : ''}"><div class="row"><span>이번 주 발행 <b>${r.week}편</b> · 마지막 발행 ${r.gap ? r.gap + '일 전' : '오늘'}</span><button class="btn small" data-act="monthly">월간 돌아보기</button></div>
+  return `<div class="rhythm ${r.warn ? 'warn' : ''}"><div class="row"><span>이번 주 발행 <b>${r.week}편</b> · 마지막 발행 ${r.gap ? r.gap + '일 전' : '오늘'}</span><button class="btn small" data-act="perf">성과 보기</button></div>
     ${r.warn ? `<p class="dock-need" style="margin-top:6px">2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요</p>` : r.week < 2 ? '<p class="hint" style="margin:6px 0 0">주 2편이 목표예요</p>' : ''}
     <details><summary>분야별 마지막 발행일</summary>${last.map(([a, d]) => `${h(a)} ${d.slice(5).replace('-', '/')}`).join(' · ')}</details></div>`;
 }
@@ -287,6 +288,7 @@ function card(p) {
 }
 function renderMain() {
   const p = cur;
+  if (view === 'perf') return perfPage();
   if (!p) { $('#main').innerHTML = `<div class="welcome"><h2>왼쪽에서 글을 고르거나 새 글을 시작하세요</h2>사진을 고르고, 느낀 점을 체크하고, [초안 만들기]만 누르면 돼요. 처음이면 <a href="/guide">사용법</a>을 먼저 보세요.</div>`; return; }
   if (tab === 'draft' && !p.draft) tab = 'info';
   const tc = TC[p.info.유형] || 'exp';
@@ -789,7 +791,7 @@ function statsBox(p) {   // G-01 성과 기록: 발행한 글에 조회수 (릴�
       ${reel && p.igPosted && igTok ? `<button type="button" class="btn small" data-act="igStats">인스타 성과 불러오기</button>` : ''}
       ${GUIDE.has(p.info.유형) ? `<button type="button" class="btn small" data-act="copyReport">${ic('copy')}업체 결과 보고 문구</button>` : ''}</div>
     ${s.reach !== undefined ? `<p class="hint">도달 ${h(s.reach ?? '-')} · 저장 ${h(s.saved ?? '-')} · 보내기 ${h(s.shares ?? '-')}${s.watch ? ` · 평균 시청 ${h(s.watch)}초` : ''} (${kst(s.at)} 기준)</p>` : ''}
-    <p class="hint">발행 7일 뒤 조회수를 적어 두면 [월간 돌아보기]가 잘 되는 분야를 알려 줘요.</p>`;
+    <p class="hint">발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.</p>`;
 }
 
 const twinLabel = p => p.draft.kind === 'reels' ? '같은 사진으로 블로그 글도 만들기' : '같은 사진으로 인스타 릴스도 만들기';
@@ -874,22 +876,76 @@ function myInsta() {   // G-04: 블로그 글 끝에 '짧은 영상 후기는 �
     <div class="dlg-foot">${localStorage.myInsta ? '<button type="button" class="btn text" data-act="myInstaOff">끄기</button>' : ''}<button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="myInstaSave">저장</button></div></form>`;
   $('#ig').showModal();
 }
-function monthDlg(ym) {   // G-05 월간 돌아보기 + G-03 포트폴리오 복사
-  const all = JSON.parse(localStorage.monthly || '{}'), e = all[ym] || {}, m = monthly(posts, e, ym);
-  const now = kst(Date.now()), prev = new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
-  $('#ig').innerHTML = `<form method="dialog"><div class="band t-exp">월간 돌아보기</div><div class="ig-body">
-    <div class="row" style="display:flex;gap:8px">${[now.slice(0, 7), prev].map(x => `<button type="button" class="btn small ${x === ym ? 'primary' : ''}" data-act="monthly" data-v="${x}">${+x.slice(5)}월</button>`).join('')}</div>
-    <table class="mtable"><tr><th>분야</th><th class="n">발행</th><th class="n">조회수 합</th></tr>
-      ${Object.entries(m.rows).map(([a, r]) => `<tr><td>${h(a)}</td><td class="n">${r.n}</td><td class="n">${r.views || '-'}</td></tr>`).join('') || '<tr><td colspan="3">이달 발행한 글이 없어요</td></tr>'}
-      <tr><th>합계</th><th class="n">${m.n}</th><th class="n">${m.views || '-'}</th></tr></table>
-    <div class="stats"><label for="mCoup">쿠팡 수익(원)<input id="mCoup" inputmode="numeric" value="${h(e.coupang ?? '')}"></label>
-      <label for="mApply">체험단 신청<input id="mApply" inputmode="numeric" value="${h(e.apply ?? '')}" style="width:90px"></label>
-      <label for="mPick">선정<input id="mPick" inputmode="numeric" value="${h(e.picked ?? '')}" style="width:90px"></label>
-      <button type="button" class="btn small" data-act="monthSave" data-v="${ym}">저장</button></div>
-    <p class="hint">쿠팡 수익은 쿠팡 파트너스 [리포트]의 월 합계, 신청·선정 수는 체험단 사이트 마이페이지에서 옮겨 적어요.${m.rate !== null ? ` 선정률 <b>${m.rate}%</b>.` : ''}</p>
-    <p><b>${h(m.focus)}</b></p></div>
-    <div class="dlg-foot"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button><button class="btn ghost" value="close">닫기</button></div></form>`;
-  if (!$('#ig').open) $('#ig').showModal();
+const short = n => n >= 1e4 ? (Math.round(n / 1e3) / 10 + '만').replace('.0만', '만') : won(n);
+function bars(months, key, unit, label) {   // 달별 막대 하나 (이번 달은 강조색, 값은 막대 위, 손가락·마우스를 대면 정확한 값)
+  const W = 336, H = 132, n = months.length, bw = 30, step = W / n, max = Math.max(1, ...months.map(m => m[key]));
+  return `<svg class="chart" viewBox="0 0 ${W} ${H + 22}" role="img" aria-label="${label}: ${months.map(m => `${+m.ym.slice(5)}월 ${won(m[key])}${unit}`).join(', ')}">
+    <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="base"/>
+    ${months.map((m, i) => {
+      const v = m[key], hh = v ? Math.max(4, Math.round(v / max * (H - 20))) : 0, x = i * step + (step - bw) / 2, cx = x + bw / 2;
+      return `<g><title>${+m.ym.slice(5)}월 ${won(v)}${unit}</title><rect x="${i * step}" y="0" width="${step}" height="${H + 22}" fill="transparent"/>
+        ${hh ? `<path class="${i === n - 1 ? 'on' : ''}" d="M${x},${H}v${-(hh - 4)}q0,-4 4,-4h${bw - 8}q4,0 4,4v${hh - 4}z"/>` : ''}
+        <text x="${cx}" y="${H - hh - 5}" class="v">${v ? short(v) : ''}</text><text x="${cx}" y="${H + 16}" class="m">${+m.ym.slice(5)}월</text></g>`;
+    }).join('')}${months.some(m => m[key]) ? '' : `<text x="${W / 2}" y="${H / 2}" class="m">아직 숫자가 없어요</text>`}</svg>`;
+}
+const KINDS = [['all', '전체'], ['blog', '블로그'], ['reels', '릴스']];
+function postRow(x) {   // 글별 성과 한 줄: 누르면 그 글이 열린다
+  const meta = [x.kind === 'reels' ? '릴스' : '블로그', x.area, x.type, x.date.slice(5).replace('-', '/')].map(h).join(' · ');
+  const ig = x.kind === 'reels' && x.reach !== null ? `<span class="ig">도달 ${won(x.reach)} · 저장 ${won(x.saved || 0)} · 보내기 ${won(x.shares || 0)}</span>` : '';
+  return `<li><button class="prow" data-act="open" data-id="${h(x.id)}"><span class="rk">${x.rank || '-'}</span>
+    <span class="tt"><b>${h(x.title)}</b><span class="meta">${meta}</span>${ig}</span>
+    <span class="vv">${x.views ? `<b>${won(x.views)}회</b>${x.x ? `<span class="${x.hot ? 'hot' : 'x'}">평소의 ${x.x}배</span>` : ''}` : '<span class="x">조회수 적기</span>'}</span></button></li>`;
+}
+function perfPage() {   // 성과 보기 (네이버 블로그 통계·인스타 인사이트·유튜브 스튜디오 참고): 채널 고르기 + 최근 6개월 자동 집계 + 글별 순위 + 그래프 + 분석
+  const today = kst(Date.now()).slice(0, 7), ym = perfYm ||= today, all = JSON.parse(localStorage.monthly || '{}'), e = all[ym] || {};
+  const kind = localStorage.perfKind || 'all', r = perf(posts, all, ym, 6, kind), m = r.months.at(-1), mo = +ym.slice(5), maxAvg = Math.max(1, ...r.areas.map(a => a.avg || 0));
+  const shift = k => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + k, 1)).toISOString().slice(0, 7);
+  const tile = (k, v, sub) => `<div class="tile"><span class="k">${k}</span><b>${v}</b><span class="sub">${sub}</span></div>`;
+  const ranked = r.posts.filter(x => x.views), unrated = r.posts.filter(x => !x.views), name = kind === 'reels' ? '릴스' : kind === 'blog' ? '블로그 글' : '글';
+  const fourth = kind === 'all' ? tile('수익', won(m.income) + '원', `쿠팡 ${won(m.coupang)} · 애드포스트 ${won(m.adpost)}`)
+    : kind === 'blog' ? tile('글당 조회수', won(m.avg) + '회', `조회수 적은 ${m.counted}편 평균`) : tile('저장 · 보내기', `${won(m.saved)} · ${won(m.shares)}`, `도달 ${won(m.reach)}`);
+  $('#main').innerHTML = `
+  <header class="bar"><button class="icon back" data-act="back" aria-label="목록으로">${ic('back')}</button>
+    <div class="bar-title">성과 보기<small>${r.months[0].ym.replace('-', '.')} ~ ${ym.replace('-', '.')}</small></div></header>
+  <div class="pane perf">
+    <div class="ptop"><div class="seg" role="radiogroup" aria-label="채널">${KINDS.map(([k, t]) => `<button role="radio" aria-checked="${k === kind}" data-act="perfKind" data-v="${k}">${t}</button>`).join('')}</div>
+      <div class="mnav"><button class="btn small" data-act="perfYm" data-v="${shift(-1)}" aria-label="이전 달">◀</button><b>${ym.slice(0, 4)}년 ${mo}월</b>
+        <button class="btn small" data-act="perfYm" data-v="${shift(1)}" aria-label="다음 달" ${ym >= today ? 'disabled' : ''}>▶</button></div></div>
+    <div class="tiles">${tile('발행', m.n + '편', kind === 'all' ? `블로그 ${m.blog} · 릴스 ${m.reels}` : `지난달 ${r.months.at(-2).n}편`)}
+      ${tile('조회수', won(m.views), m.noViews ? `안 적은 ${name} ${m.noViews}편` : '발행한 달 기준')}
+      ${tile('체험단 선정', m.picked + '건', kind === 'all' && m.rate !== null ? `선정률 ${m.rate}%` : '자동으로 셈')}${fourth}</div>
+    <section class="pcard"><h3>분석</h3>${r.tips.length ? `<ul class="tips">${r.tips.map(t => `<li>${h(t)}</li>`).join('')}</ul>` : '<p class="hint">글을 발행하면 분석이 나와요.</p>'}</section>
+    <section class="pcard"><h3>${name}별 성과 <small>6개월 · 조회수 많은 순${r.typical ? ` · 평소 ${won(r.typical)}회` : ''}</small></h3>
+      ${ranked.length ? `<ol class="prank">${ranked.slice(0, 5).map(x => postRow(x)).join('')}</ol>
+        ${ranked.length > 5 ? `<details><summary>나머지 ${ranked.length - 5}편 보기</summary><ol class="prank">${ranked.slice(5).map(x => postRow(x)).join('')}</ol></details>` : ''}`
+        : '<p class="hint">조회수를 적은 글이 아직 없어요. 발행 7일 뒤 글을 열어 [네이버(인스타)에 올리기] 아래 조회수 칸에 적어 주세요.</p>'}
+      ${unrated.length ? `<details><summary>조회수를 안 적은 ${name} ${unrated.length}편</summary><ol class="prank">${unrated.map(x => postRow(x)).join('')}</ol></details>` : ''}
+      <p class="hint">'평소'는 조회수를 적은 글들의 가운뎃값이에요. 평소의 1.5배가 넘으면 빨간 표시로 알려 드려요. 줄을 누르면 그 글이 열려요.</p></section>
+    <div class="charts">
+      <section class="pcard"><h3>발행 편수</h3>${bars(r.months, 'n', '편', '달별 발행 편수')}</section>
+      <section class="pcard"><h3>조회수</h3>${bars(r.months, 'views', '회', '달별 조회수')}</section>
+      <section class="pcard"><h3>글당 조회수</h3>${bars(r.months, 'avg', '회', '달별 글당 조회수')}</section>
+      ${kind === 'reels' ? `<section class="pcard"><h3>저장</h3>${bars(r.months, 'saved', '회', '달별 릴스 저장')}</section>`
+        : kind === 'blog' ? `<section class="pcard"><h3>체험단 선정</h3>${bars(r.months, 'picked', '건', '달별 체험단 선정')}</section>`
+        : `<section class="pcard"><h3>수익 (원)</h3>${bars(r.months, 'income', '원', '달별 수익')}</section>`}
+    </div>
+    <section class="pcard"><h3>분야별 글당 조회수 <small>6개월</small></h3>${r.areas.length ? `<div class="hbars">${r.areas.map(a => `<div class="hb"><span class="k">${h(a.area)} <small>${a.n}편</small></span>
+      <span class="hbt">${a.avg ? `<i style="width:${Math.max(2, a.avg / maxAvg * 100)}%"></i>` : ''}</span><span class="v">${a.avg ? won(a.avg) + '회' : '조회수 미입력'}</span></div>`).join('')}</div>` : '<p class="hint">발행한 글이 아직 없어요.</p>'}</section>
+    <section class="pcard"><h3>${mo}월 숫자 적기 <small>블로그·릴스 공통</small></h3>
+      <div class="stats"><label for="mCoup">쿠팡 수익(원)<input id="mCoup" inputmode="numeric" value="${h(e.coupang ?? '')}"></label>
+        <label for="mAd">애드포스트 수익(원)<input id="mAd" inputmode="numeric" value="${h(e.adpost ?? '')}"></label>
+        <label for="mApply">체험단 신청 수<input id="mApply" inputmode="numeric" value="${h(e.apply ?? '')}" style="width:110px"></label>
+        <button type="button" class="btn small primary" data-act="perfSave" data-v="${ym}">저장</button></div>
+      <details><summary>어디서 보나요?</summary><div class="mini">
+        <p><b>쿠팡 수익</b>: 쿠팡 파트너스 로그인 → 위쪽 [리포트] → 그달 합계</p>
+        <p><b>애드포스트 수익</b>: 네이버 애드포스트 → [수입 현황] → 그달 수입</p>
+        <p><b>체험단 신청 수</b>: 체험단 사이트 로그인 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역 개수</p>
+        <p><b>조회수</b>: 글마다 발행 7일 뒤 — 블로그는 네이버 블로그 앱 [통계], 릴스는 [인스타 성과 불러오기]</p>
+        <p>발행·조회수·<b>체험단 선정</b>은 앱이 자동으로 세요. 선정은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).</p></div></details></section>
+    <details class="pcard"><summary>표로 보기</summary><table class="mtable"><tr><th>달</th><th class="n">발행</th><th class="n">조회수</th><th class="n">글당</th><th class="n">선정</th>${kind === 'all' ? '<th class="n">수익(원)</th>' : ''}</tr>
+      ${r.months.map(x => `<tr><td>${x.ym.replace('-', '.')}</td><td class="n">${x.n}</td><td class="n">${won(x.views)}</td><td class="n">${won(x.avg)}</td><td class="n">${x.picked}</td>${kind === 'all' ? `<td class="n">${won(x.income)}</td>` : ''}</tr>`).join('')}</table></details>
+    <div class="row"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button></div>
+  </div>`;
 }
 async function igCheck(p) {   // B-05: 올리기가 끊겼을 때 정말 올라갔는지 (최근 게시물 캡션 대조)
   try {
@@ -1065,12 +1121,12 @@ function newPost() {
 const isEmpty = p => !p.media.length && !p.draft && !p.info.대상 && !feeling(p);
 function open(p, push = true) {
   if (cur && cur !== p && isEmpty(cur) && !cur.job) { posts = posts.filter(x => x !== cur); dbDel(cur.id); }
-  cur = p; sel = null; mSel = null; tab = p?.draft ? 'draft' : 'info';
+  cur = p; sel = null; mSel = null; view = null; tab = p?.draft ? 'draft' : 'info';
   if (push) history.pushState({ id: p?.id }, '');
   render(); scrollTo(0, 0);
   if (p?.draft && p.dirty) recheck(p).then(() => { save(p); if (cur === p) render(); });
 }
-addEventListener('popstate', e => open(posts.find(p => p.id === e.state?.id) || null, false));
+addEventListener('popstate', e => { open(posts.find(p => p.id === e.state?.id) || null, false); if (e.state?.perf) { view = 'perf'; render(); } });
 
 async function addFiles(p, files) {
   if (!files.length || !p) return;
@@ -1258,11 +1314,13 @@ document.addEventListener('click', async e => {
     localStorage.myInsta = '@' + v; $('#ig').close(); renderSide(); toast('다음 블로그 초안부터 글 끝에 인스타 안내가 들어가요', 5000);
   }
   else if (act === 'myInstaOff') { localStorage.removeItem('myInsta'); $('#ig').close(); renderSide(); toast('글 끝 인스타 안내를 껐어요'); }
-  else if (act === 'monthly') monthDlg(el.dataset.v || kst(Date.now()).slice(0, 7));
-  else if (act === 'monthSave') {
+  else if (act === 'perf') { open(null, false); view = 'perf'; perfYm = null; history.pushState({ perf: 1 }, ''); render(); scrollTo(0, 0); }
+  else if (act === 'perfYm') { perfYm = el.dataset.v; render(); }
+  else if (act === 'perfKind') { localStorage.perfKind = el.dataset.v; render(); }
+  else if (act === 'perfSave') {
     const all = JSON.parse(localStorage.monthly || '{}'), n = id => $(id).value.replace(/[^\d]/g, '');
-    all[el.dataset.v] = { coupang: n('#mCoup'), apply: n('#mApply'), picked: n('#mPick') };
-    localStorage.monthly = JSON.stringify(all); monthDlg(el.dataset.v); toast('이달 숫자를 저장했어요');
+    all[el.dataset.v] = { ...all[el.dataset.v], coupang: n('#mCoup'), adpost: n('#mAd'), apply: n('#mApply') };
+    localStorage.monthly = JSON.stringify(all); render(); toast('이달 숫자를 저장했어요');
   }
   else if (act === 'copyPortfolio') toast(await copy(portfolio(posts)) ? '최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요' : '복사가 막혔어요', 5000);
   else if (act === 'myStyleSave') await myStyleSave(el);
