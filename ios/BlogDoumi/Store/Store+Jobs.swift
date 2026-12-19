@@ -42,8 +42,26 @@ extension Store {
         let r = Disk.loadAll()
         posts = r.posts
         loadFailed = r.failed
+        #if DEBUG
+        if shot() { return }
+        #endif
         Task { await self.checkMe() }
     }
+
+    #if DEBUG
+    /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
+    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft. 서버에는 묻지 않는다.
+    private func shot() -> Bool {
+        let env = ProcessInfo.processInfo.environment
+        guard env["SHOT"] != nil else { return false }
+        coachOff = true
+        if let f = env["SHOT_BACKUP"] { restore(URL(fileURLWithPath: f)) }
+        toast = nil
+        if let id = env["SHOT_OPEN"] { open(id) }
+        if env["SHOT_TAB"] == "info" { tab = .info }
+        return true
+    }
+    #endif
 
     func checkMe() async {   // /api/me: 로그인 확인 + 서버 깨우기
         let slow = Task {

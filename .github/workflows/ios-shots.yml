@@ -1,0 +1,56 @@
+# 아이폰 앱 화면 자동 촬영. 윈도우 PC 에서는 아이폰 가상 폰을 못 띄우므로
+# GitHub 의 맥 서버에서 가상 아이폰을 켜고 견본 글로 화면을 찍어 'iphone-shots' 로 올린다.
+# 직접 돌릴 때만 돈다: Actions → '아이폰 화면 찍기' → [Run workflow] (맥 사용 시간을 아끼려고 자동 실행 안 함)
+# 견본 데이터 = ios/Checks/golden/web_backup.json. 앱의 촬영 모드는 Store+Jobs.swift 의 shot() (Debug 빌드에만 있음)
+name: 아이폰 화면 찍기
+on:
+  workflow_dispatch:
+jobs:
+  shots:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+
+      - name: 가상 아이폰용으로 앱 만들기
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodegen
+          xcodebuild -project BlogDoumi.xcodeproj -target BlogDoumi -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" build 2>&1 | tail -5
+
+      - name: 가상 아이폰 켜고 찍기
+        run: |
+          set -x
+          BID=com.blogdoumi.app
+          APP=ios/build/Debug-iphonesimulator/BlogDoumi.app
+          # 설치된 아이폰 기종 중 가장 새 것 하나
+          TYPE=$(xcrun simctl list devicetypes | grep -E '^iPhone [0-9]+ Pro \(' | tail -1 | sed -E 's/ \(.*//')
+          RT=$(xcrun simctl list runtimes | grep -E '^iOS' | tail -1 | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+')
+          UDID=$(xcrun simctl create shot "$TYPE" "$RT")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          snap() { sleep 5; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
+          run() { xcrun simctl terminate "$UDID" $BID 2>/dev/null; "$@" xcrun simctl launch "$UDID" $BID; }
+
+          run env SIMCTL_CHILD_SHOT=1;                                  snap 01_첫화면
+          xcrun simctl terminate "$UDID" $BID;                          snap 00_홈화면
+          DATA=$(xcrun simctl get_app_container "$UDID" $BID data)
+          mkdir -p "$DATA/Documents"; cp ios/Checks/golden/web_backup.json "$DATA/Documents/shot.json"
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_BACKUP="$DATA/Documents/shot.json"; snap 02_글목록
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk1a2b3c4d;                 snap 03_블로그초안
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk1a2b3c4d SIMCTL_CHILD_SHOT_TAB=info; snap 04_정보
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk3i8j9k0l;                 snap 05_릴스초안
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-shots
+          path: shots
+          if-no-files-found: ignore
