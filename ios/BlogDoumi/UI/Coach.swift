@@ -80,6 +80,7 @@ extension View {
         case "new": return false
         case "chan", "cal", "type", "guide": return info
         case "photos": return !p.media.isEmpty && info
+        case "drop": return p.media.isEmpty && info
         case "feel": return info && Rules.feeling(p).isEmpty
         case "draft": return !hasDraft
         case "warns", "blk", "ask": return hasDraft && !info

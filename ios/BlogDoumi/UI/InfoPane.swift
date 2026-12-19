@@ -1,6 +1,7 @@
-// 화면 C — 정보·사진 탭 (P1-1, 웹 infoPane 순서).
-// 사진 → 촬영 팁 → 가게·제품(이름·가이드 붙여넣기·'채운 칸' 한 줄·달력) → 느낀 점 → 질문 → 기억한 말투
-// → 올릴 곳·글 종류·세부 칸(기본 접힘: 펼친 걸 기억하거나, 글이 하나뿐이고 초안이 없을 때만 펼침) → 이 글 지우기
+// 화면 C — 정보·사진 탭 (3.5, 웹 infoPane 순서).
+// 올릴 곳·글 종류·세부 칸(맨 위, 기본 한 줄로 접힘: 펼친 걸 기억하거나, 글이 하나뿐이고 초안이 없을 때만 펼침)
+// → 사진(0장이면 큰 [사진·영상 고르기] 상자) → 촬영 팁 → 가게·제품(이름·가이드 붙여넣기·'채운 칸' 한 줄·달력)
+// → 느낀 점 → 질문 → 기억한 말투 → 이 글 지우기
 import SwiftUI
 import CoreTransferable
 
@@ -10,13 +11,13 @@ import CoreTransferable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
+            SettingsSection(post: post).id("settings")
             PhotoSection(post: post)
             ShotTips(post: post)
             TargetSection(post: post)
             FeelSection(post: post).id("feel")
             QaSection(post: post).id("qa")
             StyleSection(post: post)
-            SettingsSection(post: post).id("settings")
             Button(role: .destructive) { store.delete() } label: {
                 Text("이 글 지우기").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
@@ -42,13 +43,17 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
             : post.media.isEmpty ? "글 순서대로 들어가요" : "\(post.media.count)개 · 촬영 순서"
         let foot: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고 넣을 자리의 사진을 누르거나, 꾹 눌러 끌어다 놓으세요. 꾹 누르면 [얼굴 흐리게]도 있어요." : ""
         FormSection("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Color.secondary, footer: foot) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
-                ForEach(post.media.indices, id: \.self) { i in cell(i) }
-                addCell
+            if post.media.isEmpty {
+                dropBox.coach("drop")   // 3.5: [새 글 쓰기]는 글만 열고, 사진은 여기서 고른다 (웹 .drop)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
+                    ForEach(post.media.indices, id: \.self) { i in cell(i) }
+                    addCell
+                }
+                .coach("photos")
+                .sensoryFeedback(.selection, trigger: store.mSel)
+                tools
             }
-            .coach("photos")
-            .sensoryFeedback(.selection, trigger: store.mSel)
-            tools
         }
     }
 
@@ -96,6 +101,30 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         }
         .accessibilityAction(named: Text("앞으로 옮기기")) { if i > 0 { store.moveMedia(m.id, to: i - 1) } }
         .accessibilityAction(named: Text("뒤로 옮기기")) { if i + 1 < post.media.count { store.moveMedia(m.id, to: i + 1) } }
+    }
+
+    // 사진 0장: 큰 점선 상자 버튼 → 사진 고르기 창 (PhotosPicker)
+    private var dropBox: some View {
+        Button { store.pick() } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "photo.on.rectangle.angled").font(.title)
+                Text("사진·영상 고르기").font(.headline)
+                Text("여러 장을 한 번에 골라도 돼요").font(.footnote).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(Theme.ink)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 28)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 140)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("사진·영상 고르기")
+        .accessibilityHint("여러 장을 한 번에 골라도 돼요")
     }
 
     private var addCell: some View {

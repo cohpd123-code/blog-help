@@ -370,7 +370,7 @@ same(Rules.showOf(post("sh2", ["유형": "내돈내산", "채널": "둘다"])).l
 same(Rules.showOf(post("sh3", ["유형": "제품리뷰", "분야": "맛집", "채널": "블로그"])).last, "지도", "실패: showOf 제품리뷰+맛집 지도 칸")
 same(Rules.showOf(post("sh4", ["유형": "쿠팡", "분야": "맛집", "채널": "블로그"])).contains("지도"), false, "실패: showOf 쿠팡 맛집에 지도 칸")
 same(Rules.showOf(post("sh5", ["유형": "체험단", "분야": "맛집", "채널": "블로그"])).filter({ $0 == "지도" }).count, 1, "실패: showOf 체험단 지도 칸 중복")
-same(Rules.TIPS.count, 13, "실패: TIPS 13개")
+same(Rules.TIPS.count, 14, "실패: TIPS 14개")
 same(Rules.TIPS.first(where: { $0.id == "type" })?.text,
      "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요.",
      "실패: TIPS type 문구 (웹 index.html TIPS 와 같아야 함)")
@@ -449,7 +449,7 @@ var st2: [String: [String: String]] = [:]
 same(Rules.learnStyle(&st2, key: "reels", q: "첫 장면을 더 강하게"), true, "실패: learnStyle 첫 장면")
 same(st2["reels"]?["첫장면"], "첫 장면을 더 강하게", "실패: 말투 키 '첫장면' (웹 STYLE 과 같게)")
 check(Rules.QUICK_REELS.contains("첫 장면을 더 강하게"), "실패: QUICK_REELS '첫 장면을 더 강하게'")
-same(Rules.TIPS.map { $0.id }, ["new", "photos", "guide", "feel", "chan", "type", "cal", "draft", "warns", "blk", "ask", "ship", "shipSteps"], "실패: TIPS 순서 (웹 TIPS 와 같게)")
+same(Rules.TIPS.map { $0.id }, ["new", "chan", "type", "drop", "photos", "guide", "feel", "cal", "draft", "warns", "blk", "ask", "ship", "shipSteps"], "실패: TIPS 순서 (웹 TIPS 와 같게)")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

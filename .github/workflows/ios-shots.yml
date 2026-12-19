@@ -46,6 +46,7 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_BACKUP="$DATA/Documents/shot.json"; snap 02_글목록
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk1a2b3c4d;                 snap 03_블로그초안
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk1a2b3c4d SIMCTL_CHILD_SHOT_TAB=info; snap 04_정보
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk4m1n2o3p SIMCTL_CHILD_SHOT_TAB=info; snap 04c_사진0장_새글
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk3i8j9k0l;                 snap 05_릴스초안
           B=mk1a2b3c4d; R=mk3i8j9k0l
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1; snap 06_옮기기

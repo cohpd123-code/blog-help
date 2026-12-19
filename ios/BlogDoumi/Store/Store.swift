@@ -182,12 +182,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let p = makePost()
         posts.insert(p, at: 0)
         saveNow(p.id)
-        open(p.id)
-        pickFor = p.id
-        Task {   // 화면 이동과 고르기 창이 겹치지 않게
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            self.picking = true
-        }
+        open(p.id)   // 3.5: 글만 연다. 사진은 정보 탭 [사진·영상 고르기]에서 (웹 new 와 같게)
     }
 
     func open(_ id: String?) {
@@ -281,6 +276,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     }
 
     func pick() {
+        if cur?.media.isEmpty == true { coachNext("drop") }
         wake()
         pickFor = curID
         picking = true
