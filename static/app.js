@@ -1,0 +1,1676 @@
+// 블로그도우미 화면 스크립트 (index.html 에서 뗌: 보안 정책 script-src 'self' 를 걸려고, S-01)
+// ---------- 상수 ----------
+const TYPES = [['체험단', 'exp', '가게·서비스 방문 후기'], ['제품리뷰', 'prod', '받은 제품 사용 후기'], ['쿠팡', 'cp', '쿠팡파트너스 링크 글'],
+  ['내돈내산', 'own', '내 돈으로 간 곳·산 것']];
+const CHANNELS = [['블로그', 'blog', '네이버 블로그', '블로그 글'], ['인스타', 'ig', '인스타 릴스', '릴스·캡션'], ['둘다', 'both', '둘 다', '블로그 + 릴스 한 번에']];
+const both = p => p.info.채널 === '둘다';
+const isReels = p => p.info.채널 === '인스타';
+const GUIDE = new Set(['체험단', '제품리뷰']);   // 가이드가 있는 글 종류
+const TC = Object.fromEntries(TYPES.map(t => [t[0], t[1]]));
+const FIELDS = {
+  대상: ['가게·제품 이름', '예) 판교 OO파스타'],
+  소개: ['가게·제품 소개', '업체 소개·대표 메뉴·꼭 강조할 점. 가이드를 붙여넣으면 채워져요'],
+  제공받은것: ['제공받은 것', '예) 2인 식사권 / 원고료도 받았으면 식사권 및 원고료'],
+  쿠팡링크: ['쿠팡 링크', '쿠팡파트너스에서 만든 링크'],
+  필수키워드: ['필수 키워드', '쉼표로 구분'],
+  필수해시태그: ['필수 해시태그', '예) #판교맛집 #파스타'],
+  최소사진수: ['최소 사진 수', '숫자만'],
+  최소글자수: ['최소 글자 수', '숫자만'],
+  지도: ['주소', '글 끝에 위치·네이버 지도 링크로 들어가요'],
+  마감일: ['리뷰 마감일', ''],
+  키워드횟수: ['키워드 최소 횟수', '본문에 몇 번 이상 (숫자만)'],
+  제목키워드: ['제목에 꼭 넣을 키워드', '쉼표로 구분'],
+  영상필수: ['영상 필수', '필수면 예'],
+  금지사항: ['가이드 금지 사항', '예) 다른 업체 언급 금지'],
+  계정태그: ['인스타 계정 태그', '예) @pangyo_pasta (가이드에 있으면 채워져요)'],
+  필수첨부: ['가이드 필수 첨부', '예) 지도, 배너 (올리기 창에서 넣었는지 체크해요)'],
+  사용기간: ['써 본 기간', '예) 3개월 (알면 제목·소제목에 들어가요)'],
+};
+const BLOG_ONLY = ['최소글자수', '키워드횟수', '제목키워드'];
+const showOf = p => (SHOW[p.info.유형] || []).concat(PLACES.includes(areaOf(p.info)) && p.info.유형 !== '쿠팡' && !(SHOW[p.info.유형] || []).includes('지도') ? ['지도'] : [])
+  .filter(k => !(isReels(p) && BLOG_ONLY.includes(k)))
+  .concat((isReels(p) || both(p)) && p.info.유형 !== '쿠팡' ? ['계정태그'] : []);
+const SHOW = {
+  체험단: ['소개', '마감일', '제공받은것', '필수키워드', '키워드횟수', '제목키워드', '필수해시태그', '최소사진수', '최소글자수', '영상필수', '필수첨부', '지도', '금지사항'],
+  제품리뷰: ['소개', '마감일', '제공받은것', '필수키워드', '키워드횟수', '제목키워드', '필수해시태그', '최소사진수', '최소글자수', '영상필수', '필수첨부', '금지사항'],
+  쿠팡: ['쿠팡링크', '사용기간', '제공받은것'],
+  내돈내산: ['지도', '필수키워드', '필수해시태그', '제공받은것'],
+};
+// 분야 = 내 블로그 카테고리 (카테고리안_V01.md). 서버 blog_draft.AREAS 와 같게
+const AREAS = ['맛집', '카페·디저트', '아기랑 맛집', '아이랑 갈 곳', '육아템', '육아 일상', '제품', '뷰티', '다이빙', '골프'];
+const ALIAS = { 가전: '제품', 육아: '육아템' };   // 예전 글의 분야
+const areaOf = i => { const f = (i.분야 || '').trim(); return ALIAS[f] || f; };
+const FOOD = ['맛집', '카페·디저트', '아기랑 맛집'], PLACES = [...FOOD, '아이랑 갈 곳', '다이빙', '골프'];
+const PLATFORMS = ['리뷰노트', '레뷰', '디너의여왕', '리뷰플레이스', '서울오빠', '강남맛집', '미블', '링블', '태그바이', '투잡커넥트'];
+const FEEL = {
+  맛집: ['맛있었어요', '양이 넉넉해요', '가성비 좋아요', '분위기 좋아요', '직원이 친절해요', '재방문 의사 있어요', '웨이팅이 있었어요', '주차가 편해요', '주차가 불편해요', '간이 조금 셌어요'],
+  '카페·디저트': ['커피가 맛있어요', '디저트가 맛있어요', '분위기 좋아요', '사진 찍기 좋아요', '오래 있기 좋아요', '좌석이 편해요', '가격이 조금 있어요', '주차가 편해요'],
+  '아기랑 맛집': ['아기 의자 있어요', '아이 메뉴 있어요', '유모차 들어가요', '좌석이 넓어요', '직원이 아이에게 친절해요', '맛있었어요', '아이가 잘 먹었어요', '주차가 편해요'],
+  '아이랑 갈 곳': ['아이가 정말 좋아했어요', '수유실·기저귀 갈이대 있어요', '유모차 다니기 편해요', '주차가 편해요', '붐볐어요', '입장료 대비 만족해요', '또 오고 싶어요', '그늘·쉴 곳이 부족해요'],
+  '육아 일상': ['뭉클했어요', '웃음이 났어요', '힘들었지만 뿌듯해요', '처음 해 본 날', '기록해 두고 싶어요'],
+  제품: ['성능 만족해요', '사용법이 쉬워요', '디자인이 예뻐요', '관리가 편해요', '소음이 조금 있어요', '생각보다 커요', '가격 대비 만족해요'],
+  뷰티: ['발림성이 좋아요', '촉촉하게 느껴졌어요', '향이 좋아요', '오래 가는 편이에요', '바른 뒤 따갑거나 불편하진 않았어요(제 피부 기준)', '색이 예뻐요', '용량이 조금 적어요'],
+  육아템: ['아이가 좋아해요', '세척이 편해요', '만듦새가 단단해 보여요', '가벼워요', '부피가 커요', '가격 대비 만족해요'],
+  다이빙: ['시야가 좋았어요', '물이 따뜻했어요', '강사님이 친절해요', '장비 상태 좋아요', '무서웠지만 재밌었어요', '또 가고 싶어요'],
+  골프: ['코스 관리가 잘 돼 있어요', '그린이 빨라요', '경치가 좋아요', '캐디님이 친절해요', '가격이 조금 있어요', '또 가고 싶어요'],
+  '': ['만족해요', '디자인이 좋아요', '가격 대비 만족해요', '쓰기 편해요', '아쉬운 점도 있어요'],
+};
+// 분야별 촬영 팁: 찍어 두면 글·릴스에 바로 쓰이는 장면 (사진 칸에 보임)
+const SHOTS = {
+  맛집: ['간판·입구 1장 (상호가 보이게)', '메뉴판 1장 (가격이 보이게)', '자리·분위기 1~2장', '음식마다 위에서 전체 1장 + 가까이 1장', '한 입 들어 올린 장면 (면·단면)', '영상 3초: 면을 젓가락으로 들어 올리기·국물 뜨기 (릴스 첫 장면에 가장 좋아요)', '영상 3~5초: 김·지글지글·치즈 늘어나는 순간', '주차장·웨이팅 줄 (있으면)'],
+  '카페·디저트': ['외관·입구', '메뉴판 (가격이 보이게)', '좌석·창가 뷰 (사람 없을 때)', '음료와 디저트를 함께 위에서', '디저트 단면·크림 가까이', '영상: 라떼 붓는 순간, 포크로 자르는 장면'],
+  '아기랑 맛집': ['입구 (턱·경사로가 보이게)', '아기 의자·좌석·룸', '수유실·기저귀 갈이대 (있으면)', '아이 메뉴·아이용 식기', '음식 위에서 전체 + 가까이', '아이는 뒷모습·손만 (얼굴은 가리기)'],
+  '아이랑 갈 곳': ['입구·안내판 (이름이 보이게)', '요금표·운영 시간표', '놀이 공간 전체 1장', '아이가 노는 뒷모습·손 (얼굴은 가리기)', '수유실·화장실·유모차 보관소', '주차장·식당·매점', '영상 3~5초: 아이가 노는 장면'],
+  육아템: ['상자·구성품을 펼친 모습', '크기 비교 (손·기저귀 가방 옆)', '아이가 쓰는 장면 (얼굴은 가리기)', '분리·세척한 모습', '소재·마감 가까이', '영상: 접고 펴기·조립하는 장면'],
+  '육아 일상': ['그날의 장소·풍경', '아이 손·발·뒷모습 (얼굴은 원할 때만)', '함께한 물건 (책·장난감·간식)', '기억하고 싶은 순간 영상 3~5초'],
+  제품: ['상자·구성품', '정면·옆·뒷면', '실제로 쓰는 곳에 둔 모습', '크기 비교 (손·컵 옆)', '버튼·화면 가까이', '영상: 작동하는 장면'],
+  뷰티: ['패키지 앞면·성분표 뒷면', '손등 발림 (자연광)', '바르기 전·후 (같은 빛·같은 각도)', '용량·크기 비교', '영상: 펌핑·발리는 장면'],
+  다이빙: ['장소·포인트 표지판', '장비 (대여·내 장비)', '물속 풍경·만난 생물', '함께한 팀 (얼굴은 동의받고)', '다이브 컴퓨터·로그 화면', '영상 3~5초: 입수·물속 장면'],
+  골프: ['클럽하우스·입구', '티잉 그라운드에서 본 코스 전경', '그린·페어웨이 상태 가까이', '카트·그늘집·식당 메뉴', '스코어카드 (원할 때만)', '영상 3~5초: 내 스윙'],
+};
+// 인터뷰 질문: 답한 만큼 글이 길어지고, 내 경험이라 지어낼 필요가 없다 (상용화_부족한점_V01 B1)
+const QA = {
+  맛집: [['주문한 메뉴와 가격', '예) 크림파스타 18,000원, 마르게리타 피자'], ['가장 맛있던 메뉴와 맛', '예) 크림이 꾸덕하고 면이 쫄깃했어요'],
+    ['누구와, 어떤 날', '예) 남편과 금요일 저녁 데이트'], ['웨이팅·예약·주차', '예) 7시에 10분 기다림, 건물 주차 2시간 무료'],
+    ['아쉬웠던 점 하나', '예) 피자가 조금 짰어요'], ['다시 갈지, 누구에게 추천할지', '예) 데이트로 또 갈래요']],
+  방문: [['받은 서비스·프로그램', '예) 60분 전신 관리'], ['가장 좋았던 순간', '예) 어깨 뭉친 곳을 오래 풀어 주셨어요'],
+    ['누구와, 언제', '예) 혼자 토요일 오전'], ['예약·대기·주차', '예) 네이버 예약, 대기 없음'],
+    ['아쉬웠던 점 하나', '예) 샤워실이 좁았어요'], ['다시 갈지, 누구에게 추천할지', '예) 거북목 직장인에게 추천']],
+  제품: [['쓰게 된 계기·쓰는 상황', '예) 아침마다 바빠서 / 원룸 주방에서'], ['써 본 기간', '예) 2주 동안 매일'],
+    ['가장 좋았던 점 (구체적으로)', '예) 5분이면 세척 끝'], ['아쉬웠던 점 하나', '예) 생각보다 무거워요'],
+    ['누구에게 추천할지', '예) 1~2인 가구']],
+  '아이랑 갈 곳': [['아이 나이와 같이 간 사람', '예) 30개월 아들, 남편과'], ['입장료·예약', '예) 어른 1만 원, 36개월 미만 무료, 네이버 예약'],
+    ['아이가 가장 좋아한 것', '예) 모래 놀이터에서 1시간'], ['편의시설 (수유실·유모차·주차·식당)', '예) 수유실 깨끗, 유모차 대여 무료'],
+    ['머문 시간·붐빔', '예) 2시간, 주말 오전이라 한산'], ['아쉬웠던 점 하나', '예) 그늘이 부족해요'], ['몇 살에게 추천할지', '예) 3~6세']],
+  '육아 일상': [['오늘 있었던 일', '예) 처음으로 혼자 다섯 걸음 걸었어요'], ['아이 나이(개월)', '예) 13개월'],
+    ['기억하고 싶은 순간·말', '예) 넘어지고도 웃으며 다시 일어났어요'], ['내 마음·느낀 점', '예) 뭉클하고 대견했어요'],
+    ['다른 부모에게 나누고 싶은 팁', '예) 걸음마 신발은 바닥이 얇은 게 좋았어요']],
+  다이빙: [['간 곳·포인트', '예) 가평 다이빙풀 / 세부 모알보알'], ['함께한 사람·업체·강사', '예) 동호회 4명, OO다이브'],
+    ['비용 (입장·장비 대여·강습)', '예) 입장 4만 원, 장비 대여 2만 원'], ['수심·시야·수온', '예) 최대 15m, 시야 좋음, 26도'],
+    ['가장 좋았던 순간', '예) 거북이를 만났어요'], ['아쉬웠던 점·다음 목표', '예) 이퀄라이징이 어려웠어요']],
+  골프: [['간 곳 (골프장·연습장·스크린)', '예) OO CC 레이크 코스'], ['함께한 사람·날씨', '예) 회사 동료 4명, 맑고 바람 약간'],
+    ['비용 (그린피·카트·캐디)', '예) 주말 그린피 22만 원, 카트 2.5만 원'], ['코스·그린 상태', '예) 페어웨이 넓고 그린 빠른 편'],
+    ['내 스코어·잘된 샷 (원할 때만)', '예) 98타, 첫 파'], ['아쉬웠던 점·다음 목표', '예) 100타 깨기']],
+};
+const QA_MORE = {
+  '카페·디저트': [['자리·분위기 (뷰·콘센트·좌석)', '예) 창가 통창 뷰, 콘센트 자리 많음']],
+  '아기랑 맛집': [['아기 의자·수유실·기저귀 갈 곳', '예) 아기 의자 2개, 화장실에 기저귀 갈이대'], ['아이가 먹은 메뉴·반응', '예) 맵지 않은 돈가스를 잘 먹었어요'], ['유모차·좌석 (턱·좌식·룸)', '예) 입구 턱 없음, 좌식 룸 있음']],
+  육아템: [['아이 나이(개월)·반응', '예) 18개월, 혼자서도 잘 써요'], ['세척·소재·크기', '예) 실리콘이라 열탕 소독 가능, 기저귀 가방에 쏙']],
+  제품: [['놓은 곳·크기 느낌', '예) 원룸 주방 선반에 딱 맞아요']],
+  뷰티: [['내 피부 타입·고민', '예) 수부지, 볼에 붉은기']],
+};
+const questions = p => {
+  const i = p.info, a = areaOf(i);
+  const kind = FOOD.includes(a) ? '맛집' : QA[a] ? a : a !== '육아템' && a !== '제품' && (i.유형 === '체험단' || (i.지도 || '').trim()) ? '방문' : '제품';
+  return [...QA[kind], ...(QA_MORE[a] || [])];
+};
+const answers = p => questions(p).map(([q]) => [q, (p.info.답 || {})[q]]).filter(([, a]) => a);
+const STEPS = ['접수', '사진', '초안', '검사', '복사', '발행'];
+const QUICK_REELS = ['자막을 더 짧게', '첫 장면을 더 강하게', '캡션 다시 써 줘', '커버 문구 다시 지어 줘', '전체를 20초 안으로'];
+const QUICK = ['더 길게 써 줘', '더 짧게 줄여 줘', '말투를 더 친근하게', '더 담백하게', '제목 다시 지어 줘'];
+const JOB = { draft: '초안 쓰는 중', revise: '고치는 중', guide: '가이드 읽는 중' };
+const DATA_NOTE = '무료 제미나이로 보내는 사진과 글(느낀 점, 붙여넣은 가이드)은 구글이 서비스 개선에 쓰고 사람이 볼 수도 있어요. 얼굴·영수증·집 안 사진, 연락처·주소 같은 개인정보는 빼 주세요.';
+const MAX_B64 = 15_000_000;
+const BUSY_OK = new Set(['open', 'back', 'new', 'tab', 'ship', 'copyText', 'copyTitle', 'piece', 'pieceGo', 'savePhotos', 'blk', 'pick', 'msel', 'delete',
+  'pasteUrl', 'saveUrl', 'copyUrl', 'backup', 'restore', 'myStyle', 'myStyleSave', 'myStyleOff']);
+const NAVER_URL = /^https?:\/\/((m\.)?blog\.naver\.com|naver\.me)\//;
+const INSTA_URL = /^https?:\/\/(www\.)?instagram\.com\//;
+
+// ---------- 작은 도구 ----------
+const $ = (s, el = document) => el.querySelector(s);
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ic = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pad = n => String(n).padStart(2, '0');
+const kst = t => new Date(t + 9 * 36e5).toISOString().slice(0, 10);   // 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이 같게)
+const BUY = '👉 가격 확인하기: ';   // 쿠팡 링크 문구 (서버 blog_draft.BUY 와 같게, W-05)
+const isHead = s => /^\p{Extended_Pictographic}/u.test(s) && !s.startsWith('✔');
+const headOf = t => { const [f, ...r] = t.split('\n'); return isHead(f.trim()) ? [f.trim(), r.join('\n').trim()] : ['', t]; };   // 문단 첫 줄 소제목 → [소제목, 나머지] (W-03: 소제목은 사진 위)
+const yesOf = v => !!(v = String(v || '').trim()) && !/^(아니|없|해당\s*없|-|x$)/i.test(v);
+function attachList(i) {   // 가이드 필수 첨부 (B-04): '필수첨부' 칸 + 영상 필수
+  const a = String(i.필수첨부 || '').split(/\s*[,，、·\/]\s*|\s+및\s+/).map(s => s.trim()).filter(Boolean);
+  return [...new Set(yesOf(i.영상필수) ? [...a, '영상'] : a)];
+}
+function rhythm(list, now) {   // G-02 발행 리듬: 이번 주(월요일부터, 한국 날짜) 발행 수 · 분야별 마지막 발행일 · 마지막 발행 뒤 지난 날 (14일 넘으면 경고)
+  const day = t => Math.floor((t + 9 * 36e5) / 864e5), today = day(now), monday = today - (today + 3) % 7;
+  const pub = list.filter(p => p.url && p.doneAt), last = {};
+  for (const p of pub) { const a = areaOf(p.info) || '기타'; if (!last[a] || p.doneAt > last[a]) last[a] = p.doneAt; }
+  const latest = pub.reduce((m, p) => Math.max(m, p.doneAt), 0), gap = latest ? today - day(latest) : null;
+  return { week: pub.filter(p => day(p.doneAt) >= monday).length, last: Object.fromEntries(Object.entries(last).map(([a, t]) => [a, kst(t)])), gap, warn: gap !== null && gap >= 14 };
+}
+function monthly(list, extra, ym) {   // G-05 월간 돌아보기: 그달 발행 글의 분야별 편수·조회수, 직접 적은 쿠팡 수익·체험단 선정률, 다음 달 집중 분야
+  const rows = {}, e = extra || {};
+  for (const p of list) if (p.url && p.doneAt && kst(p.doneAt).slice(0, 7) === ym) {
+    const r = rows[areaOf(p.info) || '기타'] ||= { n: 0, views: 0 }; r.n++; r.views += +(p.stats?.views) || 0;
+  }
+  const best = Object.entries(rows).filter(([, r]) => r.views).sort((x, y) => y[1].views / y[1].n - x[1].views / x[1].n)[0];
+  const n = Object.values(rows).reduce((a, r) => a + r.n, 0), views = Object.values(rows).reduce((a, r) => a + r.views, 0);
+  const apply = +e.apply || 0, picked = +e.picked || 0;
+  return { rows, n, views, coupang: +e.coupang || 0, apply, picked, rate: apply ? Math.round(picked / apply * 100) : null,
+    focus: best ? `다음 달은 글당 조회수가 가장 높은 '${best[0]}' 분야를 한 편 더 써 보세요` : n ? '발행 7일 뒤 조회수를 적으면 잘 되는 분야를 골라 드려요' : '이번 달 발행한 글이 아직 없어요' };
+}
+function portfolio(list) {   // G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개)
+  const pub = list.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 10);
+  return ['[최근 리뷰]', ...pub.map(p => `- ${areaOf(p.info) || '기타'} · ${p.draft?.title || p.info.대상 || ''}${p.stats?.views ? ` (조회 ${p.stats.views})` : ''}\n  ${p.url}`)].join('\n');
+}
+function resultReport(p) {   // G-03 업체에 보내는 결과 보고 문구 (보내기는 직접)
+  return [`안녕하세요. ${p.info.플랫폼 ? p.info.플랫폼 + ' ' : ''}체험단으로 ${p.info.대상 || ''} 리뷰를 발행했어요.`, `글 주소: ${p.url}`,
+    p.doneAt ? `발행일: ${kst(p.doneAt)}` : '', p.stats?.views ? `조회수: ${p.stats.views}${p.stats.at ? ` (${kst(p.stats.at)} 기준)` : ''}` : '', '좋은 기회 주셔서 감사합니다.'].filter(Boolean).join('\n');
+}
+const needViews = p => !!(p.url && p.doneAt && Date.now() - p.doneAt > 7 * 864e5 && !p.stats?.views);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const mmss = s => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+const num = v => +String(v || '').replace(/\D/g, '') || 0;
+const touch = matchMedia('(pointer:coarse)').matches;
+const wide = matchMedia('(min-width:1440px)');   // 넓은 PC 화면이면 글 화면을 2단으로
+wide.addEventListener('change', () => cur && renderMain());
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function toast(msg, ms = 2600) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+// ---------- 기기 보관함 (IndexedDB) ----------
+const dbp = new Promise((ok, no) => {
+  const r = indexedDB.open('blogdoumi', 2);   // 2: 'kv' (인스타 토큰 같은 설정 값, S-01)
+  r.onupgradeneeded = () => { const d = r.result; d.objectStoreNames.contains('posts') || d.createObjectStore('posts', { keyPath: 'id' }); d.objectStoreNames.contains('kv') || d.createObjectStore('kv'); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+async function store(mode, fn, name = 'posts') {
+  const d = await dbp;
+  return new Promise((ok, no) => {
+    const t = d.transaction(name, mode), req = fn(t.objectStore(name));
+    t.oncomplete = () => ok(req && req.result); t.onerror = () => no(t.error);
+  });
+}
+// 인스타 토큰은 localStorage 대신 IndexedDB 에 (S-01). 화면은 메모리의 igTok 만 본다
+let igTok = '';
+async function igStore(t) { igTok = t || ''; await store('readwrite', s => t ? s.put(t, 'igToken') : s.delete('igToken'), 'kv'); }
+async function igLoad() {
+  const old = localStorage.getItem('igToken');
+  if (old) { await igStore(old); localStorage.removeItem('igToken'); }   // 예전 버전에서 옮겨 오기
+  else igTok = (await store('readonly', s => s.get('igToken'), 'kv')) || '';
+}
+const dbAll = () => store('readonly', s => s.getAll());
+const dbPut = p => store('readwrite', s => s.put(p));
+const dbDel = id => store('readwrite', s => s.delete(id));
+async function save(p) {
+  p.updated = Date.now();
+  const { _t, _reel, _reelOf, ...rec } = p;   // 타이머 번호·만든 영상은 저장하지 않음
+  try { await dbPut(rec); } catch (e) { toast('기기 저장 공간이 부족해요. 끝난 글을 지워 주세요', 5000); }
+}
+const saveSoon = p => { clearTimeout(p._t); p._t = setTimeout(() => save(p), 400); };
+
+// ---------- 서버 ----------
+async function api(url, body) {
+  let r;
+  try { r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+  catch { throw Object.assign(new Error('인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.'), { status: 0 }); }
+  let j = {}; try { j = await r.json(); } catch {}
+  if (r.status === 401 && j.error === 'login') { showLogin(); throw Object.assign(new Error('비밀번호를 넣어 주세요'), { status: 401 }); }
+  if (!r.ok) throw Object.assign(new Error(j.error || `서버 오류(${r.status})예요. 잠시 뒤 다시 눌러 주세요.`), { status: r.status });
+  return j;
+}
+
+const wake = () => fetch('/api/me').catch(() => {});   // 잠든 서버를 미리 깨워 둔다 (초안 누를 때 1분 덜 기다림)
+
+// ---------- 사진 처리 (원본은 기기에, AI 에는 작게 줄여서) ----------
+async function bitmap(blob) {
+  try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch {}
+  const url = URL.createObjectURL(blob);
+  try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { URL.revokeObjectURL(url); }
+}
+function draw(src, w, hgt, side, q) {
+  const k = Math.min(1, side / Math.max(w, hgt)), c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(hgt * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', q);   // 위치정보(EXIF)는 여기서 빠진다
+}
+const timeout = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error('timeout'); })]);
+async function still(m, side, q) {
+  if (m.kind === '사진') { const b = await bitmap(m.blob); return draw(b, b.width, b.height, side, q); }
+  const v = document.createElement('video'), url = URL.createObjectURL(m.blob);
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  try {
+    await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000);
+    v.currentTime = Math.min(2, (v.duration || 0) / 2);
+    await timeout(new Promise(ok => { v.onseeked = ok; }), 10000);
+    return draw(v, v.videoWidth, v.videoHeight, side, q);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function shotTime(f) {
+  // ponytail: EXIF 를 다 해석하지 않고 앞부분의 'YYYY:MM:DD HH:MM:SS' 첫 값을 쓴다. 틀리면 손으로 순서 바꾸기.
+  if (/jpe?g$/i.test(f.type) || /\.jpe?g$/i.test(f.name)) {
+    try {
+      const t = new TextDecoder('latin1').decode(await f.slice(0, 131072).arrayBuffer());
+      const m = t.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+      if (m) return m[0];
+    } catch {}
+  }
+  const d = new Date(f.lastModified);
+  return `${d.getFullYear()}:${pad(d.getMonth() + 1)}:${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+const urls = new Map();
+const urlOf = m => { if (!urls.has(m.id)) urls.set(m.id, URL.createObjectURL(m.blob)); return urls.get(m.id); };
+
+// ---------- 상태 ----------
+let posts = [], cur = null, tab = 'info', sel = null, mSel = null;
+const feeling = p => [...(p.info.느낌칩 || []).map(c => c + '.'), p.info.느낌 || '', ...answers(p).map(([q, a]) => `\n${q}: ${a}`)].join(' ').trim();
+// 내 말투: 고치기에서 쓴 방향 버튼(길이·말투·자막·첫 장면)을 채널별로 기억해 다음 초안부터 처음부터 반영
+const STYLE = { 길이: ['더 길게 써 줘', '더 짧게 줄여 줘'], 말투: ['말투를 더 친근하게', '더 담백하게'], 자막: ['자막을 더 짧게'], 첫장면: ['첫 장면을 더 강하게'] };
+const styleKey = p => isReels(p) ? 'reels' : 'blog';
+const styles = () => { try { return JSON.parse(localStorage.style || '{}'); } catch { return {}; } };
+const styleOf = p => Object.values(styles()[styleKey(p)] || {});
+function learnStyle(p, q) {
+  const g = Object.keys(STYLE).find(k => STYLE[k].includes(q));
+  if (!g) return;
+  const all = styles(); (all[styleKey(p)] ||= {})[g] = q; localStorage.style = JSON.stringify(all);
+}
+const infoFor = p => ({ ...p.info, 한줄평: feeling(p), 말투: styleOf(p).join(', '), 내글말투: localStorage.myStyle || '',
+  방문일: p.media.map(m => m.t).filter(Boolean).sort()[0] || '', 내인스타: localStorage.myInsta || '' });   // 방문일: 가장 이른 사진의 촬영 시각 → 가격 'YYYY년 M월 방문 기준' (B-03). 내인스타: 블로그 끝 안내 줄 (G-04)   // 내글말투: 내 예전 블로그 글에서 배운 문장 말투 (서버가 블로그에만 씀)
+const titleOf = p => p.draft?.title || p.info.대상 || '이름 없는 글';
+const upTo = p => (p.draft?.kind || (isReels(p) ? 'reels' : 'blog')) === 'reels' ? '인스타' : '네이버';   // 올리기 버튼·창 이름 (P1-5: '옮기기' 대신)
+const needPhotos = p => Math.max(0, num(p.info.최소사진수) - p.media.length);
+function steps(p) {
+  const done = p.url ? STEPS.map(() => true)   // 발행했으면 남은 경고와 상관없이 끝
+    : [!!(p.info.대상 || feeling(p)), p.media.length > 0, !!p.draft, !!p.draft && !(p.warns || []).length, !!p.copied, false];
+  let now = done.indexOf(false);
+  if (p.job) now = { guide: 0, draft: 2, revise: 3 }[p.job.kind];
+  return { done, now };
+}
+function track(p) {
+  const { done, now } = steps(p);
+  return `<ol class="track ${p.job ? 'running' : ''} t-${TC[p.info.유형] || 'exp'}" aria-label="진행 상황">${STEPS.map((s, i) =>
+    `<li class="${i === now ? 'now' : done[i] ? 'done' : ''}"${i === now ? ' aria-current="step"' : ''}><i></i>${s}</li>`).join('')}</ol>`;
+}
+const fixable = w => w.map(s => (s.match(/'([^']+)'라고 요청/) || [])[1]).filter(Boolean);   // [모두 고치기]로 AI 가 고칠 수 있는 요청
+function trackNote(p) {
+  if (needViews(p)) return `발행 7일이 지났어요 — [${upTo(p)}에 올리기] 창 맨 아래에 <b>조회수</b>를 적어 주세요`;
+  if (p.job) return `<b>${JOB[p.job.kind]}</b>${p.job.msg ? ' — ' + h(p.job.msg.replace(/\s*—.*$/, '')) : ''}`;
+  const { now } = steps(p), w = (p.warns || []).length, r = fixable(p.warns || []).length;
+  return ['느낀 점을 체크해 주세요', '사진을 골라 주세요', '초안을 만들 차례예요',
+    `고칠 것 <b>${w}건</b> — ` + (r === w ? '[모두 고치기] 한 번이면 돼요' : r ? `${r}건은 [모두 고치기], ${w - r}건은 직접` : '항목 옆 버튼으로 직접 해 주세요'), `오른쪽 위 [${upTo(p)}에 올리기]를 누를 차례예요`,
+    p.draft?.kind === 'reels' ? '게시했으면 [인스타에 올리기] → <b>⑤ 릴스 주소</b>에 넣어 주세요' : '발행했으면 [네이버에 올리기] → <b>④ 글 주소</b>에 넣어 주세요'][now] ?? (GUIDE.has(p.info.유형) ? '<b>발행 완료</b> — 체험단 사이트에 글 주소를 제출하세요' : '<b>발행 완료</b>');
+}
+function progress(p) {   // 목록 카드: "4/6 검사" 글자 + 막대 하나 (P1-6, 색만으로 알리지 않게). 마감은 위 띠의 배지로만
+  const { now } = steps(p), end = now < 0, k = end ? STEPS.length : now + 1;
+  return `<span class="prog"><span>${k}/${STEPS.length} ${end ? '발행 완료' : STEPS[now]}${p.job ? ' 중' : ''}</span><i aria-hidden="true"><b style="width:${Math.round((end ? STEPS.length : now) / STEPS.length * 100)}%"></b></i></span>`;
+}
+function dday(p) {   // 마감까지 남은 날 (마감일이 없거나 발행했으면 null)
+  if (!p.info.마감일 || p.url) return null;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.round((new Date(p.info.마감일 + 'T00:00') - t) / 864e5);
+}
+const ddayTag = n => n === null ? '' : `<span class="dday ${n < 0 ? 'late' : ''}">${n < 0 ? '마감 지남' : n === 0 ? 'D-day' : 'D-' + n}</span>`;
+function byDeadline(a, b) {   // 마감 가까운 순, 마감일 없는 글은 뒤에 (최근 것 먼저)
+  const x = dday(a), y = dday(b);
+  return (x ?? 1e9) - (y ?? 1e9) || b.created - a.created;
+}
+
+// ---------- 그리기 ----------
+function render() {
+  document.body.classList.toggle('in-post', !!cur);
+  renderSide(); renderMain();
+}
+function renderSide() {
+  $('#side').innerHTML = `
+  <header class="bar"><span class="brand">블로그도우미<small>리뷰 초안</small></span><button class="help" data-act="tour">따라하기</button><a class="help" href="/guide">사용법</a></header>
+  <div class="side-body">
+    <button class="btn primary wide" data-act="new">${ic('plus')}새 글 쓰기</button>
+    ${rhythmHtml()}
+    ${posts.length ? listHtml() : `
+    <div class="waybill sample" aria-label="견본">
+      <span class="band t-sample"><span>견본</span></span>
+      <span class="cells"><span class="cell"><span class="k">가게·제품</span><span class="v">사진을 고르면 시작돼요</span></span>
+      <span class="cell"><span class="k">사진</span><span class="v">0장</span></span></span>
+      <span class="prog" aria-hidden="true"><span>1/${STEPS.length} ${STEPS[0]}</span><i><b style="width:0"></b></i></span>
+      <p class="sample-how">사진 고르기 → 느낀 점 체크 → 초안 만들기. 글은 이 기기에만 보관돼요.</p>
+    </div>`}
+    <div class="backup">
+      <div class="row"><button class="btn small" data-act="backup" ${posts.length ? '' : 'disabled'}>${ic('down')}백업 받기</button>
+        <button class="btn small" data-act="restore">불러오기</button>
+        <button class="btn small" data-act="igSetup">${localStorage.igUser ? '인스타 @' + h(localStorage.igUser) : '인스타 연결'}</button>
+        <button class="btn small" data-act="myStyle">${localStorage.myStyle ? '내 말투 ✓' : '내 말투 배우기'}</button>
+        <button class="btn small" data-act="myInsta">${localStorage.myInsta ? '글 끝 ' + h(localStorage.myInsta) : '글 끝 인스타 안내'}</button></div>
+      <p class="hint">글은 이 기기 브라우저에만 있어요. 가끔 백업 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.
+      ${ios && !navigator.standalone ? '<br><b>아이폰은 꼭 [공유 → 홈 화면에 추가]로 쓰세요.</b> 안 하면 오래 안 쓸 때 글이 지워질 수 있어요.' : ''}</p>
+    </div>
+  </div>`;
+}
+function rhythmHtml() {   // G-02: 발행한 글이 있을 때만
+  if (!posts.some(p => p.url)) return '';
+  const r = rhythm(posts, Date.now()), last = Object.entries(r.last).sort((a, b) => a[1] < b[1] ? 1 : -1);
+  return `<div class="rhythm ${r.warn ? 'warn' : ''}"><div class="row"><span>이번 주 발행 <b>${r.week}편</b> · 마지막 발행 ${r.gap ? r.gap + '일 전' : '오늘'}</span><button class="btn small" data-act="monthly">월간 돌아보기</button></div>
+    ${r.warn ? `<p class="dock-need" style="margin-top:6px">2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요</p>` : r.week < 2 ? '<p class="hint" style="margin:6px 0 0">주 2편이 목표예요</p>' : ''}
+    <details><summary>분야별 마지막 발행일</summary>${last.map(([a, d]) => `${h(a)} ${d.slice(5).replace('-', '/')}`).join(' · ')}</details></div>`;
+}
+function listHtml() {
+  const doing = posts.filter(p => !p.url).sort(byDeadline), done = posts.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  return `${doing.length ? `<p class="sec"><span>진행 중</span><span>${doing.length}</span></p><ul class="list">${doing.map(card).join('')}</ul>` : ''}
+    ${done.length ? `<details ${doing.length ? '' : 'open'}><summary class="sec">발행 완료 ${done.length}</summary><ul class="list" style="margin-top:10px">${done.map(card).join('')}</ul></details>` : ''}`;
+}
+function card(p) {
+  const tc = TC[p.info.유형] || 'exp';
+  return `<li><button class="waybill ${p === cur ? 'sel' : ''}" data-act="open" data-id="${p.id}">
+    <span class="band t-${tc}"><span>${isReels(p) ? '인스타 · ' : ''}${h(p.info.유형)}${p.info.유형 === '체험단' && p.info.플랫폼 ? ' · ' + h(p.info.플랫폼) : ''}${p.url ? ' · 발행 완료' : ''}</span>${ddayTag(dday(p))}${needViews(p) ? '<span class="dday">조회수 적기</span>' : p.stats?.views ? `<span class="dday" style="background:transparent;color:inherit">조회 ${h(p.stats.views)}</span>` : ''}</span>
+    <span class="cells"><span class="cell"><span class="k">가게·제품</span><span class="v">${h(titleOf(p))}</span></span>
+    <span class="cell"><span class="k">사진</span><span class="v">${p.media.length}장</span></span></span>
+    ${progress(p)}</button></li>`;
+}
+function renderMain() {
+  const p = cur;
+  if (!p) { $('#main').innerHTML = `<div class="welcome"><h2>왼쪽에서 글을 고르거나 새 글을 시작하세요</h2>사진을 고르고, 느낀 점을 체크하고, [초안 만들기]만 누르면 돼요. 처음이면 <a href="/guide">사용법</a>을 먼저 보세요.</div>`; return; }
+  if (tab === 'draft' && !p.draft) tab = 'info';
+  const tc = TC[p.info.유형] || 'exp';
+  $('#main').innerHTML = `
+  <header class="bar">
+    <button class="icon back" data-act="back" aria-label="목록으로">${ic('back')}</button>
+    <div class="bar-title">${h(titleOf(p))}<small>${h(p.info.유형)}</small></div>
+    ${p.draft ? `<button class="btn ship-btn" data-act="ship">${ic('truck')}${upTo(p)}에 올리기</button>` : ''}
+  </header>
+  <div class="post-head t-${tc}">
+    ${track(p)}
+    <p class="track-note" id="note">${trackNote(p)}</p>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-act="tab" data-v="info" aria-selected="${tab === 'info'}">정보·사진</button>
+      <button role="tab" data-act="tab" data-v="draft" aria-selected="${tab === 'draft'}" ${p.draft ? '' : 'disabled'}>초안${p.draft?.revision ? ` · ${p.draft.revision}번 고침` : ''}</button>
+    </nav>
+  </div>
+  <div class="pane${wide.matches ? ` two ${tab}` : ''}">${p.error ? `<div class="errbox" role="alert">${h(p.error)}</div>` : ''}${tab === 'info' ? infoPane(p) : draftPane(p)}</div>
+  <footer class="dock"><div class="dock-in" id="dock">${dock(p)}</div></footer>`;
+}
+const tick = (type, name, v, on, label = v) => `<label class="tick"><input type="${type}" name="${name}" value="${h(v)}" ${on ? 'checked' : ''}><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span>${h(label)}</label>`;
+const field = (p, k) => k === '소개' ? `<div class="field wide"><label for="f-${k}">${FIELDS[k][0]}</label><textarea id="f-${k}" data-f="${k}" placeholder="${h(FIELDS[k][1])}" style="min-height:96px">${h(p.info[k])}</textarea></div>` : `<div class="field"><label for="f-${k}">${FIELDS[k][0]}</label><input id="f-${k}" data-f="${k}" value="${h(p.info[k])}" placeholder="${h(FIELDS[k][1])}" ${k === '마감일' ? 'type="date"' : /최소|횟수/.test(k) ? 'inputmode="numeric"' : ''}></div>`;
+
+function infoPane(p) {
+  const t = p.info.유형, chips = FEEL[areaOf(p.info)] || FEEL[''], picked = p.info.느낌칩 || [];
+  const extra = picked.filter(c => !chips.includes(c)), show = showOf(p);
+  const got = show.filter(k => p.info[k]), filled = got.length, need = needPhotos(p), W = wide.matches;
+  const setOpen = p.openFields ?? true;   // 기본 펼침 (사용자 결정 2026-12-19). 접으면 그 글은 접힌 채로 기억
+  const sum = [p.info.채널 === '둘다' ? '블로그+인스타' : p.info.채널 || '블로그', t + (t === '체험단' && p.info.플랫폼 ? `(${p.info.플랫폼})` : ''), areaOf(p.info) || '기타'].map(h).join(' · ');
+  // 정보 탭 배치 (사용자 지정 2026-12-19): 넓은 화면 왼쪽 = 올릴 곳·글 종류·세부 칸(기본 펼침) → 느낀 점, 오른쪽 = 사진·영상 + 가게·제품(한 카드). 좁은 화면은 설정 → 사진·가게 → 느낀 점
+  const setSec = `<section class="sheet" id="settings"><details ${setOpen ? 'open' : ''}><summary><b>올릴 곳·글 종류·세부 칸</b> <small>${sum}${filled ? ` · ${filled}칸 채움` : ''}</small></summary><div class="in">
+    <span class="lab">어디에 올릴까요</span>
+    <div class="types chans" role="radiogroup" aria-label="올릴 곳">${CHANNELS.map(([v, c, b, d]) =>
+      `<label class="type t-${c}"><input type="radio" name="채널" value="${v}" ${(p.info.채널 || '블로그') === v ? 'checked' : ''}><span class="band">${b}</span><span class="d">${d}</span></label>`).join('')}</div>
+    ${both(p) ? `<p class="hint">[초안 만들기]를 한 번 누르면 <b>블로그 글과 인스타 릴스가 각각</b> 만들어져요. 목록에 글이 2개 생겨요.</p>` : isReels(p) ? `<p class="hint">사진·영상으로 <b>15~30초 세로 릴스</b>(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요.</p>` : ''}
+
+    <span class="lab">글 종류</span>
+    <div class="types" role="radiogroup" aria-label="글 종류">${TYPES.map(([v, c, d]) =>
+      `<label class="type t-${c}"><input type="radio" name="유형" value="${v}" ${t === v ? 'checked' : ''}><span class="band">${v}</span><span class="d">${d}</span></label>`).join('')}</div>
+    <div><span class="lab">분야</span><div class="ticks" style="margin-top:6px">${AREAS.map(a => tick('radio', '분야', a, areaOf(p.info) === a)).join('')}${tick('radio', '분야', '', !p.info.분야, '기타')}</div>
+      <p class="hint" style="margin-top:6px">블로그 카테고리에 맞춰 골라 주세요. 질문·촬영 팁·글 구성이 분야에 맞게 바뀌어요.</p></div>
+    ${t === '체험단' ? `<div><span class="lab">체험단 사이트</span><div class="ticks" style="margin-top:6px">${PLATFORMS.map(a => tick('radio', '플랫폼', a, p.info.플랫폼 === a)).join('')}</div>
+      <div class="field" style="margin-top:8px"><input data-f="플랫폼" aria-label="다른 체험단 사이트" placeholder="다른 곳이면 적어 주세요" value="${PLATFORMS.includes(p.info.플랫폼) ? '' : h(p.info.플랫폼)}"></div></div>` : ''}
+    ${show.length ? `<span class="lab">${t === '쿠팡' ? '링크·제공받은 것' : '세부 정보'} <small>${GUIDE.has(t) ? '가이드에서 채워져요' : '비워 둬도 돼요'}</small></span>
+    <div class="grid2">${show.map(k => field(p, k)).join('')}</div>
+      ${show.includes('지도') && PLACES.includes(areaOf(p.info)) ? `<div style="display:flex;flex-wrap:wrap;gap:8px"><a class="btn small" href="https://map.naver.com/p/search/${encodeURIComponent(p.info.대상 || '')}" target="_blank" rel="noopener">${ic('out')}네이버 지도에서 주소 찾기</a>
+        <a class="btn small" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.info.대상 || '')}" target="_blank" rel="noopener">${ic('out')}해외면 구글 지도에서</a></div>
+        <p class="hint">가게를 눌러 주소를 복사해 '주소' 칸에 붙여넣으세요. 글 끝에 위치와 지도 링크가 들어가요 — 국내는 <b>네이버 지도</b>, 해외 주소(영문·현지 주소, 또는 '일본 …'처럼 나라 이름으로 시작)는 <b>구글 지도</b>.</p>` : ''}` : ''}
+    <p class="hint">${DATA_NOTE}</p>
+  </div></details></section>
+`;
+  const photoSec = `<section class="sheet" id="photosheet"><h2>사진·영상 ${need ? `<small class="need">가이드 기준 ${num(p.info.최소사진수)}장 · ${need}장 더 필요</small>` : `<small>${p.media.length ? `${p.media.length}개 · 촬영 순서` : '글 순서대로 들어가요'}</small>`}</h2><div class="in">
+    ${p.media.length ? '' : `<button class="drop" data-act="pick">${ic('image')}<b>사진·영상 고르기</b><span>${touch ? '여러 장을 한 번에 골라도 돼요' : '또는 사진 파일을 여기로 끌어다 놓으세요 · 여러 장 한 번에'}</span></button>`}
+    <div class="photos" ${p.media.length ? '' : 'style="display:none"'}>${p.media.map((m, i) => `<button class="ph ${mSel === i ? 'sel' : ''}" data-act="msel" data-i="${i}" aria-label="${h(m.kind)} ${i + 1}${mSel === i ? ' 선택됨' : ''}">
+      ${m.thumb ? `<img src="${m.thumb}" alt="">` : ''}<span class="n">${i + 1}</span>${m.kind === '영상' ? `<span class="vid">${ic('play')}</span>` : ''}</button>`).join('')}
+      <button class="ph add" data-act="pick">${ic('image')}추가</button></div>
+    ${mSel !== null && p.media[mSel] ? `<div class="ph-tools"><p class="hint"><b>${mSel + 1}번</b>을 옮기려면 넣을 자리의 사진을 누르세요.</p>
+      <button class="btn small" data-act="mdel">${ic('x')}이 ${h(p.media[mSel].kind)} 빼기</button></div>` :
+      p.media.length > 1 ? `<p class="hint">순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요.</p>` : ''}
+    ${SHOTS[areaOf(p.info)] ? `<details class="shots" ${p.media.length ? '' : 'open'}><summary>${h(areaOf(p.info))} 촬영 팁 — 이렇게 찍어 두면 글이 쉬워져요</summary>
+      <ul>${SHOTS[areaOf(p.info)].map(x => `<li>${h(x)}</li>`).join('')}</ul></details>` : ''}
+    <div class="subhead"><b>${GUIDE.has(t) ? '가이드' : t === '쿠팡' ? '제품' : '가게·제품'}</b> <small>${filled ? `자동으로 채운 칸 ${filled}개` : GUIDE.has(t) ? '붙여넣으면 칸이 저절로 채워져요' : '이름만 적어도 돼요'}</small></div>
+    <div class="field"><label for="f-대상">${FIELDS.대상[0]}</label><input id="f-대상" data-f="대상" value="${h(p.info.대상)}" placeholder="${GUIDE.has(t) ? '가이드를 붙여넣으면 저절로 채워져요' : FIELDS.대상[1]}"></div>
+    ${GUIDE.has(t) ? `<button class="btn wide ${filled ? '' : 'primary'}" data-act="pasteGuide">${ic('paste')}복사해 둔 가이드 붙여넣기</button>
+      <p class="hint">체험단 캠페인 화면을 <b>업체 소개부터 가이드까지 통째로</b> 복사한 뒤 누르세요. 버튼이 안 되면 아래 칸에 길게 눌러 붙여넣으세요.</p>
+      <textarea data-guide aria-label="가이드 붙여넣기 칸" placeholder="여기에 붙여넣어도 돼요" style="min-height:56px"></textarea>` : ''}
+    ${filled ? `<p class="filled">${got.map(k => `${h(FIELDS[k][0])} ✓`).join(' · ')} <button class="btn text" data-act="openSet">고치기</button></p>` : ''}
+    ${t === '내돈내산' ? `<p class="hint">내 돈으로 간 곳이라 [협찬] 표시는 넣지 않아요. <b>할인·서비스를 받았다면 아래 세부 칸 '제공받은 것'에 적어 주세요.</b></p>` : ''}
+    ${/^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') ? `<button class="btn" data-act="cal">${ic('cal')}마감일 ${h(p.info.마감일.slice(5).replace('-', '/'))} 달력에 넣기</button>` : ''}
+  </div></section>
+`;
+  const feelSec = `<section class="sheet" id="feel"><h2>느낀 점 <small>체크만 해도 돼요</small></h2><div class="in">
+    <div class="ticks">${[...chips, ...extra].map(c => tick('checkbox', '느낌칩', c, picked.includes(c))).join('')}</div>
+    <textarea data-f="느낌" aria-label="느낀 점 직접 적기" placeholder="더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.">${h(p.info.느낌)}</textarea>
+    <p class="hint">AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.</p>
+  </div></section>
+`;
+  // 질문 카드 (넓은 화면 오른쪽 두 번째, 팀 회의 → 사용자 결정 2026-12-19): 사진 옆에서 메뉴·가격을 보며 답하게. 내 말투 상태는 이 카드 아래 한 줄
+  const qaSec = `<section class="sheet" id="qa"><h2>질문에 답하면 글이 길어져요 <small id="qaN">${answers(p).length}/${questions(p).length} 답함</small></h2><div class="in">
+    <p class="hint">아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.</p>
+    ${questions(p).map(([q, ex], k) => `<div class="field"><label for="qa${k}">${h(q)}</label><input id="qa${k}" data-q="${h(q)}" value="${h((p.info.답 || {})[q])}" placeholder="${h(ex)}" enterkeyhint="next"></div>`).join('')}
+    ${localStorage.myStyle && !isReels(p) ? `<p class="hint">내 예전 글에서 배운 말투로 써요. <button class="btn text" data-act="myStyle">보기·바꾸기</button></p>` : ''}
+    ${styleOf(p).length ? `<p class="hint">기억한 내 말투: <b>${h(styleOf(p).join(' · '))}</b> — 초안을 처음부터 이렇게 써요. <button class="btn text" data-act="forgetStyle">잊기</button></p>` : ''}
+  </div></section>
+`;
+  const del = `<div style="text-align:center"><button class="btn text" data-act="delete">이 글 지우기</button></div>`;
+  return W ? `<div class="col">${setSec}${feelSec}</div><div class="col">${photoSec}${qaSec}</div>${del}` : setSec + photoSec + feelSec + qaSec + del;
+}
+function draftPane(p) {
+  const d = p.draft, w = p.warns || [], reel = d.kind === 'reels';
+  const swap = reel !== isReels(p) ? `<div class="notebox">올릴 곳을 ${isReels(p) ? '인스타' : '블로그'}로 바꾸셨어요. 지금 초안은 ${reel ? '인스타 릴스예요' : '블로그 글이에요'}.<button class="btn small" data-act="redraft">${isReels(p) ? '릴스로' : '블로그 글로'} 다시 만들기</button></div>` : '';
+  const reqs = fixable(w);
+  const asks = [...new Set([...(d.title + ' ' + (d.caption || '') + ' ' + d.blocks.map(b => b.text).join(' ')).matchAll(/\[확인 필요:?\s*([^\]]*)\]/g)].map(m => m[1].trim()))];
+  // P1-2 고치는 길 하나로: AI 가 고칠 수 있는 경고는 맨 위 [모두 고치기] 하나로 (경고마다 요청 버튼 없음). 직접 할 일(질문 답·사진·칸)만 경고 옆에
+  const warnBox = w.length ? `<section class="sheet warns" role="alert"><div class="band t-warn">올리기 전에 고칠 것 ${w.length}건</div>${reqs.length ? `<div class="all"><button class="btn primary wide" data-act="ask" data-q="${h(reqs.join(' / '))}">${ic('check')}모두 고치기${reqs.length > 1 ? ` (${reqs.length}건)` : ''}</button></div>` : ''}<ul>${w.map(s => {
+      const f = (s.match(/'([^']+)'라고 요청/) || [])[1];
+      let acts = '';
+      if (f || /질문에/.test(s)) acts = /질문에/.test(s) ? `<button class="btn small" data-act="qa">질문에 답하러 가기</button>` : '';
+      else if (/\[확인 필요\]/.test(s)) acts = asks.map(a => a ? `<button class="btn small" data-act="prefill" data-q="${h(a)}: ">${h(a)} 알려 주기</button>` : '').join('') +
+        `<button class="btn small" data-act="ask" data-q="[확인 필요] 표시된 문장은 빼 줘">모르면 빼기</button>`;
+      else if (/사진이|영상을/.test(s)) acts = `<button class="btn small" data-act="pickMore">${ic('image')}사진 더 고르기</button>`;
+      else if (/칸/.test(s)) acts = `<button class="btn small" data-act="tab" data-v="info">정보 칸 채우러 가기</button>`;
+      return `<li><span class="box" aria-hidden="true"></span><div>${h(s.replace(/\s*—.*$/, ''))}${acts ? `<div class="acts">${acts}</div>` : ''}</div></li>`;
+    }).join('')}</ul></section>`
+    : `<div class="okbox">${ic('check')}검사 통과 — 표시 문구·필수 항목이 모두 들어 있어요</div>`;
+  const media = d.media.map(mm => p.media.find(x => x.id === mm.file));
+  const W = wide.matches;
+  if (reel) return swap + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
+  const body = d.blocks.map((b, i) => {
+    const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
+    const fig = b.media ? `<figure><span class="lbl">${kind} ${b.media}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` :
+      m.kind === '영상' ? `<video src="${urlOf(m)}" controls preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`}${b.cap ? `<figcaption>▲ ${h(b.cap)}</figcaption>` : ''}</figure>` : '';
+    const [hd, rest] = b.media ? headOf(b.text) : ['', b.text];   // 소제목은 사진 위 (W-03, 복사도 이 순서)
+    const txt = (rest ? `<span class="lbl">문단 ${i + 1}</span><p>${h(rest).replace(/\n/g, '<br>').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p>` : '') +
+      (d.link && b.text.startsWith('✅') ? `<p class="extra">${BUY}${h(d.link)}</p>` : '');
+    const tools = on ? `<div class="blk-tools">${b.text ? `
+      <button class="btn small" data-act="ask" data-q="문단 ${i + 1} 더 짧게 줄여 줘">더 짧게</button>
+      <button class="btn small" data-act="ask" data-q="문단 ${i + 1} 더 자세히 써 줘. 모르는 사실은 지어내지 말고">더 자세히</button>
+      <button class="btn small" data-act="ask" data-q="문단 ${i + 1} 다른 표현으로 다시 써 줘">다르게 쓰기</button>
+      <button class="btn small" data-act="prefill" data-q="문단 ${i + 1} ">직접 말하기</button>
+      <button class="btn small" data-act="cut" data-k="text" data-i="${i}">${ic('x')}문단 지우기</button>` : ''}
+      ${b.media ? `<button class="btn small" data-act="cut" data-k="media" data-i="${i}">${ic('x')}이 ${kind} 빼기</button>` : ''}</div>` : '';
+    return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="${b.text ? '문단 ' + (i + 1) : kind + ' ' + b.media} 고치기">${hd ? `<p class="hd">${h(hd)}</p>` : ''}${fig}${txt}${tools}</div>`;
+  }).join('');
+  return `${swap}${p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 쓰기</button></div>` : ''}
+  ${W ? `<div class="col side">${warnBox}</div><div class="col">` : warnBox}
+  <article class="paper">
+    <h1>${h(d.title)}</h1>
+    <p class="meta">${d.revision ? `${d.revision}번 고친 글` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 문단이나 사진을 누르면 그 부분만 고칠 수 있어요</p>
+    ${d.notice.length ? `<div class="notice"><span class="cap">네이버 본문 첫 줄에 들어가는 문구</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
+    ${body}
+    ${d.link ? `<p class="extra">${BUY}${h(d.link)}</p>` : ''}
+    ${d.place ? `<p class="extra">📍 위치: ${h(d.place)}</p>` : ''}
+    ${d.map ? `<p class="extra">🗺️ ${h(d.mapName || '네이버 지도')}: <a href="${h(d.map)}" target="_blank" rel="noopener">${h(d.map)}</a></p>` : ''}
+    <p class="tags">${h(d.hashtags.join(' '))}</p>
+  </article>${W ? '</div>' : ''}`;
+}
+
+const CARD_SEC = 2.2;   // 마지막 정보 카드 (릴스디벨롭안_V01 → R-03: 1.5초는 다 읽기 전에 지나가서 2.2초)
+const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0) + (d.card?.length ? CARD_SEC : 0));
+function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 오른쪽 칸에 둘 고칠 것 목록 (미리보기도 오른쪽으로)
+  queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
+  const scenes = d.blocks.map((b, i) => {
+    const on = sel === i, m = media[b.media - 1], kind = h(d.media[b.media - 1]?.kind || '');
+    const fig = !m ? `<div class="gone">지워진 사진</div>` : m.kind === '영상' ? `<video src="${urlOf(m)}" muted preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`;
+    const tools = on ? `<div class="blk-tools">
+      <button class="btn small" data-act="ask" data-q="장면 ${i + 1} 자막 더 짧게">자막 짧게</button>
+      <button class="btn small" data-act="ask" data-q="장면 ${i + 1} 자막 다른 표현으로">다르게 쓰기</button>
+      <button class="btn small" data-act="ask" data-q="장면 ${i + 1} 1초 더 길게">더 길게 보여 주기</button>
+      ${m?.kind === '영상' ? `<span class="clip">시작 ${b.start || 0}초 <button class="btn small" data-act="clip" data-i="${i}" data-v="-1">−1초</button><button class="btn small" data-act="clip" data-i="${i}" data-v="1">+1초</button></span>` : ''}
+      <button class="btn small" data-act="prefill" data-q="장면 ${i + 1} ">직접 말하기</button>
+      <button class="btn small" data-act="cut" data-k="media" data-i="${i}">${ic('x')}이 장면 빼기</button></div>` : '';
+    return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="장면 ${i + 1} 고치기">
+      <div class="scene"><figure>${fig}</figure><div><span class="lbl">장면 ${i + 1} · ${kind} ${b.media} · ${b.sec || 2}초${b.start ? ` · ${b.start}초부터` : ''}</span><p class="sub">${h(b.text || '(자막 없음)').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p></div></div>${tools}</div>`;
+  }).join('');
+  const stage = `<div class="reel-stage"><canvas id="reelCv" class="reel-cv" width="720" height="1280" aria-label="릴스 미리보기"></canvas>
+      <div><p class="meta" style="margin:0 0 8px">세로 릴스 · ${d.blocks.length}장면 · 약 ${secs(d)}초${d.ad ? '<br>영상 왼쪽 위에 [광고] 표시가 계속 보여요' : ''}</p>
+      <button class="btn" data-act="reelPlay">${ic('play')}미리보기 재생</button></div></div>`;
+  return `${side !== null ? `<div class="col side">${side}<section class="sheet stage-card"><h2>릴스 미리보기</h2>${stage}</section></div><div class="col">` : ''}<article class="paper">
+    ${side !== null ? '' : stage}
+    <h1><small class="lbl">커버 문구</small>${h(d.title)}</h1>
+    ${d.hooks?.length ? `<div class="caption" style="margin-bottom:14px"><span class="lbl">첫 장면 훅 고르기 (영상 첫 1~2초에 크게)</span><div style="display:flex;flex-wrap:wrap;gap:8px">${d.hooks.map(x => `<button class="btn small ${d.blocks[0]?.text === x ? 'primary' : ''}" data-act="hook" data-v="${h(x)}">${h(x)}</button>`).join('')}</div></div>` : ''}
+    <p class="meta">${d.revision ? `${d.revision}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
+    ${scenes}
+    ${d.notice.length ? `<div class="notice" style="margin-top:18px"><span class="cap">캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
+    ${d.pin || d.card?.length ? `<div class="caption"><span class="lbl">영상에 들어가는 정보</span>${d.pin ? `📍 위치 칩 (둘째 장면): ${h(d.pin)}` : ''}${d.card?.length ? `${d.pin ? '<br>' : ''}마지막 정보 카드 (${CARD_SEC}초): ${d.card.map(([k, v]) => `${h(k)} ${h(v)}`).join(' · ')}` : ''}</div>` : ''}
+    <div class="caption"><span class="lbl">캡션</span>${h(d.caption).replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</div>
+    ${d.account ? `<p class="extra">계정 태그: ${h(d.account)}</p>` : ''}
+    ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
+    ${d.place ? `<p class="extra">📍 위치: ${h(d.place)}</p>` : ''}
+    <p class="tags">${h(d.hashtags.join(' '))} <small style="color:var(--ink-3)">(인스타는 5개까지)</small></p>
+  </article>${side !== null ? '</div>' : ''}`;
+}
+
+// ---------- 릴스 영상 (브라우저에서 그려서 녹화, 서버·비용 없음) ----------
+async function reelSources(p) {
+  const d = p.draft;
+  return Promise.all(d.blocks.map(async b => {
+    const m = p.media.find(x => x.id === d.media[b.media - 1]?.file);
+    if (!m) return null;
+    if (m.kind === '사진') return bitmap(m.blob).catch(() => null);
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = urlOf(m);
+    await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000).catch(() => {});
+    return v;
+  }));
+}
+function wrapText(ctx, text, max) {   // 한글은 띄어쓰기가 없어도 글자 단위로 줄을 나눈다
+  const lines = [];
+  let line = '';
+  for (const ch of text) {
+    if (ctx.measureText(line + ch).width > max && line) { lines.push(line); line = ch.trimStart(); } else line += ch;
+  }
+  return line ? [...lines, line] : lines;
+}
+function reelFrame(ctx, d, i, src, t, sec) {
+  const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360;
+  ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H);
+  if (i === d.blocks.length) return reelCard(ctx, d, src, t);   // 마지막 정보 카드
+  // 릴스화면개선안_V01 (이치란 릴스 분석, 2026-12-19): 1.8배 디테일 컷은 흐리고 그릇을 잘라 뺐다.
+  // 가로·정사각 사진은 세로 화면에 꽉 채우면 양옆이 절반 넘게 잘리므로, 사진 전체를 보여 주고 위아래는 같은 사진을 흐리게 깐다.
+  const fit = wideOf(src);
+  if (src) {
+    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = t / sec;
+    const punch = i ? 1 : 1 + .12 * (1 - Math.min(1, t / .4)) ** 2;   // 첫 장면은 0.4초 동안 살짝 다가오며 시작
+    const move = src.videoWidth ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
+    if (fit) {
+      const c = Math.max(W / sw, H / sh) * 1.1;
+      ctx.save(); ctx.filter = 'blur(18px) brightness(.55)';
+      ctx.drawImage(src, (W - sw * c) / 2, (H - sh * c) / 2, sw * c, sh * c);
+      ctx.restore(); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(0, 0, W, H);   // 흐림을 못 하는 브라우저도 어둡게
+      const s = W / sw * FIT_ZOOM * punch * move;
+      ctx.drawImage(src, (W - sw * s) / 2, H * FIT_Y - sh * s / 2, sw * s, sh * s);
+    } else {
+      const s = Math.max(W / sw, H / sh) * punch * move;
+      ctx.drawImage(src, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
+    }
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const box = (txt, y, size, bg, fg, a = 1) => {
+    ctx.globalAlpha = a;
+    ctx.font = `800 ${size * u}px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
+    const lines = wrapText(ctx, txt, W - 56 * u), lh = size * 1.35 * u;
+    lines.forEach((l, k) => {
+      const w = ctx.measureText(l).width + 20 * u, yy = y + (k - (lines.length - 1) / 2) * lh;
+      ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect((W - w) / 2, yy - lh / 2, w, lh, 6 * u); ctx.fill();
+      ctx.fillStyle = fg; ctx.fillText(l, W / 2, yy + u);
+    });
+    ctx.globalAlpha = 1;
+  };
+  // 인스타가 위 14%·아래 35%를 버튼·글로 가리므로 글자는 그 사이에 둔다 (커버 24%, 자막 26% 또는 60%, 광고 93u)
+  const b = d.blocks[i];
+  const cover = i === 0 && d.title && !b?.text;   // 첫 장면은 훅 하나만 크게 (R-01). 훅 자막이 없을 때만 커버 문구
+  if (cover) box(d.title, H * .24, 26, '#fff', '#111');
+  const a = i ? Math.min(1, t / .25) : 1;   // 둘째 장면부터 자막이 0.25초 동안 떠오른다 (첫 장면 = 커버라 바로 보이게)
+  const at = fit ? fitSub(src, W, H) : subY(src, !!cover);   // 전체 보기 사진은 사진 바로 위 흐린 띠에
+  const y = H * at + (1 - a) * 12 * u, tall = b?.text ? say(ctx, b.text, y, u, a, i === 0) : 0;   // 첫 장면 훅은 크게 (R-01)
+  if (i === 1 && d.pin) {   // 둘째 장면 위치 칩: 자막이 위면 자막 아래, 아래면 자막 위
+    const up = at > .5;
+    pill(ctx, '📍 ' + d.pin, y + (up ? -1 : 1) * (tall / 2 + 24 * u), u, a);
+  }
+  adMark(ctx, d, u);
+}
+function adMark(ctx, d, u) {
+  if (!d.ad) return;   // 공정위: 동영상은 처음과 끝, 중간에도 반복 표시 → 정보 카드까지 처음부터 끝까지 계속 보이게
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `800 ${13 * u}px sans-serif`; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(14 * u, 93 * u, 44 * u, 24 * u, 5 * u); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.fillText('광고', 36 * u, 105.5 * u);
+}
+const REEL_FONT = '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+function pill(ctx, txt, y, u, a = 1) {   // 흰 알약 칩 하나 (스티커는 하나만)
+  const W = ctx.canvas.width - SIDE(ctx, y, u);
+  ctx.save(); ctx.globalAlpha = a; ctx.font = `800 ${15 * u}px ${REEL_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = Math.min(W - 48 * u, ctx.measureText(txt).width + 26 * u);
+  ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 8 * u;
+  ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.roundRect((W - w) / 2, y - 16 * u, w, 32 * u, 16 * u); ctx.fill();
+  ctx.shadowBlur = 0; ctx.fillStyle = '#16181B'; ctx.fillText(txt, W / 2, y + u, W - 64 * u);
+  ctx.restore();
+}
+// 마지막 정보 카드 (1.5초): 마지막 장면 사진을 어둡게 깔고 '가기 전에 저장해 두세요' + [이름, 값] 줄. 인스타가 가리는 곳(위 14%·아래 35%) 밖
+function reelCard(ctx, d, src, t) {
+  const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360, a = Math.min(1, t / .25);
+  if (src) {
+    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, s = Math.max(W / sw, H / sh) * 1.05;
+    ctx.drawImage(src, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
+  }
+  ctx.fillStyle = `rgba(12,13,15,${.62 * a})`; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = a; ctx.textBaseline = 'middle';
+  const top = H * .17, head = d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요';
+  ctx.font = `900 ${16 * u}px ${REEL_FONT}`; ctx.textAlign = 'center';
+  const hw = ctx.measureText(head).width + 28 * u;
+  ctx.fillStyle = '#FFE38A'; ctx.beginPath(); ctx.roundRect((W - hw) / 2, top - 15 * u, hw, 30 * u, 3 * u); ctx.fill();
+  ctx.fillStyle = '#16181B'; ctx.fillText(head, W / 2, top + u);
+  const rows = d.card || [], gap = Math.min(44 * u, (H * .62 - H * .25) / Math.max(1, rows.length - 1));
+  rows.forEach(([k, v], j) => {
+    const y = H * .25 + j * gap;
+    ctx.textAlign = 'left'; ctx.font = `700 ${15 * u}px ${REEL_FONT}`; ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.fillText(k, 36 * u, y);
+    ctx.font = `900 ${19 * u}px ${REEL_FONT}`;
+    let x = 100 * u;
+    const R = W - 36 * u - SIDE(ctx, y, u);
+    for (const [part, hi] of numParts(v)) { ctx.fillStyle = hi ? '#FFE14D' : '#fff'; ctx.fillText(part, x, y, R - x); x += ctx.measureText(part).width; }
+    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(36 * u, y + 22 * u, R - 36 * u, Math.max(1, u / 2));
+  });
+  ctx.restore();
+  adMark(ctx, d, u);
+}
+// 자막 자리 (릴스고도화안_V02): 음식은 보통 사진 가운데라 가운데는 피하고, 위(26%)·아래(60%) 띠 중 덜 복잡한 쪽.
+// 사진을 18x32 로 줄여 밝기 차이(가로·세로 이웃 칸)의 평균으로 복잡함을 잰다. 아래가 위보다 20% 이상 덜 복잡할 때만 아래. 커버가 있는 첫 장면은 아래.
+const calm = new WeakMap();
+const FIT_Y = .47, FIT_ZOOM = 1.15;   // 전체 보기 사진의 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
+function wideOf(src) {   // 가로·정사각 사진·가로 영상 (세로 3:4 보다 넓으면): 9:16 에 꽉 채우면 절반 넘게 잘려서 전체 보기.
+  // 폰 기본 세로 사진(3:4)은 꽉 채워도 양옆 12%만 잘리고, 작게 보이는 것보다 먹음직스러워 꽉 채운다 (전후 비교 회의)
+  const sw = src?.videoWidth || src?.width, sh = src?.videoHeight || src?.height;
+  return !!(sw && sh && sw / sh > .8);
+}
+function fitSub(src, W, H) {   // 사진 윗변 바로 위 흐린 띠. 단 [광고] 표시(93~117u, 화면 18%까지) 아래로: 24.5% 보다 위로는 안 올림
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, top = FIT_Y - sh * W * FIT_ZOOM / sw / H / 2;
+  return Math.max(.245, top - .05);
+}
+function subY(src, cover) {
+  if (cover) return .60;
+  if (!src) return .26;
+  if (!calm.has(src)) {
+    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
+    if (!sw || !sh) return .26;
+    const c = document.createElement('canvas'); c.width = 18; c.height = 32;
+    const g = c.getContext('2d', { willReadFrequently: true }), k = Math.max(18 / sw, 32 / sh);
+    g.drawImage(src, (18 - sw * k) / 2, (32 - sh * k) / 2, sw * k, sh * k);
+    const px = g.getImageData(0, 0, 18, 32).data, L = j => .3 * px[j] + .59 * px[j + 1] + .11 * px[j + 2];
+    const busy = (y0, y1) => { let sum = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = 1; x < 18; x++) { const j = (y * 18 + x) * 4; sum += Math.abs(L(j) - L(j - 4)) + Math.abs(L(j) - L(j - 72)); n++; }
+      return sum / n; };
+    calm.set(src, busy(18, 22) < busy(6, 11) * .8 ? .60 : .26);   // 위 띠 = 줄 6~10, 아래 띠 = 줄 18~21
+  }
+  return calm.get(src);
+}
+// 자막 글씨: 검은 상자 대신 흰 굵은 글씨 + 검은 테두리·그림자 (사진을 덜 가림). 숫자가 든 낱말(5단계, 18,000원)은 노랑으로 강조
+const SIDE = (ctx, y, u) => y > ctx.canvas.height * .45 ? 44 * u : 0;   // 오른쪽 버튼 줄 폭 (R-03)
+function say(ctx, txt, y, u, a, big) {
+  const W = ctx.canvas.width - SIDE(ctx, y, u), max = W - 64 * u;
+  ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  let size = (big ? 33 : 25) * u;   // 첫 장면 훅은 33u. 한 줄에 안 들어가면 21u 까지 줄여 보고, 그래도 길면 띄어쓰기에서 두 줄로 (길이가 비슷하게)
+  const font = () => { ctx.font = `900 ${size}px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif`; };
+  font();
+  while (ctx.measureText(txt).width > max && size > 21 * u) { size -= u; font(); }
+  let lines = [txt];
+  if (ctx.measureText(txt).width > max) {
+    const w = txt.split(' '), cut = w.slice(1).map((_, k) => [w.slice(0, k + 1).join(' '), w.slice(k + 1).join(' ')])
+      .sort((x, y) => Math.max(...x.map(z => ctx.measureText(z).width)) - Math.max(...y.map(z => ctx.measureText(z).width)))[0];
+    lines = cut && Math.max(...cut.map(z => ctx.measureText(z).width)) <= max ? cut : wrapText(ctx, txt, max);
+  }
+  const lh = size * 1.28;
+  lines.forEach((l, k) => {
+    const yy = y + (k - (lines.length - 1) / 2) * lh;
+    let x = (W - ctx.measureText(l).width) / 2;
+    for (const [part, hi] of numParts(l)) {
+      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 10 * u;
+      ctx.lineWidth = 5 * u; ctx.strokeStyle = 'rgba(0,0,0,.88)'; ctx.strokeText(part, x, yy);
+      ctx.shadowBlur = 0; ctx.fillStyle = hi ? '#FFE14D' : '#fff'; ctx.fillText(part, x, yy);
+      x += ctx.measureText(part).width;
+    }
+  });
+  ctx.restore();
+  return lines.length * lh;   // 자막 높이 (위치 칩 자리 계산용)
+}
+// 숫자 강조 조각: 숫자(5, 18,000, 7:30) + 단위 2글자까지(단계·원·분). 끝 글자가 조사(라·에·은…)면 뺀다 → '5단계라' 는 '5단계' 만 노랑
+function numParts(l) {
+  const out = []; let last = 0;
+  for (const m of l.matchAll(/\d[\d,.:~]*[가-힣%]{0,2}/g)) {
+    let w = m[0];
+    if (/[가-힣]{2}$/.test(w) && /[에은는이가을를도라로의만]$/.test(w)) w = w.slice(0, -1);
+    if (m.index > last) out.push([l.slice(last, m.index), false]);
+    out.push([w, true]); last = m.index + w.length;
+  }
+  if (last < l.length) out.push([l.slice(last), false]);
+  return out;
+}
+let reelRun = 0;
+async function runReel(p, cv, pre) {
+  const d = p.draft, ctx = cv.getContext('2d'), srcs = pre || await reelSources(p), me = ++reelRun;
+  for (const [i, b] of d.blocks.entries()) {
+    const src = srcs[i], sec = b.sec || 2, vid = src instanceof HTMLVideoElement;
+    if (vid) { src.currentTime = Math.max(0, Math.min(b.start || 0, (src.duration || 0) - sec)); await src.play().catch(() => {}); }   // 장면마다 고른 시작 지점부터 (R-03)
+    const t0 = performance.now();
+    await new Promise(done => {
+      const step = () => {
+        if (me !== reelRun) return done();
+        const t = (performance.now() - t0) / 1000;
+        reelFrame(ctx, d, i, src, Math.min(t, sec), sec);
+        t < sec ? requestAnimationFrame(step) : done();
+      };
+      step();
+    });
+    if (vid) src.pause();
+    if (me !== reelRun) return false;
+  }
+  if (d.card?.length) {   // 마지막 정보 카드 1.5초 (마지막 장면 사진 위)
+    const src = srcs[srcs.length - 1], t0 = performance.now();
+    await new Promise(done => {
+      const step = () => {
+        if (me !== reelRun) return done();
+        const t = (performance.now() - t0) / 1000;
+        reelFrame(ctx, d, d.blocks.length, src, Math.min(t, CARD_SEC), CARD_SEC);
+        t < CARD_SEC ? requestAnimationFrame(step) : done();
+      };
+      step();
+    });
+    if (me !== reelRun) return false;
+  }
+  return true;
+}
+async function recordReel(p, cv) {
+  if (!window.MediaRecorder || !cv.captureStream) throw new Error('nosupport');
+  const srcs = await reelSources(p);   // 먼저 다 불러 둔다: 녹화를 먼저 켜면 첫 0.x초가 검게 찍혀 표지가 검어진다 (B-01)
+  const stream = cv.captureStream(30), vids = srcs.filter(x => x instanceof HTMLVideoElement);
+  let ac = null;
+  if (vids.length && window.AudioContext) {   // 현장음 (R-02): 지글지글·면 치기 소리를 살린다. 녹화 선으로만 보내 스피커로는 안 나감
+    ac = new AudioContext(); const dst = ac.createMediaStreamDestination();
+    for (const v of vids) { v.muted = false; ac.createMediaElementSource(v).connect(dst); }
+    dst.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  }
+  const kinds = ac ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  const type = kinds.find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) throw new Error('nosupport');
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6e6 }), parts = [];
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  const stopped = new Promise(ok => { rec.onstop = ok; });
+  reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);
+  rec.start(250);
+  const ok = await runReel(p, cv, srcs);
+  rec.stop(); await stopped; ac?.close();
+  if (!ok) throw new Error('stopped');
+  const ext = type.includes('mp4') ? 'mp4' : 'webm';
+  return new File([new Blob(parts, { type: type.split(';')[0] })], `릴스_${(p.info.대상 || 'reel').replace(/[\\/:*?"<>|\s]+/g, '_')}.${ext}`, { type: type.split(';')[0] });
+}
+async function saveFiles(files) {
+  if (ios && navigator.canShare?.({ files })) return navigator.share({ files });
+  for (const f of files) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000); await sleep(350);
+  }
+}
+function exportCaption(d) {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게)
+  const [first, ...rest] = String(d.caption ?? '').split('\n'), lead = d.notice.length === 1 && first.trim() ? `${d.notice[0]} · ${first.trim()}` : '';
+  const head = lead && lead.length <= 60 ? [lead, rest.join('\n')] : [...d.notice, d.caption];   // [광고] 줄 + 핵심 한 줄을 한 줄로 (T4·R-01)
+  const out = [...head, '', d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
+  return (out.join('\n') + '\n\n' + d.hashtags.join(' ')).replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function dock(p) {
+  if (p.job) return `<div class="busy"><b><span>${JOB[p.job.kind]}</span><span data-since="${p.job.at}">${mmss((Date.now() - p.job.at) / 1000)}</span></b><div class="flow"></div>
+    <span class="msg">${p.job.kind === 'guide' ? '보통 5~20초' : '보통 20~40초'} 걸려요. 다른 글을 봐도 계속 진행돼요.</span></div>`;
+  if (tab === 'draft') return `
+    ${(p.warns || []).length ? '' : `<div class="quick">${(p.draft?.kind === 'reels' ? QUICK_REELS : QUICK).map(q => `<button class="btn" data-act="ask" data-q="${q}">${q}</button>`).join('')}</div>`}
+    <form class="ask" id="askForm"><button type="button" class="btn ghost undo" data-act="undo" ${p.prevDraft ? '' : 'disabled'}>${p.undone ? '다시 앞으로' : '되돌리기'}</button>
+      <input id="askIn" enterkeyhint="send" placeholder="고칠 점을 말해 주세요" aria-label="고칠 점">
+      <button class="btn primary" aria-label="보내기">${ic('send')}</button></form>`;
+  if (!p.media.length) return `<button class="btn primary wide" data-act="pick">${ic('image')}사진·영상 고르기</button>`;
+  if (!feeling(p)) return `<button class="btn primary wide" data-act="feel">느낀 점 체크하기</button>`;
+  const need = needPhotos(p);
+  const warn = need ? `<p class="dock-need">가이드 기준보다 사진이 ${need}장 적어요 <button class="btn small" data-act="pick">사진 더 고르기</button></p>` : '';
+  const few = !isReels(p) && answers(p).length < 3 ? `<p class="dock-need" style="color:var(--ink-2)">질문에 ${3 - answers(p).length}개 더 답하면 글이 길고 생생해져요 <button class="btn small" data-act="qa">질문에 답하기</button></p>` : '';
+  if (!p.draft) return `${warn}${few}<button class="btn primary wide" data-act="draft">${both(p) ? '블로그 + 릴스 초안 만들기' : isReels(p) ? '릴스 초안 만들기' : '초안 만들기'}</button>`;
+  return `${warn}<div class="row"><button class="btn ghost" data-act="redraft">처음부터 다시 쓰기</button><button class="btn primary" data-act="tab" data-v="draft">초안 보기</button></div>`;
+}
+function refreshDock() {   // 입력 중에는 화면 전체를 다시 그리지 않고 진행 표시·아래 버튼만 바꾼다 (커서 유지)
+  if (!cur) return;
+  $('#dock').innerHTML = dock(cur);
+  $('.post-head .track').outerHTML = track(cur);
+  $('#note').innerHTML = trackNote(cur);
+}
+
+function shipDialog(p) {
+  if (p.draft.kind === 'reels') return shipReels(p);
+  const used = usedMedia(p.draft).map(mm => p.media.find(x => x.id === mm.file));
+  const hard = (p.warns || []).filter(s => /표시 문구|쿠팡 링크|'제공받은 것'/.test(s));
+  const w = (p.warns || []).length, vids = used.some(m => m?.kind === '영상');
+  const rule = (p.info.금지사항 || '').trim();
+  $('#ship').innerHTML = `<form method="dialog">
+    <div class="band t-${TC[p.info.유형] || 'exp'}">네이버에 올리기</div>
+    ${hard.length ? `<p class="dlg-warn">${h(hard[0].replace(/\s*—.*$/, ''))}. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요.</p>` :
+      w ? `<p class="dlg-warn">고칠 것 ${w}건이 남아 있어요. 그대로 옮겨도 되지만 먼저 고치는 걸 권해요.</p>` : ''}
+    ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
+    <ol class="ship">
+      <li class="${p.savedPhotos ? 'did' : ''}"><b>사진 ${used.length}개 저장</b>
+        <p>글 순서대로 01, 02… 번호가 붙어요.</p>
+        <div class="strip">${used.map((m, k) => `<figure><span>${pad(k + 1)}</span>${m?.thumb ? `<img src="${m.thumb}" alt="">` : ''}</figure>`).join('')}</div>
+        <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="savePhotos" ${used.length ? '' : 'disabled'}>${ic('down')}사진 저장</button></div>
+        <details><summary>자세히</summary><p>위치정보는 지워져요${vids ? ' (영상은 남을 수 있어요)' : ''}. ${ios ? '공유 창에서 [이미지 저장]을 고르세요.' : touch ? '갤러리의 다운로드(Download) 앨범에 들어가요.' : '여러 파일 다운로드를 물으면 [허용]을 누르세요.'}</p></details></li>
+      <li class="${p.titleCopied ? 'did' : ''}"><b>제목 복사하고 네이버 열기</b>
+        <p class="title">${h(p.draft.title)}</p>
+        <p>네이버 제목 칸에 붙여넣어요. 카테고리: <b>${h(categoryOf(p.info))}</b></p>
+        <div class="acts"><a class="btn ${p.savedPhotos && !p.titleCopied ? 'primary' : ''}" data-act="copyTitle" href="https://blog.naver.com/GoBlogWrite.naver" target="_blank" rel="noopener">${ic('out')}제목 복사 + 네이버 열기</a></div></li>
+      <li class="${p.copiedText ? 'did' : ''}"><b>본문 붙여넣기</b>
+        <p>${touch ? '<b>폰은 [한 조각씩 붙이기]</b>: 사진 넣기 → 문단 붙여넣기를 차례대로 해요.' : '<b>[본문 전체 복사]</b> 뒤 [사진 03] 자리마다 그 번호 사진을 넣어요.'}</p>
+        <div class="acts"><button type="button" class="btn ${touch ? 'wide' : ''} ${p.titleCopied && !p.copiedText && touch ? 'primary' : ''}" data-act="piece">${ic('copy')}한 조각씩 붙이기${p.piece ? ` (${p.piece + 1}/${pieces(p.draft).length}부터)` : ''}</button>
+          <button type="button" class="btn ${touch ? '' : 'wide'} ${p.titleCopied && !p.copiedText && !touch ? 'primary' : ''}" data-act="copyText">${ic('copy')}${p.copiedText ? '본문 다시 복사' : '본문 전체 복사'}</button></div>
+        <details><summary>자세히</summary><p>맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 첫 사진이 목록에 보이는 대표 사진이 돼요.${p.draft.blocks.some(b => b.cap) ? ' <b>▲ 줄</b>은 사진 설명이에요. 사진을 누르면 나오는 설명 칸에 넣어도 돼요.' : ''}${p.draft.blocks.some(b => b.text.startsWith('[장소 넣기')) ? ' 글 끝 <b>[장소 넣기]</b> 줄은 네이버 위쪽 [장소] 버튼으로 지도 카드를 넣은 뒤 지우세요.' : p.draft.map ? ' 지도 카드도 넣으려면 네이버 위쪽 <b>[장소]</b> 버튼 → 가게 이름 검색 → [추가].' : ''}</p></details></li>
+      ${attachLi(p)}
+      <li class="${p.url ? 'did' : ''}"><b>${p.url ? '발행 완료' : '글 주소 넣기'}</b>
+        <p>발행한 뒤 글 주소를 복사해 와요.${GUIDE.has(p.info.유형) ? ' 체험단 사이트에 낼 주소로 보관돼요.' : ''}</p>
+        <div class="url"><input id="urlIn" inputmode="url" placeholder="https://blog.naver.com/…" value="${h(p.url)}" aria-label="발행한 글 주소">
+          <button type="button" class="btn small" data-act="${p.url ? 'copyUrl' : 'pasteUrl'}">${p.url ? '주소 복사' : '붙여넣기'}</button></div>
+        <div class="acts"><button type="button" class="btn small" data-act="saveUrl">주소 저장</button>${submitBtn(p)}</div>
+        ${submitBtn(p) ? `<p class="hint">${h(p.info.플랫폼)}에서 로그인 → 내 캠페인(마이페이지) → 리뷰 등록 칸에 붙여넣으세요.</p>` : ''}${statsBox(p)}</li>
+    </ol>
+    <div class="dlg-foot"><button type="button" class="btn" data-act="twin">${twinLabel(p)}</button><button class="btn ghost" value="close">닫기</button></div></form>`;
+}
+function attachLi(p) {   // B-04: 가이드가 꼭 넣으라고 한 첨부를 넣었는지 체크 (가이드에 있을 때만)
+  const a = attachList(p.info), on = p.attached || [];
+  if (!a.length) return '';
+  return `<li class="${a.every(x => on.includes(x)) ? 'did' : ''}"><b>가이드 필수 첨부 확인</b><p>체험단 가이드가 꼭 넣으라고 한 것이에요. 넣었으면 체크하세요.${a.includes('지도') ? ' 지도는 네이버 위쪽 <b>[장소]</b> 버튼으로 넣어요.' : ''}</p>
+    <div class="attach">${a.map(x => `<label class="ig-ok"><input type="checkbox" data-act="attach" data-v="${h(x)}" ${on.includes(x) ? 'checked' : ''}>${h(x)} 넣었어요</label>`).join('')}</div></li>`;
+}
+function statsBox(p) {   // G-01 성과 기록: 발행한 글에 조회수 (릴스는 인스타 성과 불러오기, R-04). 체험단은 업체 결과 보고 문구 (G-03)
+  if (!p.url) return '';
+  const reel = p.draft?.kind === 'reels', s = p.stats || {};
+  return `<div class="stats"><label for="viewsIn">조회수<input id="viewsIn" inputmode="numeric" value="${h(s.views ?? '')}" placeholder="${reel ? '인스타 인사이트' : '블로그 앱 [통계]'}"></label>
+      <button type="button" class="btn small" data-act="saveViews">저장</button>
+      ${reel && p.igPosted && igTok ? `<button type="button" class="btn small" data-act="igStats">인스타 성과 불러오기</button>` : ''}
+      ${GUIDE.has(p.info.유형) ? `<button type="button" class="btn small" data-act="copyReport">${ic('copy')}업체 결과 보고 문구</button>` : ''}</div>
+    ${s.reach !== undefined ? `<p class="hint">도달 ${h(s.reach ?? '-')} · 저장 ${h(s.saved ?? '-')} · 보내기 ${h(s.shares ?? '-')}${s.watch ? ` · 평균 시청 ${h(s.watch)}초` : ''} (${kst(s.at)} 기준)</p>` : ''}
+    <p class="hint">발행 7일 뒤 조회수를 적어 두면 [월간 돌아보기]가 잘 되는 분야를 알려 줘요.</p>`;
+}
+
+const twinLabel = p => p.draft.kind === 'reels' ? '같은 사진으로 블로그 글도 만들기' : '같은 사진으로 인스타 릴스도 만들기';
+function twin(p) {   // 사진·정보를 그대로 가져와 다른 채널 글을 하나 더 만든다 (사진을 다시 고르지 않게)
+  const r = newPost();
+  r.media = p.media;
+  r.info = { ...structuredClone(p.info), 채널: p.draft.kind === 'reels' ? '블로그' : '인스타' };
+  save(r); $('#ship').close(); tab = 'info'; open(r);
+  toast(`${r.info.채널 === '인스타' ? '인스타 릴스' : '블로그 글'}용 새 글을 만들었어요 · 아래 [${r.info.채널 === '인스타' ? '릴스 초안' : '초안'} 만들기]를 누르세요`, 5000);
+}
+function shipReels(p) {
+  const d = p.draft, w = (p.warns || []).length, rule = (p.info.금지사항 || '').trim();
+  const hard = (p.warns || []).filter(s => /표시 문구|쿠팡 링크|'제공받은 것'/.test(s));
+  const paid = d.notice.length && p.info.유형 !== '쿠팡';
+  $('#ship').innerHTML = `<form method="dialog">
+    <div class="band t-ig">인스타에 올리기</div>
+    ${hard.length ? `<p class="dlg-warn">${h(hard[0].replace(/\s*—.*$/, ''))}. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요.</p>` :
+      w ? `<p class="dlg-warn">고칠 것 ${w}건이 남아 있어요. 그대로 옮겨도 되지만 먼저 고치는 걸 권해요.</p>` : ''}
+    ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
+    <ol class="ship">
+      <li class="${p.savedPhotos ? 'did' : ''}"><b>릴스 영상 만들기 (약 ${secs(d)}초)</b>
+        <p>자막${d.ad ? '과 [광고] 표시' : ''}를 넣은 세로 영상을 저장해요. <b>영상 길이만큼 걸리니 화면을 켜 두세요.</b></p>
+        <canvas id="reelRec" class="reel-cv small" width="720" height="1280" aria-label="릴스 만드는 화면"></canvas>
+        <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="reelSave">${ic('down')}영상 만들어 저장</button>
+          <button type="button" class="btn" data-act="savePhotos">사진만 저장</button></div>
+        <details><summary>자세히</summary><p>음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.</p></details></li>
+      <li class="${p.copiedText ? 'did' : ''}"><b>캡션 복사</b>
+        <p>맨 앞 [광고] 줄은 지우지 마세요.</p>
+        <div class="acts"><button type="button" class="btn wide ${p.savedPhotos && !p.copiedText ? 'primary' : ''}" data-act="copyText">${ic('copy')}${p.copiedText ? '캡션 다시 복사' : '캡션 복사'}</button></div></li>
+      <li class="${p.url ? 'did' : ''}"><b>인스타에 바로 올리기</b>
+        <p>${igTok ? `<b>@${h(localStorage.igUser)}</b> 계정에 영상과 캡션을 한 번에 올려요. 올리기 전에 영상·캡션을 한 번 더 보여 드려요.` : '인스타를 한 번 연결해 두면 확인 뒤 버튼 한 번으로 올라가요.'}</p>
+        <div class="acts">${igTok ? `<button type="button" class="btn ${p.url ? '' : 'primary'}" data-act="igReview">${ic('play')}확인하고 바로 올리기</button>` : `<button type="button" class="btn" data-act="igSetup">인스타 연결</button>`}</div>
+        <p class="hint">음악을 넣으려면 아래 [인스타에서 직접 올리기]로 (올린 뒤에는 못 넣어요).</p></li>
+      <li><b>또는 인스타에서 직접 올리기</b>
+        <details><summary>순서 보기</summary><div class="mini"><p>아래 [인스타 열기] → 아래쪽 <b>[+]</b> → <b>릴스</b> → 저장한 영상 고르기</p>
+          <p>음악 넣기 (원하면) → <b>다음</b></p>
+          <p>커버 수정에서 <b>첫 장면</b>(커버 문구가 보이는 장면) 고르기</p>
+          <p>캡션 칸에 <b>붙여넣기</b></p>
+          ${d.account ? `<p><b>사람 태그</b>에 ${h(d.account)} 넣기</p>` : ''}
+          ${d.place ? `<p><b>위치 추가</b>에서 가게 이름 검색</p>` : ''}
+          ${paid ? `<p><b>고급 설정 → 유료 파트너십 레이블 추가</b> 켜기 (업체 계정이 있으면 함께 고르기)</p>` : ''}
+          ${d.link ? `<p>캡션 링크는 눌러지지 않아요. 쿠팡 링크는 <b>프로필 링크</b>나 스토리 링크 스티커에도 넣어 두세요</p>` : ''}
+          <p><b>공유</b></p></div></details>
+        <div class="acts"><a class="btn" href="https://www.instagram.com/" target="_blank" rel="noopener">${ic('out')}인스타 열기</a></div></li>
+      ${attachLi(p)}
+      <li class="${p.url ? 'did' : ''}"><b>${p.url ? '게시 완료' : '릴스 주소 넣기'}</b>
+        <p>릴스의 [⋯] → 링크 복사로 주소를 가져오세요.${GUIDE.has(p.info.유형) ? ' 체험단 사이트에 낼 주소로 보관돼요.' : ''}</p>
+        <div class="url"><input id="urlIn" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${h(p.url)}" aria-label="게시한 릴스 주소">
+          <button type="button" class="btn small" data-act="${p.url ? 'copyUrl' : 'pasteUrl'}">${p.url ? '주소 복사' : '붙여넣기'}</button></div>
+        <div class="acts"><button type="button" class="btn small" data-act="saveUrl">주소 저장</button>${submitBtn(p)}${!p.url && igTok ? '<button type="button" class="btn small" data-act="igCheck">올라갔는지 확인</button>' : ''}</div>
+        ${submitBtn(p) ? `<p class="hint">${h(p.info.플랫폼)}에서 로그인 → 내 캠페인(마이페이지) → 리뷰 등록 칸에 붙여넣으세요.</p>` : ''}
+        ${p.url && paid ? `<label class="ig-ok" style="margin-top:8px"><input type="checkbox" data-act="after" data-v="label" ${p.after?.label ? 'checked' : ''}>인스타 앱에서 유료 파트너십 레이블을 켰어요</label>` : ''}${statsBox(p)}</li>
+    </ol>
+    <div class="dlg-foot"><button type="button" class="btn" data-act="twin">${twinLabel(p)}</button><button class="btn ghost" value="close">닫기</button></div></form>`;
+  reelSources(p).then(src => { const c = $('#reelRec'); c && reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1); });
+}
+
+// ---------- 인스타 바로 올리기 (공식 API, 인스타자동등록안_V01.md) ----------
+// 토큰은 이 기기에만 둔다. 60일짜리라 7일마다 서버를 거쳐 연장한다. 올리기는 사람이 영상·캡션을 확인하고 체크해야 된다.
+async function igRefresh() {
+  if (!igTok || Date.now() - (+localStorage.igAt || 0) < 7 * 864e5) return;
+  try { const r = await api('/api/ig/me', { token: igTok, refresh: true }); if (r.token) { await igStore(r.token); localStorage.igAt = Date.now(); } localStorage.igUser = r.username; } catch {}
+}
+// 내 예전 블로그 글로 말투 배우기: 글을 붙여넣으면 서버가 문장 말투(어미·문장 길이·말버릇)만 뽑아 이 기기에 저장 → 블로그 초안마다 '내글말투'로 보냄
+function myStyle() {
+  const on = localStorage.myStyle || '';
+  $('#ig').innerHTML = `<form method="dialog"><div class="band">내 말투 배우기</div><div class="ig-body">
+    <p>내 네이버 블로그 글을 2~3개 붙여넣으면 어미·문장 길이·자주 쓰는 말을 배워, 블로그 초안을 처음부터 내 말투로 써요. 글 내용은 가져오지 않고 말투만 배워요.</p>
+    <div class="mini"><p>네이버 블로그 앱에서 내 글을 열고 본문을 길게 눌러 <b>전체 선택 → 복사</b></p><p>아래 칸에 붙여넣기. 다른 글도 이어서 붙여넣으면 더 정확해요</p></div>
+    ${on ? `<p class="filled">지금 배운 말투: ${h(on)}</p>` : ''}
+    <div class="field"><label for="myIn">내 예전 글</label><textarea id="myIn" rows="6" placeholder="여기에 길게 눌러 붙여넣기"></textarea></div>
+    <p class="hint">무료 제미나이로 한 번 읽어요 (5~20초). 얼굴·연락처 같은 개인정보가 든 글은 빼 주세요.</p></div>
+    <div class="dlg-foot">${on ? '<button type="button" class="btn text" data-act="myStyleOff">잊기</button>' : ''}<button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="myStyleSave">말투 배우기</button></div></form>`;
+  $('#ig').showModal();
+}
+function myInsta() {   // G-04: 블로그 글 끝에 '짧은 영상 후기는 인스타에도 올려요 → @계정' 한 줄 (켜고 끄기)
+  const v = localStorage.myInsta || (localStorage.igUser ? '@' + localStorage.igUser : '');
+  $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">블로그 글 끝 인스타 안내</div><div class="ig-body">
+    <p>넣으면 새 블로그 초안 끝에 <b>🎬 짧은 영상 후기는 인스타에도 올려요 → @내계정</b> 한 줄이 들어가요. 블로그 독자가 인스타도 팔로우하게 하는 길이에요.</p>
+    <div class="field"><label for="myInIn">내 인스타 계정</label><input id="myInIn" value="${h(v)}" placeholder="@내계정" autocomplete="off"></div>
+    <p class="hint">인스타 프로필 링크에는 내 블로그 주소를 넣어 두세요 (서로 이어지게).</p></div>
+    <div class="dlg-foot">${localStorage.myInsta ? '<button type="button" class="btn text" data-act="myInstaOff">끄기</button>' : ''}<button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="myInstaSave">저장</button></div></form>`;
+  $('#ig').showModal();
+}
+function monthDlg(ym) {   // G-05 월간 돌아보기 + G-03 포트폴리오 복사
+  const all = JSON.parse(localStorage.monthly || '{}'), e = all[ym] || {}, m = monthly(posts, e, ym);
+  const now = kst(Date.now()), prev = new Date(Date.UTC(+now.slice(0, 4), +now.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+  $('#ig').innerHTML = `<form method="dialog"><div class="band t-exp">월간 돌아보기</div><div class="ig-body">
+    <div class="row" style="display:flex;gap:8px">${[now.slice(0, 7), prev].map(x => `<button type="button" class="btn small ${x === ym ? 'primary' : ''}" data-act="monthly" data-v="${x}">${+x.slice(5)}월</button>`).join('')}</div>
+    <table class="mtable"><tr><th>분야</th><th class="n">발행</th><th class="n">조회수 합</th></tr>
+      ${Object.entries(m.rows).map(([a, r]) => `<tr><td>${h(a)}</td><td class="n">${r.n}</td><td class="n">${r.views || '-'}</td></tr>`).join('') || '<tr><td colspan="3">이달 발행한 글이 없어요</td></tr>'}
+      <tr><th>합계</th><th class="n">${m.n}</th><th class="n">${m.views || '-'}</th></tr></table>
+    <div class="stats"><label for="mCoup">쿠팡 수익(원)<input id="mCoup" inputmode="numeric" value="${h(e.coupang ?? '')}"></label>
+      <label for="mApply">체험단 신청<input id="mApply" inputmode="numeric" value="${h(e.apply ?? '')}" style="width:90px"></label>
+      <label for="mPick">선정<input id="mPick" inputmode="numeric" value="${h(e.picked ?? '')}" style="width:90px"></label>
+      <button type="button" class="btn small" data-act="monthSave" data-v="${ym}">저장</button></div>
+    <p class="hint">쿠팡 수익은 쿠팡 파트너스 [리포트]의 월 합계, 신청·선정 수는 체험단 사이트 마이페이지에서 옮겨 적어요.${m.rate !== null ? ` 선정률 <b>${m.rate}%</b>.` : ''}</p>
+    <p><b>${h(m.focus)}</b></p></div>
+    <div class="dlg-foot"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button><button class="btn ghost" value="close">닫기</button></div></form>`;
+  if (!$('#ig').open) $('#ig').showModal();
+}
+async function igCheck(p) {   // B-05: 올리기가 끊겼을 때 정말 올라갔는지 (최근 게시물 캡션 대조)
+  try {
+    const r = await api('/api/ig/check', { token: igTok, caption: exportCaption(p.draft) });
+    if (!r.found) return toast('최근 게시물에 이 릴스가 없어요. 아직 처리 중이면 1~2분 뒤 다시 확인해 주세요', 6000);
+    p.url = r.found.url || p.url; p.igPosted = r.found.id; p.doneAt ||= Date.now(); await save(p);
+    if ($('#ig').open) $('#ig').close();
+    shipDialog(p); renderSide(); toast('올라가 있어요 · 게시 완료로 표시했어요', 5000);
+  } catch (e) { toast(e.message, 6000); }
+}
+async function myStyleSave(el) {
+  const text = $('#myIn').value.trim();
+  if (text.length < 300) return toast('글을 300자 넘게 붙여넣어 주세요 (글 2~3개면 더 정확해요)', 4000);
+  el.disabled = true; el.textContent = '배우는 중…';
+  try {
+    const r = await api('/api/mystyle', { text });
+    localStorage.myStyle = r.style; $('#ig').close(); render();
+    toast('내 말투를 배웠어요 · 다음 블로그 초안부터 이렇게 써요', 5000);
+  } catch (e) { toast(e.message, 6000); el.disabled = false; el.textContent = '말투 배우기'; }
+}
+function igSetup() {
+  const on = !!igTok;
+  $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">인스타 연결</div><div class="ig-body">
+    <p>검수한 릴스를 버튼 한 번으로 내 인스타에 올리려면 처음 한 번만 연결하면 돼요. 자세한 화면은 [사용법] → '인스타 바로 올리기'에 있어요.</p>
+    <div class="mini"><p>인스타 앱 → 설정 → 계정 유형 → <b>프로페셔널 계정(크리에이터)</b>으로 바꾸기 (무료)</p>
+      <p><b>developers.facebook.com</b> → 앱 만들기(비즈니스) → Instagram → <b>API setup with Instagram login</b></p>
+      <p>내 계정 옆 <b>Generate token</b> → 인스타 로그인 → 나온 토큰 복사</p><p>아래 칸에 붙여넣고 [연결 확인]</p></div>
+    <div class="field"><label for="igTokIn">토큰</label><input id="igTokIn" type="password" autocomplete="off" placeholder="${on ? '연결됨 · 새 토큰으로 바꿀 때만 넣기' : 'IG로 시작하는 긴 글자'}"></div>
+    <p class="hint">토큰은 이 기기에만 저장돼요. 60일짜리인데 쓸 때마다 자동으로 연장돼요. 2달 넘게 안 쓰면 다시 넣어 주세요.</p></div>
+    <div class="dlg-foot">${on ? '<button type="button" class="btn text" data-act="igOff">연결 끊기</button>' : ''}<button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="igSave">연결 확인</button></div></form>`;
+  $('#ig').showModal();
+}
+async function igSave(el) {
+  const token = $('#igTokIn').value.trim();
+  if (!token) return toast('토큰을 붙여넣어 주세요');
+  el.disabled = true;
+  try {
+    const r = await api('/api/ig/me', { token });
+    if (r.type && !/BUSINESS|CREATOR/i.test(r.type)) throw new Error('개인 계정이에요. 인스타 설정에서 프로페셔널 계정(크리에이터)으로 바꿔 주세요');
+    await igStore(token); Object.assign(localStorage, { igUser: r.username, igAt: Date.now() });
+    $('#ig').close(); renderSide(); cur && $('#ship').open && shipDialog(cur);
+    toast(`@${r.username} 계정을 연결했어요`, 4000);
+  } catch (e) { toast(e.message, 6000); el.disabled = false; }
+}
+async function igReview(p, el) {
+  const d = p.draft;
+  const key = JSON.stringify([d.blocks, d.cover, d.notice, d.pin, d.card, p.media.length]);
+  if (p._reelOf !== key) p._reel = null;   // 초안을 고쳤으면 영상을 다시 만든다
+  if (!p._reel) {   // 아직 안 만들었으면 이 화면에서 영상을 만든다 (영상 길이만큼 걸림)
+    el.disabled = true; toast('올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
+    try { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = key; }
+    catch (err) { el.disabled = false; return toast(err.message === 'nosupport' ? '이 브라우저는 영상 만들기를 못 해요. 크롬이나 사파리로 열어 주세요' : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요', 6000); }
+    el.disabled = false; toast('영상을 만들었어요 · 확인해 주세요');
+  }
+  const paid = d.notice.length && p.info.유형 !== '쿠팡';
+  $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">올리기 전에 확인</div><div class="ig-body">
+    <video src="${URL.createObjectURL(p._reel)}" controls playsinline muted></video>
+    <p class="meta" style="text-align:center"><b>@${h(localStorage.igUser)}</b> · 약 ${secs(d)}초 · 음악 없음 · 피드에도 보임</p>
+    <div class="caption"><span class="lbl">캡션</span>${h(exportCaption(d))}</div>
+    ${paid ? `<p class="dlg-warn" style="margin:0">올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → <b>유료 파트너십 레이블 추가</b>를 켜 주세요. 이 표시는 자동으로 못 켜요.</p>` : ''}
+    ${d.place || d.account ? `<p class="hint">${d.place ? '위치' : ''}${d.place && d.account ? '·' : ''}${d.account ? '사람 태그' : ''}는 올린 뒤 수정에서 넣어 주세요.</p>` : ''}
+    <p class="hint">고칠 곳이 있으면 닫고 초안에서 고친 뒤 다시 누르세요. 한 번 올리면 여기서 지울 수 없어요(인스타 앱에서 삭제).</p>
+    <label class="ig-ok"><input type="checkbox" id="igOk">영상과 캡션을 끝까지 확인했어요</label>
+    <p class="hint" id="igMsg" role="status"></p></div>
+    <div class="dlg-foot"><button type="button" class="btn text" data-act="igCheck">올라갔는지 확인</button><button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="igPost">인스타에 올리기</button></div></form>`;
+  $('#ig').showModal();
+}
+async function igPost(p, el) {
+  if (!$('#igOk').checked) return toast('영상과 캡션을 확인했으면 체크해 주세요', 4000);
+  const d = p.draft, fd = new FormData(), msg = t => { const m = $('#igMsg'); if (m) m.textContent = t; };
+  fd.append('video', p._reel); fd.append('caption', exportCaption(d)); fd.append('token', igTok);
+  fd.append('ad', d.notice.some(x => x.startsWith('[광고]')) ? '1' : '0');
+  fd.append('thumb', Math.round((d.blocks[0]?.sec || 2) * 500));   // 표지 = 첫 장면 가운데 (ms)
+  el.disabled = true; msg('영상을 서버로 보내는 중이에요…');
+  try {
+    let r = await fetch('/api/ig/reel', { method: 'POST', body: fd }).catch(() => { throw new Error('인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.'); });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin(); throw new Error('비밀번호를 넣어 주세요'); }
+    if (!r.ok) throw new Error(j.error || `서버 오류(${r.status})예요`);
+    for (const t0 = Date.now(); ; ) {
+      await sleep(2500);
+      const s = await api('/api/job/' + j.job);
+      if (s.status === 'run') { msg(`${s.msg || '올리는 중이에요'} · ${mmss((Date.now() - t0) / 1000)} (보통 1~3분)`); continue; }
+      if (s.status === 'error') throw new Error(s.error);
+      p.url = s.result.url || p.url; p.doneAt ||= Date.now(); p.igPosted = s.result.id; await save(p);
+      $('#ig').close(); shipDialog(p); renderSide();
+      if (s.result.already) return toast('이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요', 6000);
+      toast(`@${s.result.username}에 릴스를 올렸어요${d.notice.length && p.info.유형 !== '쿠팡' ? ' · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요' : ''}`, 8000);
+      return;
+    }
+  } catch (e) { msg(e.message); toast(e.message, 7000); el.disabled = false; }
+}
+
+// 마감일을 폰 달력에: 아이폰은 .ics (마감 2일 전 오전 9시 알림), 그 밖은 구글 캘린더 일정 만들기 화면
+function calendar(p) {
+  const day = p.info.마감일, d = day.replaceAll('-', ''), next = new Date(day + 'T00:00:00');
+  next.setDate(next.getDate() + 1);
+  const end = `${next.getFullYear()}${pad(next.getMonth() + 1)}${pad(next.getDate())}`;
+  const title = `[리뷰 마감] ${p.info.대상 || '체험단'}${p.info.플랫폼 ? ' · ' + p.info.플랫폼 : ''}`;
+  if (ios) {
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//blogdoumi//KO', 'BEGIN:VEVENT', `UID:${p.id}@blogdoumi`,
+      `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${end}`,
+      `SUMMARY:${title}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:-P1DT15H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+  } else window.open(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${d}/${end}&details=${encodeURIComponent('블로그도우미에서 넣은 리뷰 마감일')}`, '_blank', 'noopener');
+}
+
+// ---------- E: 체험단 사이트 바로가기 (로그인 → 내 캠페인 → 리뷰 등록에 주소 붙여넣기) ----------
+const SITES = { 리뷰노트: 'https://www.reviewnote.co.kr/', 레뷰: 'https://www.revu.net/', 디너의여왕: 'https://dinnerqueen.net/', 리뷰플레이스: 'https://www.reviewplace.co.kr/',
+  서울오빠: 'https://www.seoulouba.co.kr/', 강남맛집: 'https://xn--939au0g4vj8sq.net/', 미블: 'https://www.mrblog.net/', 링블: 'https://www.ringble.co.kr/', 태그바이: 'https://tagby.io/' };
+const submitBtn = p => p.url && GUIDE.has(p.info.유형) && SITES[p.info.플랫폼]
+  ? `<a class="btn primary" data-act="submit" href="${SITES[p.info.플랫폼]}" target="_blank" rel="noopener">${ic('out')}주소 복사 + ${h(p.info.플랫폼)} 열기</a>` : '';
+
+// 네이버 블로그 카테고리 추천 = blog.naver.com/cohpd 카테고리 (카테고리안_V01.md, 두 앱 categoryOf 와 같게)
+const NEAR = /하남|위례|송파|성남|분당|판교/;
+function categoryOf(i) {
+  if (i.유형 === '쿠팡') return '추천템';
+  const f = areaOf(i), addr = (i.지도 || '').trim();
+  if (f === '맛집') return '맛집 기록 → ' + (!addr || NEAR.test(addr) ? '동네 맛집' : /^(서울|경기|인천)/.test(addr) ? '수도권 맛집' : '여행 맛집');
+  if (f === '카페·디저트' || f === '아기랑 맛집') return '맛집 기록 → ' + f;
+  if (f === '아이랑 갈 곳' || f === '육아 일상') return '육아 → ' + f;
+  if (f === '육아템') return '육아 → 육아템 리뷰';
+  if (f === '다이빙' || f === '골프') return '취미생활 → ' + f;
+  return '제품 리뷰';
+}
+
+// ---------- 초안 내보내기 ----------
+const usedMedia = d => d.blocks.filter(b => b.media).map(b => d.media[b.media - 1]);
+function exportText(d) {   // 네이버 본문용: 표시 문구가 첫 줄. 제목은 따로 복사한다.
+  const out = d.notice.length ? [...d.notice, ''] : [], run = [];
+  let n = 0;
+  const flush = () => {   // 이어지는 사진은 [사진 03~06] 한 자리로 (네이버에서 한 번에 여러 장 넣기)
+    if (!run.length) return;
+    const kind = [...new Set(run.map(r => r.kind))].join('·');
+    out.push(`[${kind} ${pad(run[0].n)}${run.length > 1 ? '~' + pad(run.at(-1).n) : ''}]`); run.length = 0;
+  };
+  for (const b of d.blocks) {
+    if (b.media) run.push({ n: ++n, kind: d.media[b.media - 1].kind });
+    if (b.text) {
+      const [hd, rest] = b.media ? headOf(b.text) : ['', b.text];
+      if (hd) out.push(hd, '');   // 소제목은 사진 위 (W-03)
+      flush(); if (b.media && b.cap) out.push('▲ ' + b.cap);   // 사진 설명은 사진 자리 바로 아래 (네이버 사진 설명 칸으로 옮겨도 돼요)
+      if (rest) out.push(rest, '');
+      if (d.link && b.text.startsWith('✅')) out.push(BUY + d.link, '');   // 쿠팡 링크: 한눈에 정리 아래 + 글 끝 (W-05)
+    }
+  }
+  flush();
+  if (d.link) out.push(BUY + d.link, '');
+  if (d.place) out.push(`📍 위치: ${d.place}`, '');
+  if (d.map) out.push(`🗺️ ${d.mapName || '네이버 지도'}: ${d.map}`, '');
+  out.push(d.hashtags.join(' '));
+  return out.join('\n');
+}
+function pieces(d) {   // P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(구매 링크·위치·지도·해시태그). 내용은 exportText 와 같다
+  const out = [{ photos: [], cap: '', text: d.title, title: true }], run = [];
+  let n = 0, head = d.notice.length ? d.notice.join('\n') + '\n\n' : '';   // 표시 문구는 첫 문단 조각 맨 앞
+  for (const b of d.blocks) {
+    if (b.media) run.push({ n: ++n, kind: d.media[b.media - 1].kind });
+    if (b.text) {
+      const [hd, rest] = b.media ? headOf(b.text) : ['', b.text], last = out.at(-1);
+      if (hd && !last.title) last.text += '\n\n' + hd;   // 소제목은 사진 위: 앞 조각 끝에 붙여 사진보다 먼저 붙여넣게 (W-03)
+      else if (hd) { out.push({ photos: [], cap: '', text: head + hd }); head = ''; }
+      out.push({ photos: run.splice(0), cap: b.media && b.cap || '', text: head + rest }); head = '';
+      if (d.link && b.text.startsWith('✅')) out.at(-1).text += '\n\n' + BUY + d.link;
+    }
+  }
+  const tail = [d.link && BUY + d.link, d.place && `📍 위치: ${d.place}`, d.map && `🗺️ ${d.mapName || '네이버 지도'}: ${d.map}`, d.hashtags.join(' ')].filter(Boolean);
+  out.push({ photos: run.splice(0), cap: '', text: head + tail.join('\n\n'), end: true });
+  return out;
+}
+const pieceName = c => c.title ? '제목' : (c.photos.length ? `사진 ${pad(c.photos[0].n)}${c.photos.length > 1 ? '~' + pad(c.photos.at(-1).n) : ''} + ` : '') + (c.end ? '위치·해시태그' : '문단');
+function shipPieces(p) {   // 네이버에 올리기 → [한 조각씩 붙이기]: 폰에서 사진 자리를 찾지 않게 위에서부터 차례대로
+  const all = pieces(p.draft), k = Math.min(p.piece || 0, all.length - 1), c = all[k], used = usedMedia(p.draft).map(mm => p.media.find(x => x.id === mm.file));
+  const nm = c.photos.map(x => pad(x.n)).join(', ');
+  $('#ship').innerHTML = `<form method="dialog">
+    <div class="band t-${TC[p.info.유형] || 'exp'}">네이버에 올리기 · 한 조각씩</div>
+    <div class="piece"><div class="pc-top"><span>${k + 1} / ${all.length} · ${pieceName(c)}</span><span>${k ? `✓ ${k}조각 붙임` : ''}</span></div>
+      <div class="prog" aria-hidden="true"><i><b style="width:${Math.round(k / all.length * 100)}%"></b></i></div>
+      ${c.photos.length ? `<div class="pc-ph">${c.photos.map(x => used[x.n - 1]?.thumb ? `<img src="${used[x.n - 1].thumb}" alt="">` : '').join('')}
+        <p><b>① 사진 ${nm}번 넣기</b><br>네이버 사진 버튼 → 저장한 사진 ${nm}번${c.cap ? `<br>사진 설명 칸: ▲ ${h(c.cap)}` : ''}</p></div>` : ''}
+      <p class="pc-what">${c.photos.length ? '② ' : ''}${c.title ? '네이버 <b>제목 칸</b>에 붙여넣기' : '이 문단 붙여넣기'}</p>
+      <div class="pc-txt">${h(c.text).replace(/\n/g, '<br>')}</div>
+      <div class="acts"><button type="button" class="btn" data-act="pieceGo" data-v="-1" ${k ? '' : 'disabled'}>이전</button>
+        <button type="button" class="btn primary" data-act="pieceGo" data-v="1" style="flex:1">${ic('copy')}${k === all.length - 1 ? '복사하고 끝내기' : '복사하고 다음으로'}</button></div>
+      ${all[k + 1] ? `<p class="hint">다음 ${k + 2}/${all.length}: ${pieceName(all[k + 1])}</p>` : '<p class="hint">마지막 조각이에요. 붙여넣고 발행하면 글 주소를 넣어 주세요.</p>'}</div>
+    <div class="dlg-foot"><button type="button" class="btn" data-act="ship">전체 단계로</button><button class="btn ghost" value="close">닫기</button></div></form>`;
+}
+async function copyRich(text) {   // 소제목(첫 줄 다음 빈 줄)은 굵게 넘어가게 서식 포함 복사, 안 되면 글자만
+  const html = text.split('\n\n').map((x, i, a) => `<p>${i === 0 && a.length > 1 && x.length <= 30 && !x.includes('\n') ? `<b>${h(x)}</b>` : h(x).replace(/\n/g, '<br>')}</p>`).join('');
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]); return true; } catch {}
+  return copy(text);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const t = document.createElement('textarea'); t.value = text;
+  ($('dialog[open]') || document.body).append(t); t.select();   // 대화창이 열려 있으면 그 밖은 선택이 안 된다
+  const ok = document.execCommand('copy'); t.remove(); return ok;
+}
+
+// ---------- 동작 ----------
+function newPost() {
+  const last = posts[0]?.info || {};
+  const p = { id: uid(), created: Date.now(), updated: Date.now(), media: [], draft: null, prevDraft: null, warns: [],
+    info: { 채널: localStorage.lastChannel || last.채널 || '블로그', 유형: last.유형 || '체험단', 분야: last.분야 || '', 플랫폼: last.플랫폼 || '', 느낌칩: [] } };
+  posts.unshift(p); save(p); return p;
+}
+const isEmpty = p => !p.media.length && !p.draft && !p.info.대상 && !feeling(p);
+function open(p, push = true) {
+  if (cur && cur !== p && isEmpty(cur) && !cur.job) { posts = posts.filter(x => x !== cur); dbDel(cur.id); }
+  cur = p; sel = null; mSel = null; tab = p?.draft ? 'draft' : 'info';
+  if (push) history.pushState({ id: p?.id }, '');
+  render(); scrollTo(0, 0);
+  if (p?.draft && p.dirty) recheck(p).then(() => { save(p); if (cur === p) render(); });
+}
+addEventListener('popstate', e => open(posts.find(p => p.id === e.state?.id) || null, false));
+
+async function addFiles(p, files) {
+  if (!files.length || !p) return;
+  toast(`사진 ${files.length}개 넣는 중…`, 20000);
+  const items = [], skipped = [];
+  for (const f of files) {
+    const kind = f.type.startsWith('video/') ? '영상' : (f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)) ? '사진' : null;
+    if (!kind) continue;
+    const m = { id: uid(), name: f.name, kind, blob: f, t: await shotTime(f) };
+    try { m.thumb = await still(m, 360, .72); } catch { if (kind === '사진') { skipped.push(f.name); continue; } }
+    items.push(m);
+  }
+  items.sort((a, b) => a.t.localeCompare(b.t) || a.name.localeCompare(b.name));
+  p.media.push(...items);
+  if (p.draft && items.length) p.mediaChanged = true;
+  await save(p);
+  toast(skipped.length ? `${skipped.length}개는 읽지 못했어요 (아이폰 HEIC 는 JPG 로 바꿔 주세요)` : `${items.length}개 넣었어요 · 촬영 순서로 정렬`, 4000);
+  if (cur === p) render();
+}
+
+const reqs = new Map();   // 글 id → 마지막 요청 (메모리에만. 새로고침하면 자동 재요청은 안 됨)
+async function startJob(p, kind, url, body) {
+  p.error = '';
+  try { const r = await api(url, body); p.job = { id: r.job, kind, at: Date.now(), msg: '' }; reqs.set(p.id, { url, body, tried: false }); }
+  catch (e) { p.error = e.message; }
+  await save(p); if (cur === p) render(); else renderSide();
+  poll(p);
+}
+const polling = new Set();
+async function poll(p) {
+  if (!p.job || polling.has(p.id)) return;
+  polling.add(p.id);
+  try {
+    while (p.job) {
+      await sleep(1500);
+      let r;
+      try { r = await api('/api/job/' + p.job.id); }
+      catch (e) {
+        if (e.status === 401) return;
+        const rq = reqs.get(p.id);
+        if (e.status === 404 && rq && !rq.tried) {   // 서버가 잠들었다 깨서 작업이 사라짐 → 한 번만 다시 요청
+          rq.tried = true;
+          try { p.job.id = (await api(rq.url, rq.body)).job; p.job.msg = '서버가 다시 켜져서 처음부터 다시 요청했어요'; if (cur === p) $('#note').innerHTML = trackNote(p); save(p); continue; }
+          catch (e2) { r = { status: 'error', error: e2.message }; }
+        }
+        else if (e.status === 404 || Date.now() - p.job.at > 15 * 60e3) r = { status: 'error', error: e.message };
+        else continue;   // 잠깐 끊김·서버 깨는 중 → 계속 기다림
+      }
+      if (r.status === 'run') {
+        if (r.msg !== p.job.msg) { p.job.msg = r.msg; if (cur === p) $('#note').innerHTML = trackNote(p); }
+        continue;
+      }
+      const job = p.job; p.job = null; reqs.delete(p.id);
+      if (r.status === 'error') p.error = r.error; else finish(p, job, r.result);
+      await save(p); if (cur === p) render(); else renderSide();
+    }
+  } finally { polling.delete(p.id); }
+}
+function finish(p, job, res) {
+  const made = new Date().toLocaleString('ko-KR');
+  if (job.kind === 'guide') {
+    let n = 0;
+    for (let [k, v] of Object.entries(res)) {   // 사람이 이미 적은 칸은 덮어쓰지 않는다
+      if (!v || p.info[k] || (k === '분야' && !AREAS.includes(v))) continue;
+      if (k === '플랫폼') v = PLATFORMS.find(x => x === String(v).replace(/\s/g, '')) || v;   // '디너의 여왕' → '디너의여왕'
+      p.info[k] = v; n++;
+    }
+    if (p.draft && n) p.dirty = true;
+    toast(n ? `가이드에서 ${n}칸을 채웠어요` : '새로 채울 칸이 없었어요', 4000);
+    return;
+  }
+  if (res.filled && !(p.info.지도 || '').trim()) p.info.지도 = res.filled;   // 주소 칸이 비어 서버가 네이버에서 찾아 넣은 주소
+  p.prevDraft = res.first ? { ...res.first, made, revision: 0 } : p.draft; p.undone = false;
+  p.draft = { ...res.draft, made, revision: job.kind === 'revise' ? (p.draft?.revision || 0) + 1 : 0, auto: res.auto || 0 };
+  p.warns = res.warns; p.copied = p.copiedText = p.savedPhotos = p.titleCopied = false; p.dirty = false;
+  if (job.kind === 'draft') p.mediaChanged = false;
+  sel = null;
+  if (job.kind === 'draft' && cur === p) tab = 'draft';
+  if (navigator.vibrate) navigator.vibrate(60);
+  toast((job.kind === 'revise' ? '고쳤어요 · 마음에 안 들면 되돌리기' : res.auto ? `초안이 나왔어요 · 고칠 것 ${res.auto}건은 자동으로 고쳤어요 (처음 초안은 되돌리기)` : '초안이 나왔어요') +
+    (res.filled ? ` · 주소는 네이버에서 찾아 넣었어요 (${res.filled}) — 다르면 정보 칸에서 고쳐 주세요` : ''), res.filled ? 8000 : 5000);
+}
+async function recheck(p, d = p.draft) {
+  try {
+    const r = await api('/api/check', { info: infoFor(p), draft: d });
+    p.draft = { ...r.draft, made: d.made, revision: d.revision }; p.warns = r.warns; p.dirty = false;
+    return true;
+  } catch (e) { p.error = e.message; return false; }
+}
+async function makeDraft(p) {
+  p.error = '';
+  $('#dock').innerHTML = `<div class="busy"><b>사진을 줄이는 중…</b><div class="flow"></div></div>`;
+  const side = p.media.length > 30 ? 640 : 768, media = [];   // 768 이면 글 품질은 같고 LTE 전송이 절반
+  let total = 0;
+  for (const m of p.media) {
+    let b64 = null;
+    try { b64 = (await still(m, side, .8)).split(',')[1]; } catch {}
+    total += b64?.length || 0;
+    media.push({ name: m.id, kind: m.kind, b64 });
+  }
+  if (total > MAX_B64) { p.error = '사진이 너무 많아요. 30장 정도로 줄여 주세요.'; render(); return; }
+  if (both(p)) {   // 둘 다: 같은 사진으로 인스타 글을 하나 더 만들고 두 초안을 함께 요청 (사진 줄이기는 한 번만)
+    p.info.채널 = '블로그';
+    const r = newPost(); r.media = p.media; r.info = { ...structuredClone(p.info), 채널: '인스타' }; save(r);
+    startJob(r, 'draft', '/api/draft', { info: infoFor(r), media });
+    toast('블로그 글과 인스타 릴스를 함께 만들어요 · 목록에 글이 2개 생겨요', 5000);
+  }
+  startJob(p, 'draft', '/api/draft', { info: infoFor(p), media });
+}
+const ask = (p, q) => q.trim() && (learnStyle(p, q.trim()), true) && startJob(p, 'revise', '/api/revise', { info: infoFor(p), draft: p.draft, request: q.trim() });
+const guide = (p, text) => text.trim().length >= 10 ? startJob(p, 'guide', '/api/guide', { text }) : toast('가이드 글을 먼저 복사해 주세요', 4000);
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const p = cur, act = el.dataset.act, i = +el.dataset.i;
+  if (p?.job && !BUSY_OK.has(act)) { e.preventDefault(); return toast('지금 작업이 끝난 뒤 눌러 주세요'); }
+  if (/^(new|pick|pickMore)$/.test(act)) wake();
+  if (act === 'new') open(newPost());   // 파일 창은 사진 칸의 [사진·영상 고르기]나 끌어다 놓기로 (사용자 요청 2026-12-19)
+  else if (act === 'open') open(posts.find(x => x.id === el.dataset.id));
+  else if (act === 'back') history.back();
+  else if (act === 'delete') {
+    if (!confirm(`'${titleOf(p)}' 글을 이 기기에서 지울까요? 되살릴 수 없어요.`)) return;
+    posts = posts.filter(x => x !== p); await dbDel(p.id); cur = null; history.replaceState({ id: null }, ''); render();
+  }
+  else if (act === 'tab') {
+    tab = el.dataset.v; sel = null;
+    if (tab === 'draft' && p.dirty) { await recheck(p); save(p); }
+    render(); scrollTo(0, 0);
+  }
+  else if (act === 'pick') $('#picker').click();
+  else if (act === 'pickMore') { $('#picker').click(); tab = 'info'; render(); }
+  else if (act === 'msel') {
+    if (mSel !== null && mSel !== i) {   // 두 번째로 누른 자리로 옮기기
+      const [m] = p.media.splice(mSel, 1); p.media.splice(i, 0, m); mSel = null;
+      if (p.draft) p.mediaChanged = true;
+      save(p);
+    } else mSel = mSel === i ? null : i;
+    renderMain();
+  }
+  else if (act === 'mdel') { p.media.splice(mSel, 1); mSel = null; if (p.draft) p.mediaChanged = true; save(p); render(); }
+  else if (act === 'qa') {   // 짧다는 경고에서: 정보 탭의 질문으로, 비어 있는 첫 칸에 커서
+    tab = 'info'; render();
+    const q = $('#qa'); q.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    ([...q.querySelectorAll('input')].find(x => !x.value) || q.querySelector('input'))?.focus({ preventScroll: true });
+  }
+  else if (act === 'feel') { const f = $('#feel'); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.querySelector('input')?.focus({ preventScroll: true }); }
+  else if (act === 'draft' || act === 'redraft') makeDraft(p);   // 다시 쓰기 전 초안은 [되돌리기]로 살릴 수 있다
+  else if (act === 'pasteGuide') {
+    try { const t = await navigator.clipboard.readText(); $('[data-guide]').value = t; guide(p, t); }
+    catch { toast('붙여넣기가 막혔어요. 아래 칸을 길게 눌러 붙여넣어 주세요', 5000); $('[data-guide]')?.focus(); }
+  }
+  else if (act === 'blk') { if (sel !== i) { sel = i; renderMain(); $(`.blk[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
+  else if (act === 'ask') ask(p, el.dataset.q);
+  else if (act === 'prefill') { const a = $('#askIn'); a.value = el.dataset.q; a.focus(); }
+  else if (act === 'cut') {
+    const d = structuredClone(p.draft), b = d.blocks[i];
+    if (el.dataset.k === 'text') b.text = ''; else b.media = null;
+    if (!b.text && !b.media) d.blocks.splice(i, 1);
+    d.revision = (d.revision || 0) + 1;
+    const old = p.draft; sel = null;
+    if (await recheck(p, d)) { p.prevDraft = old; p.undone = false; p.copied = p.copiedText = p.titleCopied = false; toast('뺐어요 · 되돌리기로 다시 살릴 수 있어요'); }
+    await save(p); render();
+  }
+  else if (act === 'undo') {
+    [p.draft, p.prevDraft] = [p.prevDraft, p.draft]; p.undone = !p.undone;
+    await recheck(p); await save(p); render(); toast(p.undone ? '한 단계 되돌렸어요' : '다시 앞으로 돌렸어요');
+  }
+  else if (act === 'ship') {
+    if (p.dirty && !(await recheck(p))) return render();
+    shipDialog(p); if (!$('#ship').open) $('#ship').showModal();   // [전체 단계로]는 열린 창 안에서
+  }
+  else if (act === 'copyText') await copyBody(p, p.copiedText);
+  else if (act === 'twin') twin(p);
+  else if (act === 'forgetStyle') { const all = styles(); delete all[styleKey(p)]; localStorage.style = JSON.stringify(all); render(); toast('기억한 말투를 지웠어요'); }
+  else if (act === 'cal') calendar(p);
+  else if (act === 'submit') { await copy(p.url); toast('글 주소를 복사했어요 · 체험단 사이트에서 [리뷰 등록]에 붙여넣으세요', 6000); }
+  else if (act === 'igSetup') igSetup();
+  else if (act === 'igSave') await igSave(el);
+  else if (act === 'myStyle') myStyle();
+  else if (act === 'myInsta') myInsta();
+  else if (act === 'myInstaSave') {
+    const v = $('#myInIn').value.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/[/?].*$/, '').replace(/^@*/, '');
+    if (!/^[A-Za-z0-9._]{1,30}$/.test(v)) return toast('인스타 계정 이름을 영문·숫자로 넣어 주세요 (예: @my_food)', 5000);
+    localStorage.myInsta = '@' + v; $('#ig').close(); renderSide(); toast('다음 블로그 초안부터 글 끝에 인스타 안내가 들어가요', 5000);
+  }
+  else if (act === 'myInstaOff') { localStorage.removeItem('myInsta'); $('#ig').close(); renderSide(); toast('글 끝 인스타 안내를 껐어요'); }
+  else if (act === 'monthly') monthDlg(el.dataset.v || kst(Date.now()).slice(0, 7));
+  else if (act === 'monthSave') {
+    const all = JSON.parse(localStorage.monthly || '{}'), n = id => $(id).value.replace(/[^\d]/g, '');
+    all[el.dataset.v] = { coupang: n('#mCoup'), apply: n('#mApply'), picked: n('#mPick') };
+    localStorage.monthly = JSON.stringify(all); monthDlg(el.dataset.v); toast('이달 숫자를 저장했어요');
+  }
+  else if (act === 'copyPortfolio') toast(await copy(portfolio(posts)) ? '최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요' : '복사가 막혔어요', 5000);
+  else if (act === 'myStyleSave') await myStyleSave(el);
+  else if (act === 'myStyleOff') { localStorage.removeItem('myStyle'); $('#ig').close(); render(); toast('배운 말투를 지웠어요'); }
+  else if (act === 'igOff') { igStore(''); ['igUser', 'igAt'].forEach(k => localStorage.removeItem(k)); $('#ig').close(); renderSide(); p && $('#ship').open && shipDialog(p); toast('인스타 연결을 끊었어요'); }
+  else if (act === 'igReview') await igReview(p, el);
+  else if (act === 'igCheck') await igCheck(p);
+  else if (act === 'hook' || act === 'clip') {   // 훅 고르기·클립 시작 지점: AI 없이 바로 (서버 /api/check 로 다시 검사)
+    const d = structuredClone(p.draft), old = p.draft;
+    if (act === 'hook') d.blocks[0].text = el.dataset.v;
+    else { const b = d.blocks[i]; b.start = Math.max(0, (b.start || 0) + +el.dataset.v); if (!b.start) delete b.start; }
+    if (await recheck(p, d)) { p.prevDraft = old; p.undone = false; p._reel = null; }
+    await save(p); renderMain();
+  }
+  else if (act === 'after') { p.after = { ...(p.after || {}), [el.dataset.v]: el.checked }; save(p); }
+  else if (act === 'attach') {
+    const v = el.dataset.v, a = new Set(p.attached || []);
+    el.checked ? a.add(v) : a.delete(v); p.attached = [...a]; save(p);
+    el.closest('li').classList.toggle('did', attachList(p.info).every(x => a.has(x)));
+  }
+  else if (act === 'saveViews') {
+    const v = $('#viewsIn').value.replace(/[^\d]/g, '');
+    p.stats = { ...(p.stats || {}), views: v ? +v : undefined, at: Date.now() }; await save(p);
+    toast(v ? '조회수를 적었어요' : '조회수를 지웠어요'); shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p);
+  }
+  else if (act === 'igStats') {
+    try {
+      const r = (await api('/api/ig/insights', { token: igTok, ids: [p.igPosted] })).insights[p.igPosted] || {};
+      if (r.error) throw new Error(r.error + ' (토큰을 만들 때 인사이트 권한도 체크해야 해요)');
+      p.stats = { ...(p.stats || {}), views: r.views ?? p.stats?.views, reach: r.reach, saved: r.saved, shares: r.shares, watch: r.ig_reels_avg_watch_time ? Math.round(r.ig_reels_avg_watch_time / 100) / 10 : undefined, at: Date.now() };
+      await save(p); shipDialog(p); renderSide(); toast('인스타 성과를 불러왔어요');
+    } catch (e) { toast(e.message, 7000); }
+  }
+  else if (act === 'copyReport') toast(await copy(resultReport(p)) ? '결과 보고 문구를 복사했어요 · 업체 문자·카톡에 붙여넣어 보내세요' : '복사가 막혔어요', 5000);
+  else if (act === 'igPost') await igPost(p, el);
+  else if (act === 'reelPlay') { reelRun++; await sleep(50); runReel(p, $('#reelCv')); }
+  else if (act === 'reelSave') {
+    el.disabled = true; toast('릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
+    try {
+      const f = await recordReel(p, $('#reelRec'));
+      p._reel = f; p._reelOf = JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.media.length]);
+      await saveFiles([f]);
+      p.savedPhotos = true; save(p); shipDialog(p);
+      toast(f.name.endsWith('webm') ? '영상을 저장했어요 (webm). 인스타가 못 읽으면 [사진만 저장]으로 인스타 편집기에서 만드세요' : '릴스 영상을 저장했어요', 6000);
+    } catch (err) {
+      if (err.name !== 'AbortError') toast(err.message === 'nosupport' ? '이 브라우저는 영상 만들기를 못 해요. [사진만 저장]을 써 주세요' : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요', 6000);
+      el.disabled = false;
+    }
+  }
+  else if (act === 'piece') { shipPieces(p); }
+  else if (act === 'openSet') { p.openFields = true; render(); $('#settings')?.scrollIntoView({ block: 'start' }); }
+  else if (act === 'pieceGo') {
+    const all = pieces(p.draft), k = Math.min(p.piece || 0, all.length - 1);
+    if (el.dataset.v === '-1') { p.piece = Math.max(0, k - 1); save(p); return shipPieces(p); }
+    if (!(await copyRich(all[k].text))) return toast('복사가 막혔어요. 아래 글을 길게 눌러 복사해 주세요', 5000);
+    if (all[k].title) p.titleCopied = true;
+    if (k === all.length - 1) {
+      p.piece = 0; p.copiedText = p.copied = true; save(p);
+      toast('마지막 조각을 복사했어요 · 붙여넣고 발행한 뒤 글 주소를 넣어 주세요', 5000);
+      shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p); $('.post-head .track').outerHTML = track(p);
+      return;
+    }
+    p.piece = k + 1; save(p); toast(`${all[k].title ? '제목' : '문단'}을 복사했어요 · 네이버에 붙여넣으세요`, 2500); shipPieces(p);
+  }
+  else if (act === 'copyTitle') {   // 링크는 그대로 새 탭으로 열리고, 그사이 제목을 복사한다
+    if (await copy(p.draft.title)) { p.titleCopied = true; save(p); toast('제목을 복사했어요 · 네이버 제목 칸에 붙여넣으세요', 4000); shipDialog(p); }
+    else toast('제목 복사가 막혔어요. 네이버에서 직접 적어 주세요', 5000);
+  }
+  else if (act === 'pasteUrl') {
+    try { $('#urlIn').value = (await navigator.clipboard.readText()).trim(); await saveUrl(p); }
+    catch { toast('붙여넣기가 막혔어요. 칸을 길게 눌러 붙여넣고 [주소 저장]을 눌러 주세요', 5000); $('#urlIn').focus(); }
+  }
+  else if (act === 'saveUrl') await saveUrl(p);
+  else if (act === 'copyUrl') toast(await copy(p.url) ? '글 주소를 복사했어요' : '복사가 막혔어요. 다시 눌러 주세요', 4000);
+  else if (act === 'backup') {
+    const data = posts.map(({ _t, job, media, ...x }) => ({ ...x, media: [] }));
+    const d = new Date(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'blogdoumi', v: 1, posts: data })], { type: 'application/json' }));
+    a.download = `블로그도우미_백업_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`글 ${data.length}개를 백업 파일로 받았어요`, 4000);
+  }
+  else if (act === 'restore') $('#restore').click();
+  else if (act === 'savePhotos') {
+    toast('사진 위치정보를 지우는 중…', 20000);
+    let kept = 0;
+    const files = [];
+    for (const [k, mm] of usedMedia(p.draft).entries()) {
+      const m = p.media.find(x => x.id === mm.file);
+      if (!m) continue;
+      const base = `${pad(k + 1)}_${m.name.replace(/\.[^.]+$/, '')}`;
+      if (m.kind === '사진') {
+        try {   // 다시 그려 저장하면 위치정보(EXIF)가 빠진다. 4096px 넘는 사진만 살짝 줄어듦
+          const blob = await (await fetch(await still(m, 4096, .92))).blob();
+          files.push(new File([blob], base + '.jpg', { type: 'image/jpeg' })); continue;
+        } catch { kept++; }
+      }
+      files.push(new File([m.blob], `${pad(k + 1)}_${m.name}`, { type: m.blob.type }));
+    }
+    toast(kept ? `${kept}장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)` : '위치정보를 지웠어요', 4000);
+    try {
+      await saveFiles(files);
+      p.savedPhotos = true; save(p); shipDialog(p);
+    } catch (err) { if (err.name !== 'AbortError') toast('사진 저장이 막혔어요. 다시 눌러 주세요'); }
+  }
+});
+async function saveUrl(p) {
+  const v = $('#urlIn').value.trim();
+  if (p.draft?.kind === 'reels' ? !INSTA_URL.test(v) : !NAVER_URL.test(v)) { toast(p.draft?.kind === 'reels' ? '인스타 릴스 주소를 넣어 주세요 (instagram.com/…)' : '네이버 블로그 글 주소를 넣어 주세요 (blog.naver.com/…)', 5000); return; }
+  p.url = v; p.doneAt ||= Date.now(); await save(p);
+  const miss = attachList(p.info).filter(x => !(p.attached || []).includes(x));
+  toast(miss.length ? `발행 완료로 표시했어요 · 가이드 필수 첨부(${miss.join(', ')})를 넣었는지 확인해 주세요` : '발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요', miss.length ? 7000 : 4000);
+  shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p); $('.post-head .track').outerHTML = track(p);
+}
+async function copyBody(p, again) {
+  const hard = (p.warns || []).some(s => /표시 문구|쿠팡 링크/.test(s));
+  if (hard && !confirm('광고 표시 문구나 쿠팡 링크가 빠져 있어요. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요. 그래도 복사할까요?')) return;
+  const reel = p.draft.kind === 'reels', what = reel ? '캡션' : '본문';
+  if (await copy(reel ? exportCaption(p.draft) : exportText(p.draft))) { p.copiedText = p.copied = true; toast(again ? `${what}을 다시 복사했어요` : reel ? '캡션을 복사했어요 · 인스타 캡션 칸에 붙여넣으세요' : '본문을 복사했어요 · 네이버 본문 칸에 붙여넣으세요', 4000); }
+  else toast('복사가 막혔어요. [본문 복사]를 눌러 주세요');
+  save(p); shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p); $('.post-head .track').outerHTML = track(p);
+}
+document.addEventListener('toggle', e => { if (cur && e.target.parentElement?.id === 'settings') cur.openFields = e.target.open; }, true);   // 다시 그려도 펼친 채로
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.blk[role=button]')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'askForm') return;
+  e.preventDefault();
+  if (cur?.job) return toast('지금 작업이 끝난 뒤 눌러 주세요');
+  ask(cur, $('#askIn').value);
+});
+document.addEventListener('input', e => {
+  if (cur && e.target.dataset.q) {   // 인터뷰 질문 답
+    const p = cur, a = { ...(p.info.답 || {}) }, v = e.target.value.trim();
+    v ? a[e.target.dataset.q] = v : delete a[e.target.dataset.q];
+    p.info.답 = a;
+    if (p.draft) p.dirty = true;
+    const n = $('#qaN'); if (n) n.textContent = `${answers(p).length}/${questions(p).length} 답함`;
+    return saveSoon(p), refreshDock();
+  }
+  const p = cur, k = e.target.dataset.f;
+  if (!p || !k) return;
+  p.info[k] = e.target.value.trim();
+  if (k === '플랫폼') document.querySelectorAll('input[name=플랫폼]').forEach(r => r.checked = false);
+  if (p.draft) p.dirty = true;
+  saveSoon(p); refreshDock();
+  if (k === '대상') { $('.bar-title').firstChild.textContent = titleOf(p); renderSide(); }
+});
+document.addEventListener('change', e => {
+  const p = cur, t = e.target;
+  if (!p || !t.name) return;
+  if (t.name === '느낌칩') {
+    const s = new Set(p.info.느낌칩 || []); t.checked ? s.add(t.value) : s.delete(t.value); p.info.느낌칩 = [...s];
+    saveSoon(p); refreshDock(); return;
+  }
+  p.info[t.name] = t.value;
+  if (t.name === '채널') localStorage.lastChannel = t.value;   // 다음 새 글도 같은 곳으로
+  if (p.draft) p.dirty = true;
+  save(p); render();
+});
+document.addEventListener('paste', e => {
+  if (!e.target.matches('[data-guide]') || cur?.job) return;
+  setTimeout(() => guide(cur, e.target.value), 0);
+});
+$('#restore').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== 'blogdoumi' || !Array.isArray(j.posts)) throw 0;
+    let n = 0;
+    for (const x of j.posts) {
+      if (!x?.id || !x.info) continue;
+      const old = posts.find(q => q.id === x.id);
+      if (old && (old.updated || 0) >= (x.updated || 0)) continue;   // 이 기기 것이 더 새것이면 그대로
+      const rec = { ...x, media: old?.media || [], job: null };       // 이 기기에 있던 사진은 지키기
+      await dbPut(rec); posts = posts.filter(q => q.id !== x.id); posts.push(rec); n++;
+    }
+    posts.sort((a, b) => b.created - a.created); render();
+    toast(n ? `글 ${n}개를 불러왔어요. 사진은 다시 골라 주세요` : '새로 불러올 글이 없었어요 (이미 같은 글이 있음)', 5000);
+  } catch { toast('블로그도우미 백업 파일이 아니에요', 5000); }
+});
+// 사진 끌어다 놓기 (PC): 파일을 끌고 들어오면 사진 칸을 강조, 놓으면 지금 글(목록이면 새 글)에 넣는다
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+let dragN = 0;
+addEventListener('dragenter', e => { if (hasFiles(e)) { dragN++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', e => { if (hasFiles(e) && --dragN <= 0) { dragN = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
+  const files = [...e.dataTransfer.files].filter(f => /^(image|video)\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif|mp4|mov)$/i.test(f.name));
+  if (!files.length) return toast('사진·영상 파일만 넣을 수 있어요', 4000);
+  if (cur?.job) return toast('지금 작업이 끝난 뒤 넣어 주세요');
+  const p = cur || newPost();
+  if (cur !== p) open(p); else if (tab !== 'info') { tab = 'info'; render(); }
+  addFiles(p, files);
+});
+$('#picker').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(cur, f); });
+setInterval(() => document.querySelectorAll('[data-since]').forEach(el => el.textContent = mmss((Date.now() - +el.dataset.since) / 1000)), 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) posts.forEach(poll); });   // 폰 화면을 다시 켜면 바로 확인
+
+// ---------- 따라하기 (처음 쓰는 사람에게 실제 화면 위에서 순서대로 안내) ----------
+// 사용법 가이드(capture_guide.py)의 단계와 같은 순서. 지금 화면에 보이는 첫 번째 '안 본' 단계를 밝힌다.
+const TIPS = [
+  { id: 'new', sel: '[data-act="new"]', when: () => !cur, go: 1, t: '여기를 눌러 새 글을 시작하세요. 사진·영상은 다음 화면에서 고르거나, PC 에서는 파일을 끌어다 놓아도 돼요.' },
+  { id: 'chan', sel: '.chans', when: () => cur && tab === 'info', t: '어디에 올릴지 바꾸려면 여기서 고르세요. 네이버 블로그, 인스타 릴스, 또는 [둘 다](한 번에 두 개)예요.' },
+  { id: 'type', sel: '.types:not(.chans)', when: () => cur && tab === 'info', t: '글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요.' },
+  { id: 'drop', sel: '.drop', when: () => cur && !cur.media.length && tab === 'info', go: 1, t: '[사진·영상 고르기]를 눌러 블로그에 올릴 사진·영상을 고르세요. 여러 장을 한 번에 골라도 돼요. PC 에서는 파일을 여기로 끌어다 놓아도 돼요.' },
+  { id: 'photos', sel: '.photos', when: () => cur?.media.length && tab === 'info', t: '고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요.' },
+  { id: 'guide', sel: '[data-act="pasteGuide"]', when: () => cur && tab === 'info', t: '체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음].' },
+  { id: 'feel', sel: '#feel h2', when: () => cur && tab === 'info' && !feeling(cur), t: '바로 아래에서 느낀 점을 체크하세요. \'질문에 답하면 글이 길어져요\' 카드에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요.' },
+  { id: 'cal', sel: '[data-act="cal"]', when: () => cur && tab === 'info', t: '마감일이 있으면 이 버튼으로 폰 달력에 넣어 두세요. 마감을 놓치지 않아요.' },
+  { id: 'draft', sel: '[data-act="draft"]', when: () => cur && !cur.draft, go: 1, t: '준비됐으면 [초안 만들기]를 누르세요 (인스타는 [릴스 초안 만들기]). 보통 20~40초 걸리고, 기다리는 동안 다른 앱을 써도 돼요.' },
+  { id: 'warns', sel: '.warns, .okbox', when: () => cur?.draft && tab === 'draft', t: '올리기 전에 고칠 것이 여기 나와요. 맨 위 [모두 고치기]를 누르면 AI 가 한 번에 고쳐 줘요.' },
+  { id: 'blk', sel: '.paper .blk', when: () => cur?.draft && tab === 'draft', t: '문단이나 사진을 누르면 [더 짧게] [더 자세히] [다르게 쓰기] 버튼이 나와요.' },
+  { id: 'ask', sel: '#askForm', when: () => cur?.draft && tab === 'draft', t: '고칠 점을 말로 적어 보내도 돼요. 예: "가격 이야기 빼 줘". 마음에 안 들면 [되돌리기].' },
+  { id: 'ship', sel: '[data-act="ship"]', when: () => cur?.draft, go: 1, t: '다 고쳤으면 오른쪽 위 [네이버에 올리기](릴스는 [인스타에 올리기])를 누르세요. 올리는 순서가 나와요.' },
+  { id: 'shipSteps', sel: '#ship[open] .ship', when: () => true, t: () => cur?.draft?.kind === 'reels' ? '위에서부터 차례로 하면 끝이에요: 영상 만들어 저장 → 캡션 복사 → [확인하고 바로 올리기](인스타 연결 시) 또는 인스타에서 직접 올리기 → 릴스 주소 넣기.' : '위에서부터 차례로 하면 끝이에요: 사진 저장 → 제목 복사하고 네이버 열기 → 본문 붙여넣기(폰은 [한 조각씩 붙이기]) → 글 주소 넣기.' },
+];
+const coachDone = new Set(JSON.parse(localStorage.coachDone || '[]'));
+let coachTip = null, coachRaf = 0;
+const coachOff = () => localStorage.coach === 'off';
+const coachMark = id => { coachDone.add(id); localStorage.coachDone = JSON.stringify([...coachDone]); };
+const coachEls = () => [$('.coach-ring') || Object.assign(document.createElement('div'), { className: 'coach-ring' }),
+  $('.coach') || Object.assign(document.createElement('div'), { className: 'coach', role: 'dialog', ariaLabel: '따라하기' })];
+function coach() {
+  coachRaf = 0;
+  const [ring, box] = coachEls();
+  const visible = el => el && el.getClientRects().length;
+  const tip = coachOff() || !$('#login').hidden ? null
+    : TIPS.find(x => !coachDone.has(x.id) && x.when() && visible($(x.sel)));
+  if (!tip) { ring.remove(); box.remove(); coachTip = null; return; }
+  const el = $(tip.sel), host = $('dialog[open]') || document.body;
+  if (ring.parentNode !== host) host.append(ring, box);
+  if (coachTip !== tip) {
+    coachTip = tip;
+    const n = TIPS.indexOf(tip) + 1, last = n === TIPS.length;
+    box.innerHTML = `<span class="n">따라하기 ${n} / ${TIPS.length}</span><p>${typeof tip.t === 'function' ? tip.t() : tip.t}</p>
+      <div class="row"><button class="btn text small" data-coach="off">따라하기 끄기</button>
+      <button class="btn small ${tip.go ? '' : 'primary'}" data-coach="next">${last ? '끝' : tip.go ? '건너뛰기' : '다음'}</button></div>`;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  const r = el.getBoundingClientRect(), pad = 6, vw = innerWidth, vh = innerHeight;
+  Object.assign(ring.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
+  const bh = box.offsetHeight, bw = box.offsetWidth;
+  const top = r.bottom + pad + 10 + bh < vh ? r.bottom + pad + 10 : r.top - pad - 10 - bh > 0 ? r.top - pad - 10 - bh : vh - bh - 12;
+  Object.assign(box.style, { top: top + 'px', left: Math.max(12, Math.min(vw - bw - 12, r.left + r.width / 2 - bw / 2)) + 'px' });
+}
+const coachSoon = () => { if (!coachRaf) coachRaf = requestAnimationFrame(coach); };
+new MutationObserver(coachSoon).observe(document.body, { childList: true, subtree: true });
+addEventListener('resize', coachSoon); addEventListener('scroll', coachSoon, true);
+$('#ship').addEventListener('close', coachSoon);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-coach]');
+  if (b) { if (b.dataset.coach === 'off') { localStorage.coach = 'off'; toast('따라하기를 껐어요. 목록 위 [따라하기]로 다시 볼 수 있어요', 4000); } else coachMark(coachTip.id); coach(); return; }
+  if (coachTip?.go && e.target.closest(coachTip.sel)) coachMark(coachTip.id);   // 안내한 버튼을 실제로 누르면 다음 단계로
+  if (e.target.closest('[data-act="tour"]')) { coachDone.clear(); localStorage.removeItem('coachDone'); localStorage.removeItem('coach'); if (cur) history.back(); coachSoon(); }
+}, true);
+
+// ---------- 로그인·시작 ----------
+function showLogin() { $('#login').hidden = false; $('#pw').focus(); }
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  try { await api('/api/login', { password: $('#pw').value }); $('#login').hidden = true; posts.forEach(poll); }
+  catch (err) { $('#loginErr').textContent = err.message; }
+});
+async function takeShared(n) {   // 갤러리 [공유] → 블로그도우미 (sw.js 가 받아 둔 파일)
+  if (n === 'nosw') return toast('처음 한 번은 블로그도우미를 연 뒤에 공유해 주세요. 이제 다시 공유하면 돼요', 8000);
+  if (!('caches' in window)) return;
+  const c = await caches.open('share'), files = [];
+  for (const k of await c.keys()) {
+    const r = await c.match(k);
+    files.push(new File([await r.blob()], decodeURIComponent(r.headers.get('x-name') || 'photo.jpg'), { type: r.headers.get('content-type') || '' }));
+  }
+  await caches.delete('share');
+  if (!files.length) return;
+  const p = newPost(); open(p); addFiles(p, files);
+}
+async function boot() {
+  posts = (await dbAll()).sort((a, b) => b.created - a.created);
+  await igLoad().catch(() => {});
+  const shared = new URLSearchParams(location.search).get('share');
+  navigator.serviceWorker?.register('/sw.js').catch(() => {});
+  if (/[?&]tour/.test(location.search)) { localStorage.removeItem('coachDone'); localStorage.removeItem('coach'); coachDone.clear(); }
+  history.replaceState({ id: null }, '', '/');
+  render();
+  if (shared) takeShared(shared);
+  const slow = setTimeout(() => toast('서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요', 60000), 2500);
+  try {
+    const r = await api('/api/me');
+    if (r.naver) FIELDS.지도[1] += '. 비워 두면 초안 만들 때 가게 이름으로 네이버에서 찾아 넣어요';
+    if (!r.key) toast('서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요', 8000);
+    else if ($('#toast').textContent.startsWith('서버를')) $('#toast').classList.remove('on');
+    posts.forEach(poll); igRefresh();
+  } catch (e) { if (e.status !== 401) toast('서버에 연결하지 못했어요. 인터넷을 확인하고 새로고침해 주세요', 8000); }
+  finally { clearTimeout(slow); }
+  navigator.storage?.persist?.();
+}
+// 같은 기기에서 탭을 두 개 열면 서로 덮어써 글이 지워질 수 있어 하나만 쓴다
+if (navigator.locks) navigator.locks.request('blogdoumi', { ifAvailable: true }, lock => {
+  if (!lock) { document.body.innerHTML = '<p class="locked">블로그도우미가 다른 탭에서 열려 있어요. 이 탭은 닫아 주세요.</p>'; return; }
+  boot(); return new Promise(() => {});
+});
+else boot();
