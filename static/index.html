@@ -843,15 +843,63 @@ function reelFrame(ctx, d, i, src, t, sec) {
     });
     ctx.globalAlpha = 1;
   };
-  // 인스타가 위 14%·아래 35%를 버튼·글로 가리므로 글자는 그 사이에 둔다 (커버 24%, 자막 56%, 광고 93u)
+  // 인스타가 위 14%·아래 35%를 버튼·글로 가리므로 글자는 그 사이에 둔다 (커버 24%, 자막 26% 또는 60%, 광고 93u)
   const b = d.blocks[i], same = (x, y) => { x = x.replace(/\s/g, ''); y = y.replace(/\s/g, ''); return x.includes(y) || y.includes(x); };
-  if (i === 0 && d.title && !(b?.text && same(b.text, d.title))) box(d.title, H * .24, 26, '#fff', '#111');   // 첫 자막과 같은 말이면 한 번만
+  const cover = i === 0 && d.title && !(b?.text && same(b.text, d.title));   // 첫 자막과 같은 말이면 한 번만
+  if (cover) box(d.title, H * .24, 26, '#fff', '#111');
   const a = i ? Math.min(1, t / .25) : 1;   // 둘째 장면부터 자막이 0.25초 동안 떠오른다 (첫 장면 = 커버라 바로 보이게)
-  if (b?.text) box(b.text, H * .56 + (1 - a) * 12 * u, 21, 'rgba(0,0,0,.72)', '#fff', a);
+  if (b?.text) say(ctx, b.text, H * subY(src, !!cover) + (1 - a) * 12 * u, u, a);
   if (d.ad) {   // 공정위: 동영상은 처음과 끝, 중간에도 반복 표시 → 처음부터 끝까지 계속 보이게
     ctx.font = `800 ${13 * u}px sans-serif`; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(14 * u, 93 * u, 44 * u, 24 * u, 5 * u); ctx.fill();
     ctx.fillStyle = '#111'; ctx.fillText('광고', 36 * u, 105.5 * u);
   }
+}
+// 자막 자리 (릴스고도화안_V02): 음식은 보통 사진 가운데라 가운데는 피하고, 위(26%)·아래(60%) 띠 중 덜 복잡한 쪽.
+// 사진을 18x32 로 줄여 밝기 차이(가로·세로 이웃 칸)의 평균으로 복잡함을 잰다. 아래가 위보다 20% 이상 덜 복잡할 때만 아래. 커버가 있는 첫 장면은 아래.
+const calm = new WeakMap();
+function subY(src, cover) {
+  if (cover) return .60;
+  if (!src) return .26;
+  if (!calm.has(src)) {
+    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
+    if (!sw || !sh) return .26;
+    const c = document.createElement('canvas'); c.width = 18; c.height = 32;
+    const g = c.getContext('2d', { willReadFrequently: true }), k = Math.max(18 / sw, 32 / sh);
+    g.drawImage(src, (18 - sw * k) / 2, (32 - sh * k) / 2, sw * k, sh * k);
+    const px = g.getImageData(0, 0, 18, 32).data, L = j => .3 * px[j] + .59 * px[j + 1] + .11 * px[j + 2];
+    const busy = (y0, y1) => { let sum = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = 1; x < 18; x++) { const j = (y * 18 + x) * 4; sum += Math.abs(L(j) - L(j - 4)) + Math.abs(L(j) - L(j - 72)); n++; }
+      return sum / n; };
+    calm.set(src, busy(18, 22) < busy(6, 11) * .8 ? .60 : .26);   // 위 띠 = 줄 6~10, 아래 띠 = 줄 18~21
+  }
+  return calm.get(src);
+}
+// 자막 글씨: 검은 상자 대신 흰 굵은 글씨 + 검은 테두리·그림자 (사진을 덜 가림). 숫자가 든 낱말(5단계, 18,000원)은 노랑으로 강조
+function say(ctx, txt, y, u, a) {
+  const W = ctx.canvas.width, max = W - 64 * u;
+  ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  let size = 25 * u;   // 한 줄에 안 들어가면 21u 까지 줄여 보고, 그래도 길면 띄어쓰기에서 두 줄로 (길이가 비슷하게)
+  const font = () => { ctx.font = `900 ${size}px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif`; };
+  font();
+  while (ctx.measureText(txt).width > max && size > 21 * u) { size -= u; font(); }
+  let lines = [txt];
+  if (ctx.measureText(txt).width > max) {
+    const w = txt.split(' '), cut = w.slice(1).map((_, k) => [w.slice(0, k + 1).join(' '), w.slice(k + 1).join(' ')])
+      .sort((x, y) => Math.max(...x.map(z => ctx.measureText(z).width)) - Math.max(...y.map(z => ctx.measureText(z).width)))[0];
+    lines = cut && Math.max(...cut.map(z => ctx.measureText(z).width)) <= max ? cut : wrapText(ctx, txt, max);
+  }
+  const lh = size * 1.28;
+  lines.forEach((l, k) => {
+    const yy = y + (k - (lines.length - 1) / 2) * lh;
+    let x = (W - ctx.measureText(l).width) / 2;
+    for (const part of l.split(/(\S*\d\S*)/).filter(Boolean)) {
+      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 10 * u;
+      ctx.lineWidth = 5 * u; ctx.strokeStyle = 'rgba(0,0,0,.88)'; ctx.strokeText(part, x, yy);
+      ctx.shadowBlur = 0; ctx.fillStyle = /\d/.test(part) ? '#FFE14D' : '#fff'; ctx.fillText(part, x, yy);
+      x += ctx.measureText(part).width;
+    }
+  });
+  ctx.restore();
 }
 let reelRun = 0;
 async function runReel(p, cv) {
