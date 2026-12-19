@@ -300,6 +300,7 @@ dialog .band{font-size:15px;padding:10px 16px}
 .welcome{max-width:520px;margin:12vh auto;padding:0 24px;color:var(--kraft-ink)}
 .welcome h2{color:var(--ink);font-size:22px;margin:0 0 8px}
 .locked{max-width:420px;margin:20vh auto;padding:24px;text-align:center;font-weight:700}
+body.waiting>:not(#locked){display:none!important}
 /* 넓은 PC 화면 2단 (목업_넓은화면2단_V01). 폰·좁은 창은 wide 가 false 라 예전 그대로 그린다 */
 @media (min-width:1440px){
   .post-head .track,.post-head .track-note{max-width:1180px}

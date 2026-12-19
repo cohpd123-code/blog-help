@@ -668,7 +668,7 @@ INSIGHTS = ("views", "reach", "saved", "shares", "ig_reels_avg_watch_time")   # 
 
 @app.post("/api/ig/insights")
 def api_ig_insights():
-    """올린 릴스 성과 (R-04). 토큰을 만들 때 인사이트 권한(instagram_business_manage_insights)을 체크해야 나온다."""
+    """올린 릴스 성과 (R-04). 토큰을 만들 때 인사이트 권한(IG 토큰은 instagram_business_manage_insights, EAA 토큰은 구성에 instagram_manage_insights)을 체크해야 나온다."""
     j = request.get_json() or {}
     token, ids = str(j.get("token", "")).strip(), [str(x) for x in (j.get("ids") or [])][:20]
     if len(token) < 20 or not all(re.fullmatch(r"\d{1,30}|[A-Za-z0-9_]{1,40}", x) for x in ids):

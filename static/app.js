@@ -125,7 +125,7 @@ const dbPut = p => store('readwrite', s => s.put(p));
 const dbDel = id => store('readwrite', s => s.delete(id));
 async function save(p) {
   p.updated = Date.now();
-  const { _t, _reel, _reelOf, ...rec } = p;   // 타이머 번호·만든 영상은 저장하지 않음
+  const { _t, _reel, _reelOf, _igw, ...rec } = p;   // 타이머 번호·만든 영상은 저장하지 않음
   try { await dbPut(rec); } catch (e) { toast('기기 저장 공간이 부족해요. 끝난 글을 지워 주세요', 5000); }
 }
 const saveSoon = p => { clearTimeout(p._t); p._t = setTimeout(() => save(p), 400); };
@@ -222,7 +222,7 @@ function trackNote(p) {
 }
 function progress(p) {   // 목록 카드: "4/6 검사" 글자 + 막대 하나 (P1-6, 색만으로 알리지 않게). 마감은 위 띠의 배지로만
   const { now } = steps(p), end = now < 0, k = end ? STEPS.length : now + 1;
-  return `<span class="prog"><span>${k}/${STEPS.length} ${end ? '발행 완료' : STEPS[now]}${p.job ? ' 중' : ''}</span><i aria-hidden="true"><b style="width:${Math.round((end ? STEPS.length : now) / STEPS.length * 100)}%"></b></i></span>`;
+  return `<span class="prog"><span>${p.igJob ? '인스타에 올리는 중…' : `${k}/${STEPS.length} ${end ? '발행 완료' : STEPS[now]}${p.job ? ' 중' : ''}`}</span><i aria-hidden="true"><b style="width:${Math.round((end ? STEPS.length : now) / STEPS.length * 100)}%"></b></i></span>`;
 }
 function dday(p) {   // 마감까지 남은 날 (마감일이 없거나 발행했으면 null)
   if (!p.info.마감일 || p.url) return null;
@@ -954,6 +954,7 @@ async function igReview(p, el) {
 }
 async function igPost(p, el) {
   if (!$('#igOk').checked) return toast('영상과 캡션을 확인했으면 체크해 주세요', 4000);
+  if (p.igJob) return toast('이 릴스는 지금 올리는 중이에요 · 끝나면 알려 드릴게요', 5000);
   const d = p.draft, fd = new FormData(), msg = t => { const m = $('#igMsg'); if (m) m.textContent = t; };
   fd.append('video', p._reel); fd.append('caption', exportCaption(d)); fd.append('token', igTok);
   fd.append('ad', d.notice.some(x => x.startsWith('[광고]')) ? '1' : '0');
@@ -964,18 +965,34 @@ async function igPost(p, el) {
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { showLogin(); throw new Error('비밀번호를 넣어 주세요'); }
     if (!r.ok) throw new Error(j.error || `서버 오류(${r.status})예요`);
-    for (const t0 = Date.now(); ; ) {
-      await sleep(2500);
-      const s = await api('/api/job/' + j.job);
-      if (s.status === 'run') { msg(`${s.msg || '올리는 중이에요'} · ${mmss((Date.now() - t0) / 1000)} (보통 1~3분)`); continue; }
-      if (s.status === 'error') throw new Error(s.error);
-      p.url = s.result.url || p.url; p.doneAt ||= Date.now(); p.igPosted = s.result.id; await save(p);
-      $('#ig').close(); shipDialog(p); renderSide();
-      if (s.result.already) return toast('이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요', 6000);
-      toast(`@${s.result.username}에 릴스를 올렸어요${d.notice.length && p.info.유형 !== '쿠팡' ? ' · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요' : ''}`, 8000);
-      return;
-    }
+    p.igJob = { id: j.job, at: Date.now() }; await save(p);   // 영상은 서버에 있으니 나머지(1~3분)는 뒤에서 기다린다
+    $('#ig').close(); renderSide();
+    toast('인스타에 올리는 중이에요 (보통 1~3분) · 다른 글을 써도 돼요. 끝나면 알려 드릴게요', 7000);
+    igWatch(p);
   } catch (e) { msg(e.message); toast(e.message, 7000); el.disabled = false; }
+}
+async function igWatch(p) {   // 올리기 작업이 끝날 때까지 뒤에서 확인 (새로고침해도 이어서)
+  if (p._igw) return; p._igw = 1;
+  try {
+    for (;;) {
+      await sleep(3000);
+      let s;
+      try { s = await api('/api/job/' + p.igJob.id); }
+      catch (e) {
+        if (e.status === 404 || Date.now() - p.igJob.at > 15 * 60e3) s = { status: 'lost' };
+        else continue;   // 잠깐 끊김 → 계속 기다림
+      }
+      if (s.status === 'run') continue;
+      p.igJob = null;
+      if (s.status === 'done') { p.url = s.result.url || p.url; p.doneAt ||= Date.now(); p.igPosted = s.result.id; }
+      await save(p); renderSide(); if (cur === p && $('#ship').open) shipDialog(p);
+      const d = p.draft, name = p.info.대상 ? `'${p.info.대상}' ` : '';
+      if (s.status === 'lost') return toast(`${name}릴스 결과를 받지 못했어요 · 올리기 창 ④의 [올라갔는지 확인]을 눌러 주세요`, 9000);
+      if (s.status === 'error') return toast(`${name}릴스를 올리지 못했어요: ${s.error}`, 9000);
+      if (s.result.already) return toast(`${name}릴스는 이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요`, 6000);
+      return toast(`@${s.result.username}에 ${name}릴스를 올렸어요${d.notice.length && p.info.유형 !== '쿠팡' ? ' · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요' : ''}`, 9000);
+    }
+  } finally { p._igw = 0; }
 }
 
 // 마감일을 폰 달력에: 아이폰은 .ics (마감 2일 전 오전 9시 알림), 그 밖은 구글 캘린더 일정 만들기 화면
@@ -1536,14 +1553,15 @@ async function boot() {
     if (r.naver) FIELDS.지도[1] += '. 비워 두면 초안 만들 때 가게 이름으로 네이버에서 찾아 넣어요';
     if (!r.key) toast('서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요', 8000);
     else if ($('#toast').textContent.startsWith('서버를')) $('#toast').classList.remove('on');
-    posts.forEach(poll); igRefresh();
+    posts.forEach(poll); posts.forEach(p => p.igJob && igWatch(p)); igRefresh();
   } catch (e) { if (e.status !== 401) toast('서버에 연결하지 못했어요. 인터넷을 확인하고 새로고침해 주세요', 8000); }
   finally { clearTimeout(slow); }
   navigator.storage?.persist?.();
 }
 // 같은 기기에서 탭을 두 개 열면 서로 덮어써 글이 지워질 수 있어 하나만 쓴다
-if (navigator.locks) navigator.locks.request('blogdoumi', { ifAvailable: true }, lock => {
-  if (!lock) { document.body.innerHTML = '<p class="locked">블로그도우미가 다른 탭에서 열려 있어요. 이 탭은 닫아 주세요.</p>'; return; }
-  boot(); return new Promise(() => {});
-});
+if (navigator.locks) {   // 다른 탭이 쓰는 중이면 기다렸다가, 그 탭을 닫는 순간 여기서 열린다
+  let wait = setTimeout(() => { const m = document.createElement('p'); m.className = 'locked'; m.id = 'locked';
+    m.textContent = '블로그도우미가 다른 탭에서 열려 있어요. 그 탭에서 계속 쓰거나, 그 탭을 닫으면 여기서 바로 열려요.'; document.body.append(m); document.body.classList.add('waiting'); }, 300);
+  navigator.locks.request('blogdoumi', () => { clearTimeout(wait); $('#locked')?.remove(); document.body.classList.remove('waiting'); boot(); return new Promise(() => {}); });
+}
 else boot();
