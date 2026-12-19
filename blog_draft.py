@@ -204,6 +204,11 @@ def rules(info):
     return f"""[규칙]
 {signature(info)}
 - 문단은 2~4줄로 짧게.
+- 모든 사진·영상을 한 번씩 쓴다. 사진마다 그 사진 바로 아래 문단(media 번호)을 하나씩 두고 4~6문장으로 쓴다: 그 사진에 보이는 것 2~3문장 + 그 사진과 이어지는 작성자의 사실·느낌.
+  보이는 것은 하나하나 이름을 들어 구체적으로 (음식: 재료·토핑·국물이나 소스 색·면·그릇·곁들임 / 자리: 좌석 모양·칸막이·테이블 위 물건·벨 / 안내판·메뉴판: 읽을 수 있는 글자 내용). 사진만 두고 문단을 비우지 않는다.
+  사진이 8장보다 적으면 사진 문단을 특히 자세히 쓴다 (사진이 적어도 글이 짧아지지 않게).
+- 사진에 보이는 것과 사진 속 안내문·메뉴판 글자는 사실로 써도 된다 (외국어는 아는 만큼 우리말로 옮긴다). 사진 묘사는 보이는 모습(색·모양·양·놓인 자리)으로만 쓴다.
+- 맛·식감·느낌·경험은 작성자 말만 쓴다. 작성자가 말하지 않은 맛 평가("부드럽다", "느끼함이 없다", "속이 풀린다", "입맛에 맞다", "○○ 성지")와 가게 규칙·추가 요금은 만들지 않는다.
 - 작성자의 느낀 점을 중심으로 쓴다. 작성자가 겪지 않은 경험을 지어내지 않는다.
 - 느낀 점에 '질문: 답' 줄(예: "주문한 메뉴와 가격: 크림파스타 18,000원")이 있으면 작성자가 직접 답한 사실이다. 답 하나하나를 빠짐없이 알맞은 문단에 살려 자세히 쓴다.
 - 사진·정보로 알 수 없는 것(거리, 주차 요금, 웨이팅, 영업시간, 좌석 수, 재료 등)은 아예 꺼내지 않는다.
@@ -216,7 +221,7 @@ def rules(info):
 - 판매가·할인 여부는 쓰지 않는다. 작성자가 알려 준 가격만 "{when(info)}"을 붙여 쓴다.
 - "미쳤다·역대급·인생○○" 같은 과한 감탄, "~해 보았습니다!" 같은 광고 말투, 숫자 점수(별점·10점 만점)를 쓰지 않는다.
 - 다음 키워드를 제목과 본문에 자연스럽게 넣는다: {info.get("필수키워드") or "(없음)"}{extra_rules(info)}
-- 목표 길이는 공백 제외 {info.get("최소글자수") or 1500}자. 단, 모르는 내용으로 길이를 채우지 않는다. 쓸 내용이 부족하면 짧게 끝낸다.
+- 목표 길이는 공백 제외 {info.get("최소글자수") or 1500}자. 사진마다 보이는 것을 자세히 쓰고 작성자의 답을 하나하나 풀어 쓰면 닿는다. 모르는 내용(지어낸 경험·맛)으로 길이를 채우지는 않는다.
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
 {{"title": "제목", "blocks": [{{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
@@ -245,6 +250,7 @@ def signature(info):
   📍·🍽️ 처럼 내용을 소개하는 소제목은 이모지 뒤 이름 대신, 그 문단의 핵심 사실을 손님이 검색할 말로 쓴다 (20자 이내, 작성자가 말한 사실만).
   예) "📍 위치·분위기" → "📍 신바시점 웨이팅 15분 · 1인 칸막이석", "🍽️ 메뉴 이야기" → "🍽️ 돈코츠 라멘 맵기 5단계 맛". 쓸 사실이 없으면 원래 이름 그대로.
   '🤔 아쉬운 점', '✅ 한눈에 정리', '📝 솔직 한줄평' 은 이름을 바꾸지 않는다. 알 수 없는 내용의 소제목은 만들지 않는다.
+  소제목은 결론 문단을 뺀 사진 문단에도 단다 (위 순서대로 모든 소제목이 글에 한 번씩 나오게).
 - 이모지는 소제목 맨 앞과 '✅ 한눈에 정리'의 ✔ 줄에만 쓴다. 본문 문장에는 이모지를 넣지 않는다.
 - 친근한 존댓말("~했어요", "~더라고요"). {feel}을 글 전체에서 2~3번, 사진·느낀 점에 근거가 있을 때만 쓴다.
 - 글에 처음 나오는 사진(결론 문단에 붙는 사진)은 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진으로 고른다. 네이버 목록에 썸네일로 보인다. 외관·간판·메뉴판 사진은 그 내용 문단에 둔다.
@@ -649,15 +655,6 @@ def map_link(info):
 PLACE_MARK = "[장소 넣기"
 
 
-def place_spot(info):
-    """국내 가게 글은 주소·지도 링크 대신 네이버 [장소] 카드(지도·주소·전화가 한 상자)를 넣을 자리를 표시한다.
-    해외(네이버 장소 검색이 약함)·지도 링크를 붙여넣은 글·가게 이름이 없는 글은 예전처럼 주소·지도 줄."""
-    name = (info.get("대상") or "").strip()
-    if not name or map_url(info) or abroad(info) or not naver_map(info):
-        return ""
-    return f"{PLACE_MARK}: {name}] ← 네이버 글쓰기 위쪽 [장소] 버튼 → '{name}' 검색 → 추가. 이 줄은 지우세요"
-
-
 def when(info):
     """가격 기준 날짜: 글을 만드는 달 (가게·서비스에 간 글은 '방문 기준'). 1년 뒤 읽는 사람도 언제 가격인지 안다."""
     now = datetime.now()
@@ -760,25 +757,22 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
             used.add(m)
         cap = re.sub(r"^[▲\s]+", "", str(b.get("cap") or "")).strip()[:20] if m else ""
         blocks.append({"media": m, "text": text, **({"cap": cap} if cap else {})})
-    if fill_missing:
-        for m in range(1, n + 1):
-            if m not in used:
-                blocks.append({"media": m, "text": ""})
+    if fill_missing:   # AI 가 빠뜨린 사진은 마지막 사진 다음에 (한줄평 뒤로 밀리지 않게)
+        at = max((i + 1 for i, b in enumerate(blocks) if b["media"]), default=len(blocks))
+        blocks[at:at] = [{"media": m, "text": ""} for m in range(1, n + 1) if m not in used]
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     for b in blocks:
         b["text"] = tidy(b["text"])
-    blocks = [b for b in blocks if not b["text"].startswith(PLACE_MARK)]   # 고치기 때 AI 가 되돌려 준 자리 표시는 새로 붙인다
-    spot = place_spot(info)
-    if spot:
-        blocks.append({"media": None, "text": spot})
+    blocks = [b for b in blocks if not b["text"].startswith(PLACE_MARK)]   # 예전 초안의 [장소 넣기] 자리 표시는 지도 링크 줄로 바뀐다
+    name, url = map_link(info)   # 국내는 가게 이름으로 찾은 네이버 지도, 해외는 구글 지도 (사용자 결정 2026-12-19)
     return {
         "title": str(ai.get("title", "")).strip(),
         "notice": disclosure(info),
         "blocks": blocks,
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
-        "place": "" if spot else address(info),
-        "map": "" if spot else map_link(info)[1],
-        "mapName": "" if spot else map_link(info)[0],
+        "place": address(info),
+        "map": url,
+        "mapName": name,
         "hashtags": tags,
         "media": media,
     }
@@ -789,7 +783,7 @@ def used_media(draft):
     return [draft["media"][b["media"] - 1] for b in draft["blocks"] if b["media"]]
 
 
-UNTOLD = {"웨이팅": "웨이팅|줄|대기|기다", "재방문": "재방문|또|다시", "또 갈": "재방문|또|다시", "또 올": "재방문|또|다시"}
+UNTOLD = {"웨이팅": "웨이팅|줄|대기|기다", "재방문": "재방문|또|다시", "또 갈": "재방문|또|다시", "또 올": "재방문|또|다시", "다음번에": "재방문|또|다시|다음", "다시 들러": "재방문|또|다시", "다시 들르": "재방문|또|다시", "다시 방문": "재방문|또|다시", "다시 가고": "재방문|또|다시"}
 
 
 def untold(text, info):
