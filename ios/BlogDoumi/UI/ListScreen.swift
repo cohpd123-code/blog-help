@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
     @State private var serverAsk = false
     @State private var serverText = ""
     @State private var igSetup = false
+    @State private var instaText = ""
 
     var body: some View {
         content
@@ -27,6 +28,19 @@ import UniformTypeIdentifiers
                 if ok { url.stopAccessingSecurityScopedResource() }
             }
             .sheet(isPresented: $igSetup) { IgSetupView().environmentObject(store) }
+            .sheet(isPresented: Binding(get: { store.monthOpen != nil }, set: { if !$0 { store.monthOpen = nil } })) {
+                MonthSheet(ym: store.monthOpen ?? "").environmentObject(store)
+            }
+            .alert("블로그 글 끝 인스타 안내", isPresented: $store.myInstaOpen) {
+                TextField("@내계정", text: $instaText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("저장") { store.saveMyInsta(instaText) }
+                if !store.myInsta.isEmpty { Button("끄기", role: .destructive) { store.myInstaOff() } }
+                Button("닫기", role: .cancel) {}
+            } message: {
+                Text("넣으면 새 블로그 초안 끝에 '🎬 짧은 영상 후기는 인스타에도 올려요 → @내계정' 한 줄이 들어가요. 블로그 독자가 인스타도 팔로우하게 하는 길이에요. 인스타 프로필 링크에는 내 블로그 주소를 넣어 두세요.")
+            }
             .alert("서버 주소", isPresented: $serverAsk) {
                 TextField("https://", text: $serverText)
                     .keyboardType(.URL)
@@ -87,6 +101,12 @@ import UniformTypeIdentifiers
                 }
                 Button { store.myStyleOpen = true } label: {
                     Label(store.myStyle.isEmpty ? "내 말투 배우기" : "내 말투 ✓", systemImage: "text.quote")
+                }
+                Button {
+                    instaText = !store.myInsta.isEmpty ? store.myInsta : (store.igOn ? "@" + store.igUser : "")
+                    store.myInstaOpen = true
+                } label: {
+                    Label(store.myInsta.isEmpty ? "글 끝 인스타 안내" : "글 끝 \(store.myInsta)", systemImage: "link")
                 }
                 Button { store.openPrivacy() } label: { Label("개인정보 처리방침", systemImage: "hand.raised") }
             } label: {
@@ -155,7 +175,7 @@ import UniformTypeIdentifiers
         let done: [Post] = store.posts.filter { !$0.url.isEmpty }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
         let open: Bool = doneOpen ?? doing.isEmpty
         List {
-            if store.update != nil || store.expireDays != nil || store.serverDown {
+            if store.update != nil || store.expireDays != nil || store.serverDown || store.tooOld {
                 Section {
                     VStack(spacing: 12) {
                         TopCards()
@@ -164,6 +184,9 @@ import UniformTypeIdentifiers
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+            }
+            if !done.isEmpty {   // G-02 발행 리듬 (발행한 글이 있을 때만)
+                Section { RhythmBoard() }
             }
             if !doing.isEmpty {
                 Section {
@@ -238,6 +261,7 @@ import UniformTypeIdentifiers
                 Text(verbatim: chan).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 8)
                 if let d = Rules.dday(post, today: Date()) { DdayBadge(n: d) }
+                ViewsBadge(post: post)
             }
             layout {
                 thumb
@@ -340,6 +364,19 @@ import UniformTypeIdentifiers
     @EnvironmentObject var store: Store
 
     var body: some View {
+        if store.tooOld && store.update == nil {   // F-02 (새 버전 카드가 있으면 그 카드에 한 줄로)
+            ListCard(icon: "exclamationmark.arrow.triangle.2.circlepath", iconColor: Theme.warn, title: "앱을 업데이트해 주세요",
+                     lines: ["지금 앱은 서버와 맞지 않아 일부 기능이 안 될 수 있어요. "
+                             + (AppInfo.sideloaded ? "SideStore 를 열어 먹놀키를 [새로고침]하거나 업데이트해 주세요." : "앱스토어(또는 TestFlight)에서 업데이트해 주세요.")],
+                     bg: Color.yellow.opacity(0.22)) {
+                if AppInfo.sideloaded {
+                    Button("SideStore 열기") { store.openSideStore("SideStore 앱을 열어 [My Apps]에서 먹놀키를 업데이트하거나 [새로고침]해 주세요") }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
+                }
+            }
+        }
         if let n = store.expireDays {
             ListCard(icon: "clock.badge.exclamationmark", iconColor: Color.orange, title: "\(n)일 뒤 앱 서명이 끝나요",
                      lines: ["SideStore 를 열어 먹놀키를 [새로고침]해 주세요. 혹시 몰라 먼저 백업을 받아 두면 안전해요."],
@@ -356,7 +393,8 @@ import UniformTypeIdentifiers
         }
         if let u = store.update {
             ListCard(icon: "arrow.down.app", iconColor: Theme.ink, title: "새 버전 \(u.name)이 나왔어요",
-                     lines: u.notes.prefix(3).map { "• " + $0 }, foot: "쓰던 글은 그대로 남아요") {
+                     lines: (store.tooOld ? ["지금 앱은 서버와 맞지 않아 일부 기능이 안 될 수 있어요. 업데이트해 주세요"] : [])
+                        + u.notes.prefix(3).map { "• " + $0 }, foot: "쓰던 글은 그대로 남아요") {
                 Button { store.openSideStore() } label: { Text("SideStore에서 업데이트") }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)

@@ -11,6 +11,7 @@ import SwiftUI
             DraftNotes(post: post, draft: draft)
             WarnBox(post: post, draft: draft).coach("warns")
             ReelStage(post: post, draft: draft)
+            if !(draft.hooks ?? []).isEmpty { HookCard(draft: draft) }
             ScenesCard(post: post, draft: draft)
             if !draft.notice.isEmpty {
                 NoticeBox(caption: "캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", lines: draft.notice)
@@ -80,6 +81,32 @@ import SwiftUI
     }
 }
 
+// R-01 첫 장면 훅 고르기: 고르면 첫 장면 자막이 되고 서버가 다시 검사 (AI 안 씀)
+@MainActor private struct HookCard: View {
+    @EnvironmentObject var store: Store
+    let draft: Draft
+
+    var body: some View {
+        let first: String = draft.blocks.first?.text ?? ""
+        VStack(alignment: .leading, spacing: 8) {
+            Text("첫 장면 훅 고르기 (영상 첫 1~2초에 크게)").font(.headline)
+            Flow(spacing: 8) {
+                ForEach(draft.hooks ?? [], id: \.self) { x in
+                    if x == first {
+                        Button(x) { store.pickHook(x) }.buttonStyle(.ink).accessibilityAddTraits(.isSelected)
+                    } else {
+                        Button(x) { store.pickHook(x) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    }
+                }
+            }
+            .disabled(store.cur?.job != nil)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+    }
+}
+
 // 영상에 들어가는 정보: 📍 위치 칩 · 마지막 정보 카드 (웹 reelPaper 와 같은 문구)
 private struct InReelCard: View {
     let draft: Draft
@@ -91,7 +118,7 @@ private struct InReelCard: View {
                 Text(verbatim: "📍 위치 칩 (둘째 장면): \(pin)").font(.body).fixedSize(horizontal: false, vertical: true)
             }
             if let rows = draft.card, !rows.isEmpty {
-                Text(verbatim: "마지막 정보 카드 (1.5초): " + rows.map { (r: [String]) -> String in r.prefix(2).joined(separator: " ") }.joined(separator: " · "))
+                Text(verbatim: "마지막 정보 카드 (\(String(Rules.CARD_SEC))초): " + rows.map { (r: [String]) -> String in r.prefix(2).joined(separator: " ") }.joined(separator: " · "))
                     .font(.body).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -158,7 +185,7 @@ private struct CaptionCard: View {
         let sec: Double = (b.sec ?? 0) == 0 ? 2 : (b.sec ?? 2)
         let secText: String = sec == sec.rounded() ? String(Int(sec)) : String(sec)
         let media: String = b.media.map { String($0) } ?? ""
-        return "장면 \(i + 1) · \(kindOf(draft, b)) \(media) · \(secText)초"
+        return "장면 \(i + 1) · \(kindOf(draft, b)) \(media) · \(secText)초" + ((b.start ?? 0) != 0 ? " · \(sec2(b.start ?? 0))초부터" : "")
     }
 
     @ViewBuilder private func thumb(_ b: Block) -> some View {
@@ -175,12 +202,20 @@ private struct CaptionCard: View {
         }
     }
 
+    private func sec2(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
+
     private var tools: some View {
         let n: Int = i + 1
+        let video: Bool = sourceOf(post, draft, draft.blocks[i])?.kind == "영상"
         return Flow(spacing: 8) {
             Button("자막 짧게") { store.ask("장면 \(n) 자막 더 짧게") }
             Button("다르게 쓰기") { store.ask("장면 \(n) 자막 다른 표현으로") }
             Button("더 길게 보여 주기") { store.ask("장면 \(n) 1초 더 길게") }
+            if video {   // R-03 영상 장면을 몇 초부터 쓸지
+                Text(verbatim: "시작 \(sec2(draft.blocks[i].start ?? 0))초").font(.subheadline).monospacedDigit().frame(minHeight: 44)
+                Button("−1초") { store.shiftStart(i, by: -1) }.accessibilityLabel(Text("시작 1초 앞으로"))
+                Button("+1초") { store.shiftStart(i, by: 1) }.accessibilityLabel(Text("시작 1초 뒤로"))
+            }
             Button("직접 말하기") { store.prefill("장면 \(n) ") }
             Button(role: .destructive) { store.cut(i, text: false) } label: { Label("이 장면 빼기", systemImage: "xmark") }
         }

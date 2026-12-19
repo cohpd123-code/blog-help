@@ -100,6 +100,9 @@ import UIKit
                         if let m = store.igMsg {
                             ProgressView().frame(maxWidth: .infinity)
                             Text(verbatim: m).font(.subheadline)
+                        } else {   // B-05 올리기가 끊겼으면 다시 올리기 전에 확인 (두 번 올라가지 않게)
+                            Button("올라갔는지 확인") { store.igCheck() }
+                                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
                         }
                     }
                 }

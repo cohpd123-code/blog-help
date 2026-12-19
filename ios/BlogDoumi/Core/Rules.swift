@@ -47,12 +47,14 @@ enum Rules {
         ("제목키워드", "제목에 꼭 넣을 키워드", "쉼표로 구분"),
         ("영상필수", "영상 필수", "필수면 예"),
         ("금지사항", "가이드 금지 사항", "예) 다른 업체 언급 금지"),
-        ("계정태그", "인스타 계정 태그", "예) @pangyo_pasta (가이드에 있으면 채워져요)")]
+        ("계정태그", "인스타 계정 태그", "예) @pangyo_pasta (가이드에 있으면 채워져요)"),
+        ("필수첨부", "가이드 필수 첨부", "예) 지도, 배너 (올리기 창에서 넣었는지 체크해요)"),
+        ("사용기간", "써 본 기간", "예) 3개월 (알면 제목·소제목에 들어가요)")]
     static let BLOG_ONLY = ["최소글자수", "키워드횟수", "제목키워드"]
     static let SHOW: [(type: String, keys: [String])] = [
-        ("체험단", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "지도", "금지사항"]),
-        ("제품리뷰", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "금지사항"]),
-        ("쿠팡", ["쿠팡링크", "제공받은것"]),
+        ("체험단", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "필수첨부", "지도", "금지사항"]),
+        ("제품리뷰", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "필수첨부", "금지사항"]),
+        ("쿠팡", ["쿠팡링크", "사용기간", "제공받은것"]),
         ("내돈내산", ["지도", "필수키워드", "필수해시태그", "제공받은것"])]
     /// 분야 = 블로그 카테고리 (웹 AREAS·ALIAS·FOOD·PLACES, 카테고리안_V01.md)
     static let AREAS = ["맛집", "카페·디저트", "아기랑 맛집", "아이랑 갈 곳", "육아템", "육아 일상", "제품", "뷰티", "다이빙", "골프"]
@@ -258,7 +260,7 @@ enum Rules {
         return Int(total.rounded(.toNearestOrAwayFromZero))
     }
 
-    static let CARD_SEC = 1.5   // 마지막 정보 카드 (릴스디벨롭안_V01, 웹 CARD_SEC)
+    static let CARD_SEC = 2.2   // 마지막 정보 카드 (R-03: 1.5초는 다 읽기 전에 지나가서 2.2초, 웹 CARD_SEC)
 
     // 숫자 강조 조각 (웹 numParts): 숫자(5, 18,000, 7:30) + 단위 2글자까지. 끝 두 글자가 한글이고 마지막이 조사면 뺀다
     // → '5단계라' 는 '5단계' 만 노랑. (조각, 노랑?) 목록
@@ -297,7 +299,8 @@ enum Rules {
         return (done, now)
     }
 
-    static func trackNote(_ p: Post) -> String {   // 굵게 = **…**
+    static func trackNote(_ p: Post, now ms: Int = Int(Date().timeIntervalSince1970 * 1000)) -> String {   // 굵게 = **…**
+        if needViews(p, now: ms) { return "발행 7일이 지났어요 — [\(upTo(p))에 올리기] 창 맨 아래에 **조회수**를 적어 주세요" }   // G-01
         if let j = p.job {
             return "**\(JOB[j.kind] ?? "")**" + (j.msg.isEmpty ? "" : " — " + cutNote(j.msg))
         }
@@ -500,8 +503,19 @@ enum Rules {
     }
 
     static func exportCaption(_ d: Draft) -> String {   // 표시 문구가 캡션 첫 줄 ('더 보기' 전)
-        var lines = d.notice
-        if let c = d.caption { lines.append(c) }
+        // 표시 문구가 한 줄이고 캡션 첫 줄이 있으면 '[광고] … · 핵심 한 줄' 로 합침 (60자 이하일 때만, 웹 T4·R-01)
+        let cu = (d.caption ?? "").unicodeScalars
+        let nl: String.UnicodeScalarView.Index? = cu.firstIndex(of: "\n")
+        let first: String = jsTrim(String(String.UnicodeScalarView(cu[..<(nl ?? cu.endIndex)])))
+        let rest: String = nl.map { String(String.UnicodeScalarView(cu[cu.index(after: $0)...])) } ?? ""
+        let lead: String = d.notice.count == 1 && !first.isEmpty ? d.notice[0] + " · " + first : ""
+        var lines: [String]
+        if !lead.isEmpty && lead.utf16.count <= 60 {
+            lines = [lead, rest]
+        } else {
+            lines = d.notice
+            if let c = d.caption { lines.append(c) }
+        }
         lines.append("")
         if let a = d.account { lines.append(a) }
         if let p = d.place { lines.append(p.isEmpty ? "" : "📍 위치: " + p) }
@@ -620,12 +634,136 @@ enum Rules {
     }
 
     /// 서버로 보내는 info (저장 안 함). mine = 내 예전 글에서 배운 말투 (웹 내글말투, 서버가 블로그에만 씀)
-    static func infoFor(_ p: Post, style: [String], mine: String = "") -> Info {
+    static func infoFor(_ p: Post, style: [String], mine: String = "", insta: String = "") -> Info {
         var i = p.info
         i["한줄평"] = feeling(p)
         i["말투"] = style.joined(separator: ", ")
         i["내글말투"] = mine
+        i["방문일"] = p.media.map { $0.t }.filter { !$0.isEmpty }.sorted().first ?? ""   // 가장 이른 사진 촬영 시각 → '…방문 기준' (B-03)
+        i["내인스타"] = insta   // 블로그 글 끝 인스타 안내 줄 (G-04, 꺼 두면 빈칸)
         return i
+    }
+
+    // ---------- 8.5 묶음: 필수 첨부·발행 리듬·월간 돌아보기·포트폴리오·결과 보고 (웹 app.js 와 글자까지 같게, golden 으로 검사) ----------
+    /// 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이, 웹 kst)
+    static func kst(_ ms: Int) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date(timeIntervalSince1970: Double(ms + 32_400_000) / 1000))
+    }
+
+    /// 가이드 칸 값이 '예'인가 (웹 yesOf: 빈칸·아니오·없음·해당 없음·-·x 는 아님)
+    static func yesOf(_ v: String) -> Bool {
+        let t = jsTrim(v)
+        return !t.isEmpty && t.range(of: "^(아니|없|해당\\s*없|-|x$)", options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
+    /// 가이드 필수 첨부 (B-04): '필수첨부' 칸을 , ， 、 · / 와 '및' 으로 나누고 영상 필수면 '영상'. 겹치면 하나만
+    static func attachList(_ i: Info) -> [String] {
+        let src: String = i["필수첨부"]
+        var parts: [String] = []
+        if let re = try? NSRegularExpression(pattern: "\\s*[,，、·/]\\s*|\\s+및\\s+") {
+            let ns = src as NSString
+            var last = 0
+            for m in re.matches(in: src, range: NSRange(location: 0, length: ns.length)) {
+                parts.append(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+                last = m.range.location + m.range.length
+            }
+            parts.append(ns.substring(from: last))
+        }
+        var out: [String] = []
+        for x in parts.map(jsTrim) + (yesOf(i["영상필수"]) ? ["영상"] : []) where !x.isEmpty && !out.contains(x) { out.append(x) }
+        return out
+    }
+
+    static func published(_ p: Post) -> Bool { !p.url.isEmpty && (p.doneAt ?? 0) != 0 }
+    private static func kstDay(_ ms: Int) -> Int { Int((Double(ms + 32_400_000) / 86_400_000).rounded(.down)) }
+
+    struct Rhythm: Equatable {
+        var week: Int                 // 이번 주(월요일부터, 한국 날짜) 발행 수
+        var last: [String: String]    // 분야 → 마지막 발행일
+        var gap: Int?                 // 마지막 발행 뒤 지난 날 (발행 글이 없으면 nil)
+        var warn: Bool                // 14일 이상 비었음
+    }
+    /// G-02 발행 리듬 (웹 rhythm)
+    static func rhythm(_ list: [Post], now: Int) -> Rhythm {
+        let today = kstDay(now), monday = today - (today + 3) % 7
+        let pub = list.filter(published)
+        var last: [String: Int] = [:]
+        for p in pub {
+            let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info), t = p.doneAt ?? 0
+            if t > (last[a] ?? 0) { last[a] = t }
+        }
+        let latest: Int = pub.map { $0.doneAt ?? 0 }.max() ?? 0
+        let gap: Int? = latest != 0 ? today - kstDay(latest) : nil
+        return Rhythm(week: pub.filter { kstDay($0.doneAt ?? 0) >= monday }.count,
+                      last: last.mapValues(kst), gap: gap, warn: (gap ?? 0) >= 14)
+    }
+
+    struct MonthRow: Equatable { var area: String; var n: Int; var views: Int }
+    struct Monthly: Equatable {
+        var rows: [MonthRow]          // 그달 처음 나온 분야 순서
+        var n: Int, views: Int, coupang: Int, apply: Int, picked: Int
+        var rate: Int?                // 선정률 % (신청이 0 이면 nil)
+        var focus: String             // 다음 달 집중 분야 한 줄
+    }
+    private static func jsNum(_ s: String?) -> Int {   // 웹 +v || 0
+        guard let s = s, let d = Double(jsTrim(s)), d.isFinite else { return 0 }
+        return Int(d)
+    }
+    /// G-05 월간 돌아보기 (웹 monthly). extra = 직접 적은 {coupang, apply, picked}, ym = 'YYYY-MM'
+    static func monthly(_ list: [Post], extra: [String: String]?, ym: String) -> Monthly {
+        var rows: [MonthRow] = []
+        for p in list where published(p) && kst(p.doneAt ?? 0).hasPrefix(ym + "-") {
+            let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info), v = p.stats?.views ?? 0
+            if let k = rows.firstIndex(where: { $0.area == a }) { rows[k].n += 1; rows[k].views += v }
+            else { rows.append(MonthRow(area: a, n: 1, views: v)) }
+        }
+        var best: MonthRow? = nil   // 글당 조회수가 가장 높은 분야 (같으면 먼저 나온 것)
+        for r in rows where r.views != 0 {
+            if let b = best, Double(r.views) / Double(r.n) <= Double(b.views) / Double(b.n) { continue }
+            best = r
+        }
+        let n = rows.reduce(0) { $0 + $1.n }, views = rows.reduce(0) { $0 + $1.views }
+        let apply = jsNum(extra?["apply"]), picked = jsNum(extra?["picked"])
+        let focus: String = best.map { "다음 달은 글당 조회수가 가장 높은 '\($0.area)' 분야를 한 편 더 써 보세요" }
+            ?? (n > 0 ? "발행 7일 뒤 조회수를 적으면 잘 되는 분야를 골라 드려요" : "이번 달 발행한 글이 아직 없어요")
+        return Monthly(rows: rows, n: n, views: views, coupang: jsNum(extra?["coupang"]), apply: apply, picked: picked,
+                       rate: apply != 0 ? Int((Double(picked) / Double(apply) * 100).rounded()) : nil, focus: focus)
+    }
+
+    /// G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개, 웹 portfolio)
+    static func portfolio(_ list: [Post]) -> String {
+        let pub = list.enumerated().filter { !$0.element.url.isEmpty }
+            .sorted { ($0.element.doneAt ?? 0) != ($1.element.doneAt ?? 0) ? ($0.element.doneAt ?? 0) > ($1.element.doneAt ?? 0) : $0.offset < $1.offset }
+            .prefix(10).map { $0.element }
+        let rows: [String] = pub.map { (p: Post) -> String in
+            let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info)
+            let t: String = !(p.draft?.title ?? "").isEmpty ? (p.draft?.title ?? "") : p.info["대상"]
+            let v: String = (p.stats?.views ?? 0) != 0 ? " (조회 \(p.stats?.views ?? 0))" : ""
+            return "- \(a) · \(t)\(v)\n  \(p.url)"
+        }
+        return (["[최근 리뷰]"] + rows).joined(separator: "\n")
+    }
+
+    /// G-03 업체에 보내는 결과 보고 문구 (보내기는 직접, 웹 resultReport)
+    static func resultReport(_ p: Post) -> String {
+        let plat: String = p.info["플랫폼"]
+        var lines: [String] = ["안녕하세요. \(plat.isEmpty ? "" : plat + " ")체험단으로 \(p.info["대상"]) 리뷰를 발행했어요.", "글 주소: \(p.url)"]
+        if let t = p.doneAt, t != 0 { lines.append("발행일: " + kst(t)) }
+        if let v = p.stats?.views, v != 0 {
+            lines.append("조회수: \(v)" + ((p.stats?.at ?? 0) != 0 ? " (\(kst(p.stats?.at ?? 0)) 기준)" : ""))
+        }
+        lines.append("좋은 기회 주셔서 감사합니다.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// 발행 7일이 지났는데 조회수를 안 적은 글 (G-01, 웹 needViews)
+    static func needViews(_ p: Post, now: Int) -> Bool {
+        published(p) && now - (p.doneAt ?? 0) > 7 * 86_400_000 && (p.stats?.views ?? 0) == 0
     }
 
     // ---------- 가이드 결과로 칸 채우기 (화면명세 4장 finish guide) ----------

@@ -44,9 +44,9 @@ enum Reel {
         // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 26% 또는 60%, 광고 93u)
         let b: Block? = (i >= 0 && i < d.blocks.count) ? d.blocks[i] : nil
         let sub = b?.text ?? ""
-        let cover = i == 0 && !d.title.isEmpty && !(!sub.isEmpty && same(sub, d.title))
+        let cover = i == 0 && !d.title.isEmpty && sub.isEmpty   // 첫 장면은 훅 하나만 크게 (R-01). 훅 자막이 없을 때만 커버 문구
         if cover {
-            box(d.title, y: H * 0.24, size: 26, bg: .white, fg: dark)                      // 커버 문구 (첫 자막과 같은 말이면 생략)
+            box(d.title, y: H * 0.24, size: 26, bg: .white, fg: dark)
         }
         let a: CGFloat = i == 0 ? 1 : min(1, CGFloat(t / 0.25))                             // 둘째 장면부터 0.25초 동안 떠오름
         let key = "\(i)|\(sub)|\(d.title)|\(b?.media ?? 0)"
@@ -61,6 +61,9 @@ enum Reel {
 
     private static let ink = UIColor(red: 0x16 / 255.0, green: 0x18 / 255.0, blue: 0x1B / 255.0, alpha: 1)
     private static let yellow = UIColor(red: 1, green: 0xE1 / 255.0, blue: 0x4D / 255.0, alpha: 1)
+
+    // 화면 아래쪽(45% 아래)은 인스타 오른쪽 버튼 줄(좋아요·댓글)이 가려서 그만큼 폭을 뺀다 (R-03, 웹 SIDE)
+    private static func side(_ y: CGFloat) -> CGFloat { y > H * 0.45 ? 44 * u : 0 }
 
     // 글자를 y 가운데에. 폭이 maxW 를 넘으면 가로로 눌러 넣는다 (canvas fillText 의 maxWidth). maxW <= 0 이면 안 그림
     private static func text(_ s: NSAttributedString, x: CGFloat, y: CGFloat, maxW: CGFloat, center: Bool) {
@@ -89,19 +92,20 @@ enum Reel {
     private static func pill(_ txt: String, y: CGFloat, a: CGFloat) {
         faded(a) {
             let s = NSAttributedString(string: txt, attributes: [.font: UIFont.systemFont(ofSize: 15 * u, weight: .heavy), .foregroundColor: ink])
-            let w: CGFloat = min(W - 48 * u, s.size().width + 26 * u)
+            let ww: CGFloat = W - side(y)
+            let w: CGFloat = min(ww - 48 * u, s.size().width + 26 * u)
             if let g = UIGraphicsGetCurrentContext() {
                 g.saveGState()
                 g.setShadow(offset: .zero, blur: 4 * u, color: UIColor(white: 0, alpha: 0.25).cgColor)   // 웹 shadowBlur 8u (say 와 같은 절반 환산)
                 UIColor(white: 1, alpha: 0.95).setFill()
-                UIBezierPath(roundedRect: CGRect(x: (W - w) / 2, y: y - 16 * u, width: w, height: 32 * u), cornerRadius: 16 * u).fill()
+                UIBezierPath(roundedRect: CGRect(x: (ww - w) / 2, y: y - 16 * u, width: w, height: 32 * u), cornerRadius: 16 * u).fill()
                 g.restoreGState()
             }
-            text(s, x: W / 2, y: y + u, maxW: W - 64 * u, center: true)
+            text(s, x: ww / 2, y: y + u, maxW: ww - 64 * u, center: true)
         }
     }
 
-    // ---------- 마지막 정보 카드 1.5초 (웹 reelCard): 마지막 장면 사진을 어둡게 + 노란 띠 + [이름, 값] 줄 ----------
+    // ---------- 마지막 정보 카드 2.2초 (웹 reelCard): 마지막 장면 사진을 어둡게 + 노란 띠 + [이름, 값] 줄 ----------
     private static func card(_ d: Draft, src: CGImage?, t: Double) {
         let a: CGFloat = min(1, CGFloat(t / 0.25))
         if let src = src, src.width > 0, src.height > 0 {
@@ -127,13 +131,14 @@ enum Reel {
                 let y: CGFloat = H * 0.25 + CGFloat(j) * gap
                 text(NSAttributedString(string: row.first ?? "", attributes: nameAttrs), x: 36 * u, y: y, maxW: .greatestFiniteMagnitude, center: false)
                 var x: CGFloat = 100 * u
+                let r: CGFloat = W - 36 * u - side(y)
                 for (part, hi) in Rules.numParts(row.count > 1 ? row[1] : "") {
                     let s = NSAttributedString(string: part, attributes: [.font: valFont, .foregroundColor: hi ? yellow : UIColor.white])
-                    text(s, x: x, y: y, maxW: W - 36 * u - x, center: false)
+                    text(s, x: x, y: y, maxW: r - x, center: false)
                     x += s.size().width
                 }
                 UIColor(white: 1, alpha: 0.18).setFill()
-                UIBezierPath(rect: CGRect(x: 36 * u, y: y + 22 * u, width: W - 72 * u, height: max(1, u / 2))).fill()
+                UIBezierPath(rect: CGRect(x: 36 * u, y: y + 22 * u, width: r - 36 * u, height: max(1, u / 2))).fill()
             }
         }
         if ad { badge() }                                                                     // [광고] 는 카드 장면에도
@@ -217,7 +222,8 @@ enum Reel {
     // ---------- 자막 글씨 (웹 say): 상자 없이 900 굵기 흰 글씨 + 검은 테두리·그림자, 숫자+단위(Rules.numParts)는 노랑 ----------
     // 25u → 21u 까지 줄이고, 그래도 길면 띄어쓰기에서 두 줄(긴 쪽이 가장 짧게), 그래도 넘으면 글자 단위. 자막 높이를 돌려줌 (위치 칩 자리)
     @discardableResult private static func say(_ txt: String, y: CGFloat, a: CGFloat) -> CGFloat {
-        let maxW: CGFloat = W - 64 * u
+        let ww: CGFloat = W - side(y)
+        let maxW: CGFloat = ww - 64 * u
         var size: CGFloat = 25 * u
         func font() -> UIFont { UIFont.systemFont(ofSize: size, weight: .black) }
         func wid(_ s: String) -> CGFloat { NSAttributedString(string: s, attributes: [.font: font()]).size().width }
@@ -235,7 +241,7 @@ enum Reel {
         shadow.shadowColor = UIColor(white: 0, alpha: 0.55 * a); shadow.shadowBlurRadius = 5 * u; shadow.shadowOffset = .zero
         for (k, line) in lines.enumerated() {
             let yy: CGFloat = y + (CGFloat(k) - CGFloat(lines.count - 1) / 2) * lh
-            var x: CGFloat = (W - wid(line)) / 2
+            var x: CGFloat = (ww - wid(line)) / 2
             for (part, hi) in Rules.numParts(line) {
                 let stroke = NSAttributedString(string: part, attributes: [.font: f, .strokeColor: UIColor(white: 0, alpha: 0.88 * a),
                                                                            .strokeWidth: 5 * u / size * 100, .shadow: shadow])
@@ -276,7 +282,7 @@ enum Reel {
         a.draw(at: CGPoint(x: 36 * u - ts.width / 2, y: 105.5 * u - ts.height / 2))
     }
 
-    // ---------- MP4 (H.264, 720×1280, 30fps, 6Mbps, 소리 없음) ----------
+    // ---------- MP4 (H.264, 720×1280, 30fps, 6Mbps). 영상 장면은 그 영상의 현장음을 같은 자리에 (R-02) ----------
     // sources 는 d.media 순서(초안 사진 번호 b.media 가 1부터 가리킴, Store.reelSave 와 같음). 못 찾은 사진은 nil.
     // progress 는 배경에서 불림(퍼센트가 바뀔 때만).
     static func makeMP4(_ d: Draft, sources: [MediaItem?], name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
@@ -305,6 +311,7 @@ enum Reel {
         let total: Int = max(1, counts.reduce(0, +) + cardN)
         var frame = 0
         var lastPct = -1
+        var clips: [SoundClip] = []   // 영상 장면의 소리 구간 (영상 다 만든 뒤 합침)
 
         func put(_ i: Int, _ src: CGImage?, _ isVideo: Bool, _ t: Double, _ sec: Double) async throws {
             var pb: CVPixelBuffer? = nil
@@ -334,7 +341,10 @@ enum Reel {
                 var m: MediaItem? = nil
                 if let no = b.media, no >= 1, no <= sources.count { m = sources[no - 1] }
                 if let m = m, m.kind == "영상" {
-                    lastSrc = try await videoScene(m, scene: i, frames: n, sec: sec, put: put)
+                    let at: Double = Double(frame) / 30
+                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: b.start ?? 0, put: put)
+                    lastSrc = r.last
+                    clips.append(SoundClip(url: Disk.url(m.file), from: r.start, len: Double(n) / 30, at: at))
                 } else {
                     var src: CGImage? = nil
                     if let m = m { src = await MediaTools.cgImage(m, maxSide: 1920) }   // 사진은 한 번만 읽음
@@ -350,13 +360,58 @@ enum Reel {
         input.markAsFinished()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in writer.finishWriting { c.resume() } }
         guard writer.status == .completed else { throw ReelFail() }
+        if !clips.isEmpty, let mixed = await addSound(url, clips: clips) {   // 실패하면 소리 없는 영상 그대로
+            try? FileManager.default.removeItem(at: url)
+            if (try? FileManager.default.moveItem(at: mixed, to: url)) != nil { return url }
+            return mixed
+        }
         return url
     }
 
+    struct SoundClip { let url: URL; let from: Double; let len: Double; let at: Double }
+
+    // 영상만 있는 MP4 에 각 영상 장면의 소리 [from, from+len] 를 장면 시작 시각(at)에 넣어 새 파일로 (R-02 현장음).
+    // 스피커로 재생하지 않고 파일에만 넣는다. 소리 트랙이 없거나 내보내기가 실패하면 nil
+    private static func addSound(_ video: URL, clips: [SoundClip]) async -> URL? {
+        let comp = AVMutableComposition()
+        let base = AVURLAsset(url: video)
+        guard let vt = try? await base.loadTracks(withMediaType: .video).first,
+              let vDur = try? await base.load(.duration),
+              let cv = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+              (try? cv.insertTimeRange(CMTimeRange(start: .zero, duration: vDur), of: vt, at: .zero)) != nil,
+              let ca = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        else { return nil }
+        var end = CMTime.zero
+        for c in clips {
+            let a = AVURLAsset(url: c.url)
+            guard let at = try? await a.loadTracks(withMediaType: .audio).first,
+                  let d = try? await a.load(.duration) else { continue }
+            let len = min(c.len, CMTimeGetSeconds(d) - c.from)
+            guard len > 0.05 else { continue }
+            let pos = CMTime(seconds: c.at, preferredTimescale: 600)
+            if pos > end { ca.insertEmptyTimeRange(CMTimeRange(start: end, end: pos)); end = pos }   // 사진 장면은 무음
+            let range = CMTimeRange(start: CMTime(seconds: c.from, preferredTimescale: 600), duration: CMTime(seconds: len, preferredTimescale: 600))
+            if (try? ca.insertTimeRange(range, of: at, at: end)) != nil { end = end + range.duration }
+        }
+        guard end > .zero else { return nil }
+        let out = Disk.tempURL("sound.mp4")
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] {   // 소리 형식이 섞여 통과가 안 되면 다시 인코딩
+            guard let ex = AVAssetExportSession(asset: comp, presetName: preset) else { continue }
+            try? FileManager.default.removeItem(at: out)
+            ex.outputURL = out
+            ex.outputFileType = .mp4
+            ex.timeRange = CMTimeRange(start: .zero, duration: vDur)
+            await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in ex.exportAsynchronously { k.resume() } }
+            if ex.status == .completed { return out }
+        }
+        return nil
+    }
+
     // 영상 장면: 30fps 로 한 장씩 뽑아 그대로 쓴다 (3.6 B-06: 예전엔 15fps 로 뽑아 두 번씩 써서 끊겨 보였음).
-    // 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8). 마지막으로 쓴 그림을 돌려줌
-    private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double,
-                                   put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws -> CGImage? {
+    // start 초부터 (R-03, 웹 currentTime = max(0, min(start, duration - sec))). 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8).
+    // 마지막으로 쓴 그림과 실제 시작 초를 돌려줌 (현장음을 같은 구간에서 가져오게)
+    private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double, start: Double,
+                                   put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws -> (last: CGImage?, start: Double) {
         let asset = AVURLAsset(url: Disk.url(m.file))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
@@ -364,10 +419,11 @@ enum Reel {
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)   // 반 프레임: 이웃 프레임과 겹치지 않게
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
         let dur: Double = (try? await asset.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0
+        let st: Double = dur.isFinite ? max(0, min(start.isFinite ? start : 0, dur - sec)) : 0
         var times: [CMTime] = []
         for j in 0..<n {
-            let t = Double(j) / 30
-            if dur.isFinite && t < dur { times.append(CMTime(value: CMTimeValue(j), timescale: 30)) }
+            let t = st + Double(j) / 30
+            if dur.isFinite && t < dur { times.append(CMTime(seconds: t, preferredTimescale: 600)) }
         }
         var last: CGImage? = nil
         var k = 0
@@ -387,6 +443,6 @@ enum Reel {
             try await put(i, last, true, Double(k) / 30, sec)
             k += 1
         }
-        return last
+        return (last, st)
     }
 }

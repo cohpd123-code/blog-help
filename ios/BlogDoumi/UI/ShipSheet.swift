@@ -73,6 +73,7 @@ import UIKit
                 ShipCaptionStep(post: p)
                 ShipIgStep(post: p)
                 ShipInstaStep(post: p, draft: d)
+                ShipAttachStep(post: p, n: 5)
                 ShipURLStep(post: p, reels: true)
             }
         } else {
@@ -80,6 +81,7 @@ import UIKit
                 ShipPhotoStep(post: p, draft: d)
                 ShipTitleStep(post: p, draft: d)
                 ShipBodyStep(post: p)
+                ShipAttachStep(post: p, n: 4)
                 ShipURLStep(post: p, reels: false)
             }
         }
@@ -436,7 +438,9 @@ private struct ShipWarnLines: View {
         let done = !post.url.isEmpty
         let title = reels ? (done ? "게시 완료" : "릴스 주소 넣기") : (done ? "발행 완료" : "글 주소 넣기")
         let keep = Rules.GUIDE.contains(post.info["유형"]) ? " 체험단 사이트에 낼 주소로 보관돼요." : ""
-        ShipStep(reels ? 5 : 4, done: done, title: title) {
+        let n: Int = (reels ? 5 : 4) + (Rules.attachList(post.info).isEmpty ? 0 : 1)   // 필수 첨부 단계가 있으면 한 칸 뒤로
+        let paid: Bool = !(post.draft?.notice ?? []).isEmpty && post.info["유형"] != "쿠팡"
+        ShipStep(n, done: done, title: title) {
             ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "발행한 뒤 글 주소를 복사해 와요.") + keep)
             field
             Flow(spacing: 8) {
@@ -446,10 +450,17 @@ private struct ShipWarnLines: View {
                 if let label = siteLabel {
                     ShipSheet.act(label, icon: "arrow.up.right.square", strong: true) { store.submit() }
                 }
+                if reels && !done && store.igOn {   // B-05 올리기가 끊겼을 때 정말 올라갔는지
+                    ShipSheet.act("올라갔는지 확인", icon: nil, strong: false) { store.igCheck() }
+                }
             }
             if siteLabel != nil {
                 ShipNote(text: "\(post.info["플랫폼"])에서 로그인 → 내 캠페인(마이페이지) → 리뷰 등록 칸에 붙여넣으세요.")
             }
+            if reels && done && paid {   // R-05 유료 파트너십 레이블은 API 로 못 켜서 사람이 체크
+                ShipCheck(text: "인스타 앱에서 유료 파트너십 레이블을 켰어요", on: post.after?["label"] == true) { store.setAfter("label", $0) }
+            }
+            if done { ShipStats(post: post, reels: reels) }
         }
         .onAppear { text = post.url }
     }
@@ -486,6 +497,90 @@ private struct ShipWarnLines: View {
         let platform = post.info["플랫폼"]
         guard !post.url.isEmpty, Rules.GUIDE.contains(post.info["유형"]), Rules.siteURL(platform) != nil else { return nil }
         return "주소 복사 + \(platform) 열기"
+    }
+}
+
+// ---------- 체크 한 줄 (44pt, VoiceOver 는 체크 상태로 읽음) ----------
+private struct ShipCheck: View {
+    let text: String
+    let on: Bool
+    let change: (Bool) -> Void
+
+    var body: some View {
+        Button { change(!on) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: on ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(on ? Theme.ink : Color.secondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: text).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: text))
+        .accessibilityValue(Text(on ? "체크함" : "체크 안 함"))
+        .accessibilityAddTraits(on ? [.isSelected] : [])
+    }
+}
+
+// ---------- B-04: 가이드 필수 첨부 확인 (가이드에 있을 때만, 주소 넣기 앞) ----------
+@MainActor private struct ShipAttachStep: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    let n: Int
+
+    var body: some View {
+        let a = Rules.attachList(post.info), on = post.attached ?? []
+        if !a.isEmpty {
+            ShipStep(n, done: a.allSatisfy { on.contains($0) }, title: "가이드 필수 첨부 확인") {
+                ShipNote(text: "체험단 가이드가 꼭 넣으라고 한 것이에요. 넣었으면 체크하세요."
+                         + (a.contains("지도") ? " 지도는 네이버 위쪽 **[장소]** 버튼으로 넣어요." : ""))
+                ForEach(a, id: \.self) { x in
+                    ShipCheck(text: "\(x) 넣었어요", on: on.contains(x)) { store.setAttached(x, $0) }
+                }
+            }
+        }
+    }
+}
+
+// ---------- G-01 조회수 · R-04 인스타 성과 · G-03 업체 결과 보고 (발행한 뒤) ----------
+@MainActor private struct ShipStats: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    let reels: Bool
+    @State private var views = ""
+
+    var body: some View {
+        let s = post.stats ?? Stats()
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().padding(.vertical, 4)
+            Text("조회수").font(.subheadline.weight(.semibold))
+            TextField(reels ? "인스타 인사이트" : "블로그 앱 [통계]", text: $views)
+                .keyboardType(.numberPad)
+                .accessibilityLabel(Text("조회수"))
+                .inputBox()
+            Flow(spacing: 8) {
+                ShipSheet.act("저장", icon: nil, strong: false) { store.saveViews(views) }
+                if reels && post.igPosted != nil && store.igOn {
+                    ShipSheet.act("인스타 성과 불러오기", icon: nil, strong: false) { store.igStats() }
+                }
+                if Rules.GUIDE.contains(post.info["유형"]) {
+                    ShipSheet.act("업체 결과 보고 문구", icon: "doc.on.doc", strong: false) { store.copyReport() }
+                }
+            }
+            if s.reach != nil {
+                let watch: String = s.watch.map { (w: Double) -> String in " · 평균 시청 " + (w == w.rounded() ? String(Int(w)) : String(w)) + "초" } ?? ""
+                let at: String = s.at.map { (t: Int) -> String in " (" + Rules.kst(t) + " 기준)" } ?? ""
+                let reach: String = s.reach.map { (v: Int) -> String in String(v) } ?? "-"
+                let saved: String = s.saved.map { (v: Int) -> String in String(v) } ?? "-"
+                let shares: String = s.shares.map { (v: Int) -> String in String(v) } ?? "-"
+                ShipNote(text: "도달 " + reach + " · 저장 " + saved + " · 보내기 " + shares + watch + at)
+            }
+            ShipNote(text: "발행 7일 뒤 조회수를 적어 두면 [월간 돌아보기]가 잘 되는 분야를 알려 줘요.")
+        }
+        .onAppear { views = post.stats?.views.map { (v: Int) -> String in String(v) } ?? "" }
+        .onChange(of: post.stats?.views) { _, v in views = v.map { (n: Int) -> String in String(n) } ?? "" }
     }
 }
 

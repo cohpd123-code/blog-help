@@ -96,12 +96,13 @@ private struct ReelPreviewKey: Equatable {
         guard let d = post.draft else { still = nil; return }
         var imgs: [CGImage?] = []
         var kinds: [Bool] = []
-        for m in Reel.sceneSources(post) {
+        for (j, m) in Reel.sceneSources(post).enumerated() {
             var cg: CGImage? = nil
             let video = m?.kind == "영상"
             if let m = m {
-                if video {
-                    cg = await MediaTools.videoFrame(Disk.url(m.file), at: 0, maxSide: 480)
+                if video {   // 시작 지점을 옮긴 장면은 그 초의 그림 (R-03)
+                    let st: Double = j < d.blocks.count ? (d.blocks[j].start ?? 0) : 0
+                    cg = await MediaTools.videoFrame(Disk.url(m.file), at: st, maxSide: 480)
                 } else {
                     cg = await MediaTools.cgImage(m, maxSide: 480)   // ponytail: 장면마다 긴 변 480 (화면 폭 180pt 미리보기엔 충분)
                 }
@@ -128,7 +129,7 @@ private struct ReelPreviewKey: Equatable {
     private func picture(_ e: Double) -> UIImage {
         guard let d = post.draft, !d.blocks.isEmpty else { return still ?? UIImage() }
         let all: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-        if !(d.card ?? []).isEmpty && e >= all {   // 마지막 정보 카드 1.5초 (마지막 장면 그림 위)
+        if !(d.card ?? []).isEmpty && e >= all {   // 마지막 정보 카드 2.2초 (마지막 장면 그림 위)
             let last: CGImage? = srcs.last ?? nil
             return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, Rules.CARD_SEC), sec: Rules.CARD_SEC, width: width)
         }
