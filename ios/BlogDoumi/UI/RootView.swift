@@ -1,5 +1,5 @@
-// 화면 뼈대: 목록 ↔ 글 화면 이동, 토스트·따라하기, 옮기기 창·공유 창·달력 창·로그인·사진 고르기. 설계 문서 §7.4·§7.7.
-// 상단 바 색은 각 화면이 정한다. 시트·덮개 안에는 environmentObject 를 다시 건다.
+// 화면 뼈대: 목록 ↔ 글 화면 이동, 토스트·따라하기, 지우기 확인창, 옮기기 창·공유 창·달력 창·로그인·사진 고르기.
+// 강조색은 여기서 한 번(.tint). 시트·덮개 안에는 environmentObject·tint 를 다시 건다.
 import SwiftUI
 import PhotosUI
 
@@ -8,12 +8,18 @@ import PhotosUI
 
     var body: some View {
         stack
+            .tint(Theme.brand)
             .overlay(alignment: .top) { ToastView() }
             .overlayPreferenceValue(CoachKey.self) { anchors in
                 CoachOverlay(anchors: anchors, inSheet: false)
             }
-            .sheet(isPresented: $store.shipOpen, onDismiss: { store.openPending() }) {
-                ShipSheet().environmentObject(store)
+            .confirmationDialog(Text(verbatim: store.confirm?.text ?? ""), isPresented: confirmShown,
+                                titleVisibility: .visible, presenting: store.confirm) { c in
+                Button(c.yes, role: c.danger ? ButtonRole.destructive : nil) { c.action() }
+                Button("취소", role: .cancel) {}
+            }
+            .sheet(isPresented: shipShown, onDismiss: { store.openPending() }) {
+                ShipSheet().environmentObject(store).tint(Theme.brand)
             }
             .sheet(item: $store.share) { item in
                 ShareSheet(item: item).environmentObject(store)
@@ -22,7 +28,7 @@ import PhotosUI
                 DeadlineSheet(item: item).environmentObject(store)
             }
             .fullScreenCover(isPresented: $store.needLogin) {
-                LoginScreen().environmentObject(store)
+                LoginScreen().environmentObject(store).tint(Theme.brand)
             }
             .photosPicker(isPresented: $store.picking, selection: $store.pickItems, maxSelectionCount: nil,
                           selectionBehavior: .ordered, matching: .any(of: [.images, .videos]),
@@ -43,5 +49,15 @@ import PhotosUI
     private var path: Binding<[String]> {
         Binding(get: { store.curID.map { [$0] } ?? [] },
                 set: { store.open($0.last) })
+    }
+
+    // 글 지우기 확인창 (목록 밀어서 지우기·정보 탭 [이 글 지우기] 공통)
+    private var confirmShown: Binding<Bool> {
+        Binding(get: { store.confirm != nil }, set: { if !$0 { store.confirm = nil } })
+    }
+
+    // 로그인이 필요하면 옮기기 창을 그리지 않는다 (로그인 화면이 창 뒤에 깔리지 않게, 확정_V01 F6)
+    private var shipShown: Binding<Bool> {
+        Binding(get: { store.shipOpen && !store.needLogin }, set: { store.shipOpen = $0 })
     }
 }

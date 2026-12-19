@@ -71,6 +71,7 @@ extension Store {
         do {
             let me = try await API.get("/api/me", as: Me.self)
             slow.cancel()
+            serverDown = false
             if me.key != true {
                 show("서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요", 8000)
             } else if toast?.text.hasPrefix("서버를") == true {
@@ -79,10 +80,11 @@ extension Store {
             pollAll()
         } catch {
             slow.cancel()
+            serverDown = (error as? API.Fail)?.status != 401
             if let f = error as? API.Fail, f.status == 401 {
                 needLogin = true
             } else {
-                show("서버에 연결하지 못했어요. 인터넷과 목록 맨 아래 [서버 주소]를 확인해 주세요", 8000)
+                show("서버에 연결하지 못했어요. 인터넷과 목록 오른쪽 위 ⋯ 메뉴의 [서버 주소]를 확인해 주세요", 8000)
             }
         }
     }

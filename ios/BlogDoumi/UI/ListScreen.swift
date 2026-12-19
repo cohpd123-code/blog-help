@@ -1,4 +1,5 @@
-// 화면 A — 목록 (화면명세 6장, 설계 §5.9·§5.10)
+// 화면 A — 목록 (확정_V01 2-5, 아이폰 V01 A1~A16). 큰 제목 「먹놀키」, 오른쪽 위 [?]·[⋯] 메뉴,
+// 인셋 그룹 List: 서버 실패 줄 → 진행 중 → 발행 완료(접기) → 백업 묶음. 아래 고정 [새 글] (따라하기 new, List 밖)
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,218 +10,317 @@ import UniformTypeIdentifiers
     @State private var serverText = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Button { store.newPost() } label: {
-                    Label("새 글 — 사진부터 고르기", systemImage: "plus").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(InkButton())
-                .coach("new")
-                if store.posts.isEmpty { SampleCard() } else { PostList() }
-                backupArea
+        content
+            .navigationTitle("먹놀키")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar { bar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { newButton }
+            .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: false) }
+            .transformPreference(CoachKey.self) { $0 = [:] }   // 위(루트)에서 한 번 더 그리지 않게
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { result in
+                guard case .success(let url) = result else { return }
+                let ok = url.startAccessingSecurityScopedResource()   // Store.restore 가 그 자리에서 바로 읽는다
+                store.restore(url)
+                if ok { url.stopAccessingSecurityScopedResource() }
             }
-            .padding(16)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
-        }
-        .background(Theme.kraft.ignoresSafeArea())
-        .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: false) }
-        .transformPreference(CoachKey.self) { $0 = [:] }   // 위(루트)에서 한 번 더 그리지 않게
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { bar }
-        .toolbarBackground(Theme.ink, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { result in
-            guard case .success(let url) = result else { return }
-            let ok = url.startAccessingSecurityScopedResource()   // Store.restore 가 그 자리에서 바로 읽는다
-            store.restore(url)
-            if ok { url.stopAccessingSecurityScopedResource() }
-        }
-        .alert("서버 주소", isPresented: $serverAsk) {
-            TextField("https://", text: $serverText)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("저장") { store.setServer(serverText) }
-            Button("취소", role: .cancel) {}
+            .alert("서버 주소", isPresented: $serverAsk) {
+                TextField("https://", text: $serverText)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("저장") { store.setServer(serverText) }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text("https:// 로 시작해야 해요. 주소를 그대로 두고 [저장]만 눌러도 다시 연결해 봐요.")
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if store.posts.isEmpty {
+            VStack(spacing: 0) {
+                if store.serverDown {
+                    ServerDownBox { askServer() }.padding(16)
+                }
+                ContentUnavailableView {
+                    Label("아직 글이 없어요", systemImage: "square.and.pencil")
+                } description: {
+                    Text("사진 고르기 → 느낀 점 체크 → 초안 만들기. 글은 이 폰에만 보관돼요.")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg.ignoresSafeArea())
+        } else {
+            PostList { askServer() }
         }
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("블로그도우미").font(.system(size: 17, weight: .heavy))
-                Text("리뷰 초안").font(.system(size: 12)).opacity(0.7)
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Button { store.tour() } label: { Label("따라하기 처음부터", systemImage: "hand.point.up.left") }
+                Button { store.openGuide() } label: { Label("사용법 보기", systemImage: "book") }
+            } label: {
+                Image(systemName: "questionmark.circle")
             }
-            .foregroundStyle(Color.white)
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            HStack(spacing: 14) {
-                Button("따라하기") { store.tour() }
-                Button("사용법") { store.openGuide() }
-            }
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Color.white)
-        }
-    }
-
-    private var backupArea: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Rectangle().fill(Color.clear).frame(height: 1)
-                .overlay(Rectangle().stroke(Theme.kraftInk, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
-            HStack(spacing: 8) {
-                Button { store.backup() } label: { Label("백업 받기", systemImage: "arrow.down.to.line") }
-                    .buttonStyle(LineButton(small: true))
+            .accessibilityLabel("도움말")
+            Menu {
+                Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
                     .disabled(store.posts.isEmpty)
-                Button("불러오기") { importing = true }
-                    .buttonStyle(LineButton(small: true))
+                Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
+                Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
-            Text("글은 이 폰에만 있어요. 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.kraftInk)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(lastBackupLine).font(.system(size: 13)).foregroundStyle(Theme.kraftInk)
-            Button("서버 주소") {
-                serverText = store.server.isEmpty ? API.base.absoluteString : store.server
-                serverAsk = true
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.kraftInk)
+            .accessibilityLabel("메뉴")
         }
     }
 
-    private var lastBackupLine: String {
-        guard let ms = store.lastBackup, ms > 0 else { return "아직 백업한 적 없어요" }
-        let cal = Rules.calendar()
-        let then = cal.startOfDay(for: Date(timeIntervalSince1970: Double(ms) / 1000))
-        let days: Int = cal.dateComponents([.day], from: then, to: cal.startOfDay(for: Date())).day ?? 0
-        return days <= 0 ? "마지막 백업: 오늘" : "마지막 백업: \(days)일 전"
+    private var newButton: some View {
+        Button { store.newPost() } label: {
+            Label("새 글 — 사진부터 고르기", systemImage: "plus")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .coach("new")
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    private func askServer() {
+        serverText = store.server.isEmpty ? API.base.absoluteString : store.server
+        serverAsk = true
     }
 }
 
-// 진행 중(마감 가까운 순) + 접는 칸 '발행 완료 n'(진행 중이 0개면 펼친 채 시작)
+// 서버 연결 실패 안내 (확정_V01 2-2 문구). 글 0개 화면에서 쓰는 카드 모양
+private struct ServerDownBox: View {
+    let check: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ServerDownText()
+            Button("서버 주소 확인", action: check).buttonStyle(.bordered)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+    }
+}
+
+private struct ServerDownText: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "wifi.exclamationmark").foregroundStyle(Color.red)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("서버에 연결하지 못했어요").font(.headline)
+                Text("인터넷이 켜져 있는지, 서버 주소가 맞는지 확인해 주세요. 주소를 그대로 두고 [저장]만 눌러도 다시 연결해 봐요.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// 진행 중(마감 가까운 순) + 발행 완료 n(접기, 진행 중이 0개면 펼친 채 시작) + 백업 묶음
 @MainActor private struct PostList: View {
     @EnvironmentObject var store: Store
+    let askServer: () -> Void
     @State private var doneOpen: Bool? = nil
 
     var body: some View {
         let today = Date()
         let doing: [Post] = store.posts.filter { $0.url.isEmpty }.sorted { Rules.byDeadline($0, $1, today: today) }
         let done: [Post] = store.posts.filter { !$0.url.isEmpty }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
-        VStack(alignment: .leading, spacing: 12) {
-            if !doing.isEmpty {
-                HStack {
-                    Text("진행 중")
-                    Spacer()
-                    Text("\(doing.count)").font(Theme.mono(15, .bold))
+        let open: Bool = doneOpen ?? doing.isEmpty
+        List {
+            if store.serverDown {
+                Section {
+                    ServerDownText()
+                    Button("서버 주소 확인", action: askServer)
                 }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.kraftInk)
-                ForEach(doing) { WaybillCard(post: $0) }
+            }
+            if !doing.isEmpty {
+                Section {
+                    ForEach(doing) { p in row(p) }
+                } header: {
+                    countHeader("진행 중", doing.count)
+                }
             }
             if !done.isEmpty {
-                DisclosureGroup(isExpanded: Binding(get: { doneOpen ?? doing.isEmpty }, set: { doneOpen = $0 })) {
-                    VStack(spacing: 12) { ForEach(done) { WaybillCard(post: $0) } }.padding(.top, 10)
-                } label: {
-                    Text("발행 완료 \(done.count)").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.kraftInk)
+                Section {
+                    if open { ForEach(done) { p in row(p) } }
+                } header: {
+                    Button { withAnimation { doneOpen = !open } } label: {
+                        HStack(spacing: 6) {
+                            Text("발행 완료")
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .rotationEffect(.degrees(open ? 90 : 0))
+                            Spacer()
+                            Text("\(done.count)").monospacedDigit()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("발행 완료 \(done.count)개")
+                    .accessibilityValue(open ? "펼침" : "접힘")
                 }
-                .tint(Theme.kraftInk)
             }
+            BackupSection()
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private func countHeader(_ title: String, _ n: Int) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text("\(n)").monospacedDigit()
+        }
+    }
+
+    // 줄 누르면 열기(오른쪽 꺾쇠는 시스템이 그림), 왼쪽으로 밀면 [지우기] → 루트 확인창
+    private func row(_ p: Post) -> some View {
+        NavigationLink(value: p.id) { PostRow(post: p) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button { askDelete(p) } label: { Label("지우기", systemImage: "trash") }
+                    .tint(Color.red)
+            }
+    }
+
+    private func askDelete(_ p: Post) {
+        let s: Store = store
+        let id: String = p.id
+        store.confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 되살릴 수 없어요.", yes: "지우기", danger: true) {
+            Task { @MainActor in s.removeNow(id) }
         }
     }
 }
 
-// 송장 카드 (누르면 그 글 열기)
-@MainActor private struct WaybillCard: View {
-    @EnvironmentObject var store: Store
+// 목록 한 줄: 썸네일 48 + 유형 점 · 제목 · 회색 한 줄 · 안내 한 줄(오류면 빨간 줄) · D-day 캡슐
+@MainActor private struct PostRow: View {
     let post: Post
 
     var body: some View {
-        let t = post.info["유형"]
-        let d: Int? = Rules.dday(post, today: Date())
-        Button { store.open(post.id) } label: {
-            VStack(spacing: 0) {
-                Band(bandText, color: Theme.typeColor(t), right: d == nil ? Rules.noOf(post) : "")
-                    .overlay(alignment: .trailing) { if let d { DdayTag(n: d).padding(.trailing, 8) } }
-                HStack(spacing: 0) {
-                    Cell(k: "가게·제품", v: Rules.titleOf(post))
-                    Rectangle().fill(Theme.hair).frame(width: 1)
-                    Cell(k: "사진", v: "\(post.media.count)장").frame(width: 76)
+        HStack(alignment: .top, spacing: 12) {
+            thumb
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Rules.titleOf(post)).font(.headline).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let d = Rules.dday(post, today: Date()) { DdayTag(n: d) }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                Rectangle().fill(Theme.hair).frame(height: 1)
-                Track(post: post).padding(.horizontal, 8).padding(.vertical, 10)
+                Text(meta).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                note
             }
-            .paper()
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 4)
     }
 
-    private var bandText: String {
+    private var thumb: some View {
+        let m: MediaItem? = post.media.first
+        let rel: String? = m.flatMap { $0.thumb ?? ($0.kind == "사진" ? $0.file : nil) }
+        return ZStack {
+            Theme.fill
+            if rel != nil {
+                FileImage(rel: rel, maxSide: 144)
+            } else {
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 48, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(alignment: .bottomLeading) {
+            Circle().fill(Theme.typeColor(post.info["유형"])).frame(width: 8, height: 8)
+                .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                .offset(x: -2, y: 2)
+        }
+        .accessibilityHidden(true)
+    }
+
+    // '인스타 · 체험단 · 리뷰노트 · 사진 8장'
+    private var meta: String {
         let t = post.info["유형"], plat = post.info["플랫폼"]
         let head: String = Rules.isReels(post) ? "인스타 · " : ""
         let site: String = t == "체험단" && !plat.isEmpty ? " · \(plat)" : ""
-        let tail: String = post.url.isEmpty ? "" : " · 발행 완료"
-        return "\(head)\(t)\(site)\(tail)"
+        return "\(head)\(t)\(site) · 사진 \(post.media.count)장"
+    }
+
+    @ViewBuilder private var note: some View {
+        if !post.error.isEmpty {
+            Label("오류가 났어요 — 열어서 확인", systemImage: "exclamationmark.circle.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.red)
+                .lineLimit(1)
+        } else if post.job != nil {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text(boldText(Rules.trackNote(post))).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+        } else {
+            Text(boldText(Rules.trackNote(post))).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        }
     }
 }
 
-// 마감 표시: n<0 '마감 지남'(빨간 바탕 흰 글씨), 0 'D-day', 그 밖 'D-n'(흰 바탕 빨간 글씨)
+// 마감 표시: n<0 '마감 지남'(빨간 바탕 흰 글자), 0 'D-day', 그 밖 'D-n'(연빨강 바탕 빨간 글자)
 private struct DdayTag: View {
     let n: Int
 
     var body: some View {
         let late = n < 0
         Text(late ? "마감 지남" : n == 0 ? "D-day" : "D-\(n)")
-            .font(Theme.mono(12, .heavy))
-            .foregroundStyle(late ? Color.white : Theme.warn)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 3).fill(late ? Theme.warn : Theme.paper))
+            .font(.caption.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(late ? Color.white : Color.red)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(late ? Color.red : Color.red.opacity(0.12)))
     }
 }
 
-private struct Cell: View {
-    let k: String
-    let v: String
+// 목록 맨 아래 백업 묶음. 한 번도 안 했거나 30일 넘었으면 노란 바탕 (확정_V01 2-5)
+@MainActor private struct BackupSection: View {
+    @EnvironmentObject var store: Store
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(k).font(.system(size: 11)).foregroundStyle(Theme.ink3)
-            Text(v).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// 글이 없을 때 견본 카드 (누를 수 없음)
-private struct SampleCard: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            Band("견본", color: Theme.ink3, right: "0000-0000")
-            HStack(spacing: 0) {
-                Cell(k: "가게·제품", v: "사진을 고르면 시작돼요")
-                Rectangle().fill(Theme.hair).frame(width: 1)
-                Cell(k: "사진", v: "0장").frame(width: 76)
+        let stale: Bool = days.map { $0 >= 30 } ?? true
+        let bg: Color? = stale ? Color.yellow.opacity(0.18) : nil
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("글은 이 폰에만 있어요. 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(lastLine).font(.footnote).foregroundStyle(stale ? Color.primary : Color.secondary)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            TrackRow(done: Array(repeating: false, count: Rules.STEPS.count), now: -1, flowing: false, color: Theme.ink3)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 10)
-                .accessibilityHidden(true)
-            Text("사진 고르기 → 느낀 점 체크 → 초안 만들기. 글은 이 기기에만 보관돼요.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.ink3)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            .listRowBackground(bg)
+            Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
+                .disabled(store.posts.isEmpty)
+                .listRowBackground(bg)
+        } header: {
+            Text("백업")
         }
-        .paper()
-        .opacity(0.85)
-        .accessibilityLabel("견본")
+    }
+
+    // 마지막 백업이 며칠 전인지 (없으면 nil)
+    private var days: Int? {
+        guard let ms = store.lastBackup, ms > 0 else { return nil }
+        let cal = Rules.calendar()
+        let then = cal.startOfDay(for: Date(timeIntervalSince1970: Double(ms) / 1000))
+        return cal.dateComponents([.day], from: then, to: cal.startOfDay(for: Date())).day ?? 0
+    }
+
+    private var lastLine: String {
+        guard let d = days else { return "아직 백업한 적 없어요" }
+        return d <= 0 ? "마지막 백업: 오늘" : "마지막 백업: \(d)일 전"
     }
 }

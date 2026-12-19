@@ -1,125 +1,197 @@
-// 여러 화면이 같이 쓰는 작은 부품. 설계 §5.10, 화면명세 5·21·22장.
+// 여러 화면이 같이 쓰는 작은 부품 (확정_V01 5-2, 아이폰 V01 5장).
+// 정보·초안·옮기기 화면은 List 대신 ScrollView + FormSection (따라하기 표식이 List 칸 안에서는 안 잡힐 수 있어서, 아V01 7-3).
 import SwiftUI
 import UIKit
 
-// 송장 카드 위 색 띠: 왼쪽 글자 + 오른쪽 번호
-struct Band: View {
-    let text: String
-    let color: Color
-    let right: String
+// 설정 앱 모양 묶음: 머리글(굵게) + 오른쪽 메모 → 흰 둥근 카드 → 꼬리말(회색). coachID 가 있으면 머리글에 따라하기 표식
+struct FormSection<Content: View>: View {
+    let title: String
+    let note: String
+    let noteColor: Color
+    let footer: String
+    let coachID: String
+    let content: Content
 
-    init(_ text: String, color: Color, right: String = "") {
-        self.text = text
-        self.color = color
-        self.right = right
+    init(_ title: String = "", note: String = "", noteColor: Color = .secondary, footer: String = "", coachID: String = "",
+         @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.note = note
+        self.noteColor = noteColor
+        self.footer = footer
+        self.coachID = coachID
+        self.content = content()
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(text).font(.system(size: 13, weight: .bold)).lineLimit(1)
-            Spacer(minLength: 4)
-            if !right.isEmpty { Text(right).font(Theme.mono(13, .bold)) }
-        }
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity)
-        .background(color)
-    }
-}
-
-private struct HLine: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.midY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
-        return p
-    }
-}
-
-// 흐르는 점선. 동작 줄이기 설정이면 멈춘 점선
-struct FlowDash: View {
-    let color: Color
-    @Environment(\.accessibilityReduceMotion) private var reduce: Bool
-    @State private var phase: CGFloat = 0
-
-    init(color: Color = Theme.ink) { self.color = color }
-
-    var body: some View {
-        HLine()
-            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 5], dashPhase: phase))
-            .frame(height: 4)
-            .frame(maxWidth: .infinity)
-            .onAppear {
-                guard !reduce else { return }
-                withAnimation(.linear(duration: 0.6).repeatForever(autoreverses: false)) { phase = -10 }
+        VStack(alignment: .leading, spacing: 8) {
+            if !title.isEmpty || !note.isEmpty {
+                if coachID.isEmpty { header } else { header.coach(coachID) }
             }
+            VStack(alignment: .leading, spacing: 14) { content }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+            if !footer.isEmpty {
+                Text(boldText(footer))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.headline)
+            Spacer(minLength: 8)
+            Text(note).font(.footnote).foregroundStyle(noteColor).multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, 4)
     }
 }
 
-// 진행 표시 6칸 (접수·사진·초안·검사·복사·발행). 접근성 라벨 '진행 상황'
-struct Track: View {
+// 줄바꿈 흐름 배치 (칩·버튼). 한 줄에 안 들어가면 다음 줄로
+struct Flow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW: CGFloat = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowH: CGFloat = 0
+        var widest: CGFloat = 0
+        for v in subviews {
+            let s: CGSize = v.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            if x > 0 && x + s.width > maxW {
+                x = 0
+                y += rowH + spacing
+                rowH = 0
+            }
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+            widest = max(widest, x - spacing)
+        }
+        let w: CGFloat = (proposal.width ?? widest).isFinite ? (proposal.width ?? widest) : widest
+        return CGSize(width: w, height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x: CGFloat = bounds.minX
+        var y: CGFloat = bounds.minY
+        var rowH: CGFloat = 0
+        for v in subviews {
+            let s: CGSize = v.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            if x > bounds.minX && x + s.width > bounds.maxX {
+                x = bounds.minX
+                y += rowH + spacing
+                rowH = 0
+            }
+            v.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
+    }
+}
+
+// 캡슐 칩 (느낀 점). 고르면 강조색 바탕 흰 글자 + 체크
+struct ChipToggle: View {
+    let text: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)) }
+                Text(text).font(.subheadline).multilineTextAlignment(.leading)
+            }
+            .foregroundStyle(on ? Color.white : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(on ? Theme.brand : Theme.fill))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// 진행 6칸 막대 (지난 칸 = 강조색, 지금 칸 = 연한 강조색, 남은 칸 = 회색). 읽어 주기 '진행 상황, ○○'
+struct ProgressLine: View {
     let post: Post
 
     var body: some View {
         let s = Rules.steps(post)
-        TrackRow(done: s.done, now: s.now, flowing: post.job != nil, color: Theme.typeColor(post.info["유형"]))
-    }
-}
-
-// 견본 카드처럼 글 없이 그릴 때도 쓴다 (now = -1 이면 '지금' 없음)
-struct TrackRow: View {
-    let done: [Bool]
-    let now: Int
-    let flowing: Bool
-    let color: Color
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(Rules.STEPS.indices, id: \.self) { i in step(i) }
+        HStack(spacing: 4) {
+            ForEach(Rules.STEPS.indices, id: \.self) { i in
+                Capsule().fill(color(i, done: s.done, now: s.now)).frame(height: 5)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("진행 상황")
-        .accessibilityValue(now >= 0 && now < Rules.STEPS.count ? Rules.STEPS[now] : "")
+        .accessibilityValue(s.now >= 0 && s.now < Rules.STEPS.count ? Rules.STEPS[s.now] : "발행 완료")
     }
 
-    private func step(_ i: Int) -> some View {
-        let isNow = i == now
-        let isDone = i < done.count && done[i]
-        let dot: Color = isNow ? color : (isDone ? Theme.ink : Theme.line)
-        return VStack(spacing: 4) {
-            HStack(spacing: 0) {
-                lineBefore(i, isNow: isNow)
-                ZStack {
-                    if isNow { Circle().stroke(color.opacity(0.35), lineWidth: 3).frame(width: 16, height: 16) }
-                    Circle().fill(dot).frame(width: 10, height: 10)
-                }
-                .frame(width: 18, height: 18)
-                lineAfter(i)
+    private func color(_ i: Int, done: [Bool], now: Int) -> Color {
+        if i == now { return Theme.brand.opacity(0.45) }
+        if i < done.count && done[i] { return Theme.brand }
+        return Color(uiColor: .systemFill)
+    }
+}
+
+// 빨간 오류 안내 (줄바꿈 유지)
+struct ErrorBanner: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.red)
+            Text(text).font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.red.opacity(0.12)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// 안내 카드: 아이콘 + 문구 + 테두리 버튼 (채널 바뀜·사진 바뀜)
+struct NoteCard: View {
+    let icon: String
+    let text: String
+    let button: String
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: icon).foregroundStyle(Theme.brand)
+                Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
-            Text(Rules.STEPS[i])
-                .font(.system(size: 11, weight: isNow ? .heavy : .regular))
-                .foregroundStyle(isNow ? Theme.ink : (isDone ? Theme.ink2 : Theme.ink3))
+            Button(button, action: action).buttonStyle(.bordered).controlSize(.regular)
         }
-        .frame(maxWidth: .infinity)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
     }
+}
 
-    @ViewBuilder private func lineBefore(_ i: Int, isNow: Bool) -> some View {
-        if i == 0 {
-            Color.clear.frame(height: 2)
-        } else if isNow && flowing {
-            FlowDash(color: color)
-        } else {
-            Rectangle().fill(i < done.count && done[i] ? Theme.ink : Theme.line).frame(height: 2)
-        }
-    }
+// 표시 문구 상자 (숨기기·끄기 없음, 확정_V01 2-3): 자물쇠 + 어디에 들어가는지 + '지울 수 없어요' + 문구 굵게
+struct NoticeBox: View {
+    let caption: String
+    let lines: [String]
 
-    @ViewBuilder private func lineAfter(_ i: Int) -> some View {
-        if i == Rules.STEPS.count - 1 {
-            Color.clear.frame(height: 2)
-        } else {
-            Rectangle().fill(i + 1 < done.count && done[i + 1] ? Theme.ink : Theme.line).frame(height: 2)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(caption, systemImage: "lock.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Text("꼭 들어가야 하는 표시라 지울 수 없어요").font(.caption).foregroundStyle(.secondary)
+            ForEach(lines.indices, id: \.self) { i in
+                Text(lines[i]).font(.body.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill))
     }
 }
 
@@ -154,15 +226,11 @@ struct TrackRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !label.isEmpty {
-                Text(label).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink2)
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             }
             input
-                .font(.system(size: 16))
                 .keyboardType(keyboard)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1.5))
+                .inputBox()
                 .accessibilityLabel(a11y.isEmpty ? label : a11y)
         }
         .onAppear { text = shown }
@@ -172,7 +240,7 @@ struct TrackRow: View {
         }
         .onChange(of: shown) { _, new in
             let typed = Rules.jsTrim(text)
-            // 직접 친 글자가 목록 이름과 같아 저장값이 숨김 값이 된 경우는 그대로 둔다 (라디오만 선택 표시)
+            // 직접 친 글자가 목록 이름과 같아 저장값이 숨김 값이 된 경우는 그대로 둔다
             if new != typed && !(new.isEmpty && hidden.contains(raw) && raw == typed) { text = new }
         }
     }
@@ -186,7 +254,17 @@ struct TrackRow: View {
     }
 }
 
-// 토스트: 위 바 아래 66pt, 검은 바탕 흰 글씨. ms 뒤 사라지고 새 토스트가 오면 바로 교체
+extension View {
+    // 테두리 없는 회색 입력칸 바탕
+    func inputBox() -> some View {
+        self
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
+    }
+}
+
+// 토스트: 위쪽 가운데 캡슐(시스템 반투명 재질). 뜰 때 화면 읽기로 읽어 준다. ms 뒤 사라지고 새 토스트가 오면 바로 교체
 @MainActor struct ToastView: View {
     @EnvironmentObject var store: Store
 
@@ -194,16 +272,16 @@ struct TrackRow: View {
         VStack {
             if let t = store.toast {
                 Text(t.text)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(Capsule().fill(.regularMaterial))
+                    .shadow(color: Color.black.opacity(0.15), radius: 8, y: 2)
+                    .frame(maxWidth: 360)
+                    .padding(.top, 8)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Theme.ink))
-                    .frame(maxWidth: 340)
-                    .padding(.top, 66)
-                    .padding(.horizontal, 16)
-                    .transition(.opacity)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .allowsHitTesting(false)
@@ -213,80 +291,13 @@ struct TrackRow: View {
 
     private func hideLater() async {
         guard let t = store.toast else { return }
+        UIAccessibility.post(notification: .announcement, argument: t.text)
         do {
             try await Task.sleep(nanoseconds: UInt64(max(t.ms, 0)) * 1_000_000)
         } catch {
             return   // 새 토스트로 바뀌어 취소됨
         }
         if store.toast?.id == t.id { store.toast = nil }
-    }
-}
-
-// 빨간 오류 상자 (줄바꿈 유지)
-struct ErrorBox: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Theme.warn)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.warn.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.warn, lineWidth: 1.5))
-            .accessibilityAddTraits(.isStaticText)
-    }
-}
-
-// 종이 카드 한 장: 제목 + 옆 작은 글씨 + 내용 (웹 section.sheet)
-struct PaperCard<Content: View>: View {
-    let title: String
-    let note: String
-    let noteColor: Color
-    let content: Content
-
-    init(_ title: String, note: String = "", noteColor: Color = Theme.ink3, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.note = note
-        self.noteColor = noteColor
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.ink)
-                if !note.isEmpty { Text(note).font(.system(size: 13)).foregroundStyle(noteColor) }
-            }
-            content
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paper()
-    }
-}
-
-// 체크 모양 칩 (라디오·체크박스 공통)
-struct Chip: View {
-    let text: String
-    let on: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 16))
-                Text(text).font(.system(size: 14)).multilineTextAlignment(.leading)
-            }
-            .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 4).fill(on ? Theme.paper2 : Theme.paper))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(on ? Theme.ink : Theme.line, lineWidth: 1.5))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -298,8 +309,8 @@ struct Hint: View {
 
     var body: some View {
         Text(boldText(text))
-            .font(.system(size: 14))
-            .foregroundStyle(Theme.ink2)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -318,7 +329,7 @@ func boldText(_ s: String) -> AttributedString {
     return out
 }
 
-// '[확인 필요…]' 부분을 노란 형광펜으로 (웹 /\[확인 필요[^\]]*\]/g)
+// '[확인 필요…]' 부분을 노란 형광펜 + 검은 글자로 (웹 /\[확인 필요[^\]]*\]/g). 어두운 모드에서도 읽히게 글자색 고정
 func markText(_ s: String) -> AttributedString {
     guard let re = try? NSRegularExpression(pattern: "\\[확인 필요[^\\]]*\\]") else { return AttributedString(s) }
     let ns = s as NSString
@@ -330,6 +341,7 @@ func markText(_ s: String) -> AttributedString {
         }
         var hit = AttributedString(ns.substring(with: m.range))
         hit[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = Theme.mark
+        hit[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Theme.markInk
         out.append(hit)
         at = m.range.location + m.range.length
     }

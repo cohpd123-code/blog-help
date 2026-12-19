@@ -32,15 +32,19 @@ enum Reel {
         UIRectFill(CGRect(x: 0, y: 0, width: W, height: H))
         if let src = src, src.width > 0, src.height > 0 {
             let sw = CGFloat(src.width), sh = CGFloat(src.height)
-            let zoom: CGFloat = (isVideo || sec <= 0) ? 1 : 1 + 0.08 * CGFloat(t / sec)   // 사진만 1.00→1.08배
+            let k = CGFloat(t / max(sec, 0.001))
+            let zoom: CGFloat = (isVideo || sec <= 0) ? 1 : (i % 2 == 1 ? 1.12 - 0.12 * k : 1 + 0.12 * k)   // 사진은 다가가기·물러나기를 번갈아
             let s: CGFloat = max(W / sw, H / sh) * zoom
             UIImage(cgImage: src).draw(in: CGRect(x: (W - sw * s) / 2, y: (H - sh * s) / 2, width: sw * s, height: sh * s))
         }
-        if i == 0 && !d.title.isEmpty {
-            box(d.title, y: H * 0.2, size: 26, bg: .white, fg: dark)                       // 커버 문구
+        // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 56%, 광고 93u)
+        let sub = (i >= 0 && i < d.blocks.count) ? d.blocks[i].text : ""
+        if i == 0 && !d.title.isEmpty && !(!sub.isEmpty && same(sub, d.title)) {
+            box(d.title, y: H * 0.24, size: 26, bg: .white, fg: dark)                      // 커버 문구 (첫 자막과 같은 말이면 생략)
         }
-        if i >= 0 && i < d.blocks.count && !d.blocks[i].text.isEmpty {
-            box(d.blocks[i].text, y: H * 0.64, size: 21, bg: UIColor(white: 0, alpha: 0.72), fg: .white)   // 자막
+        if !sub.isEmpty {
+            let a: CGFloat = i == 0 ? 1 : min(1, CGFloat(t / 0.25))                         // 둘째 장면부터 0.25초 동안 떠오름
+            box(sub, y: H * 0.56 + (1 - a) * 12 * u, size: 21, bg: UIColor(white: 0, alpha: 0.72 * a), fg: UIColor(white: 1, alpha: a))   // 자막
         }
         if let ad = d.ad, !ad.isEmpty { badge() }                                          // 광고 배지 (맨 위)
     }
@@ -52,6 +56,11 @@ enum Reel {
             ctx.cgContext.scaleBy(x: k, y: k)
             Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec)
         }
+    }
+
+    static func same(_ x: String, _ y: String) -> Bool {   // 띄어쓰기 무시, 한쪽이 다른 쪽을 포함
+        let a = x.filter { !$0.isWhitespace }, b = y.filter { !$0.isWhitespace }
+        return a.contains(b) || b.contains(a)
     }
 
     // ---------- 글자 띠 (서버명세 8.4 수치 그대로) ----------
@@ -72,12 +81,12 @@ enum Reel {
         }
     }
 
-    private static func badge() {   // 흰 둥근 사각형 (14u, 18u, 44u×24u, 모서리 5u) + '광고' 13u, 중심 (36u, 30.5u)
+    private static func badge() {   // 흰 둥근 사각형 (14u, 93u, 44u×24u, 모서리 5u) + '광고' 13u, 중심 (36u, 105.5u)
         UIColor.white.setFill()
-        UIBezierPath(roundedRect: CGRect(x: 14 * u, y: 18 * u, width: 44 * u, height: 24 * u), cornerRadius: 5 * u).fill()
+        UIBezierPath(roundedRect: CGRect(x: 14 * u, y: 93 * u, width: 44 * u, height: 24 * u), cornerRadius: 5 * u).fill()
         let a = NSAttributedString(string: "광고", attributes: [.font: UIFont.systemFont(ofSize: 13 * u, weight: .heavy), .foregroundColor: dark])
         let ts = a.size()
-        a.draw(at: CGPoint(x: 36 * u - ts.width / 2, y: 30.5 * u - ts.height / 2))
+        a.draw(at: CGPoint(x: 36 * u - ts.width / 2, y: 105.5 * u - ts.height / 2))
     }
 
     // ---------- MP4 (H.264, 720×1280, 30fps, 6Mbps, 소리 없음) ----------

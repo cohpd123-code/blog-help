@@ -1,5 +1,5 @@
-// 블로그도우미 아이폰 앱 (순수 네이티브). 글·사진은 이 폰에만, 서버는 AI 심부름만.
-// 서버 주소는 앱 안 목록 맨 아래 [서버 주소]에서 바꾼다 (기본값은 Services/API.swift 의 defaultBase).
+// 먹놀키(블로그도우미) 아이폰 앱 (순수 네이티브). 글·사진은 이 폰에만, 서버는 AI 심부름만.
+// 서버 주소는 앱 안 목록 오른쪽 위 ⋯ 메뉴의 [서버 주소]에서 바꾼다 (기본값은 Services/API.swift 의 defaultBase).
 import SwiftUI
 
 @main struct BlogDoumiApp: App {

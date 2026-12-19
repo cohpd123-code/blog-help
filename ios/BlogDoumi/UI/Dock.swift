@@ -1,4 +1,4 @@
-// 아래 고정 바 (화면명세 11장) — 위에서부터 처음 맞는 상태 하나
+// 아래 고정 영역 (확정_V01 2-6, 아이폰 V01 G1~G11) — 위에서부터 처음 맞는 상태 하나. 바탕은 시스템 막대 재질
 import SwiftUI
 import Combine
 
@@ -13,11 +13,11 @@ import Combine
             if let p = store.cur { content(p) }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 720)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
-        .background(Theme.paper.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.ink).frame(height: 1.5) }
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)   // 아주 큰 글씨에서도 화면을 다 덮지 않게
         .onReceive(timer) { t in if store.cur?.job != nil { now = t } }
         .onChange(of: store.askFocus) { askFocused = true }
     }
@@ -26,37 +26,40 @@ import Combine
         if let j = p.job {
             busy(j)
         } else if store.preparing.contains(p.id) {
-            Text("사진을 줄이는 중…").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
-            FlowDash(color: Theme.typeColor(p.info["유형"]))
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("사진을 줄이는 중…").font(.headline)
+            }
+            .padding(.vertical, 6)
         } else if store.tab == .draft && p.draft != nil {
             askArea(p)
         } else if p.media.isEmpty {
-            wide("사진·영상 고르기", icon: "photo") { store.pick() }
+            wide("사진·영상 고르기", icon: "photo.on.rectangle") { store.pick() }
         } else if Rules.feeling(p).isEmpty {
-            wide("느낀 점 체크하기", icon: nil) { store.feel() }
+            wide("느낀 점 체크하기", icon: "checklist") { store.feel() }
         } else {
             ready(p)
         }
     }
 
-    // 1. 작업 중: 굵은 줄 + 경과 m:ss / 흐르는 점선 / 회색 안내
+    // 1. 작업 중: 빙글이 + 이름 + 경과 m:ss / 회색 안내
     private func busy(_ j: Job) -> some View {
         let secs: Double = (now.timeIntervalSince1970 * 1000 - Double(j.at)) / 1000
         let usual: String = j.kind == "guide" ? "보통 5~20초" : "보통 20~40초"
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(Rules.JOB[j.kind] ?? "").font(.system(size: 16, weight: .heavy))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(Rules.JOB[j.kind] ?? "").font(.headline)
                 Spacer()
-                Text(Rules.mmss(secs)).font(Theme.mono(16, .heavy))
+                Text(Rules.mmss(secs)).font(.headline).monospacedDigit()
             }
-            .foregroundStyle(Theme.ink)
-            FlowDash()
-            Text("\(usual) 걸려요. 다른 글을 봐도 계속 진행돼요.").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+            Text("\(usual) 걸려요. 다른 글을 봐도 계속 진행돼요.").font(.footnote).foregroundStyle(.secondary)
         }
+        .padding(.vertical, 4)
         .onAppear { now = Date() }
     }
 
-    // 2. 초안 탭: 빠른 버튼줄(입력칸에 포커스가 있으면 숨김) + 고치기 입력줄
+    // 2. 초안 탭: 빠른 버튼줄(가로로 밀기, 입력칸에 포커스가 있으면 숨김) + 고치기 입력줄
     private func askArea(_ p: Post) -> some View {
         let quick: [String] = p.draft?.isReels == true ? Rules.QUICK_REELS : Rules.QUICK
         return VStack(alignment: .leading, spacing: 10) {
@@ -64,7 +67,9 @@ import Combine
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(quick, id: \.self) { q in
-                            Button(q) { store.ask(q) }.buttonStyle(LineButton(small: true))
+                            Button(q) { store.ask(q) }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
                         }
                     }
                     .padding(.vertical, 2)
@@ -75,62 +80,69 @@ import Combine
     }
 
     private func askRow(_ p: Post) -> some View {
-        HStack(spacing: 8) {
-            Button(p.undone ? "다시 앞으로" : "되돌리기") { store.undo() }
-                .buttonStyle(LineButton(small: true))
-                .disabled(p.prevDraft == nil)
+        let empty: Bool = Rules.jsTrim(store.askText).isEmpty
+        let undoTitle: String = p.undone ? "다시 앞으로" : "되돌리기"   // 따라하기 문구가 [되돌리기] 를 부름
+        let undoIcon: String = p.undone ? "arrow.uturn.forward" : "arrow.uturn.backward"
+        return HStack(spacing: 8) {
+            Button { store.undo() } label: {
+                Label(undoTitle, systemImage: undoIcon)
+                    .labelStyle(.titleAndIcon)
+                    .font(.subheadline)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .disabled(p.prevDraft == nil)
             TextField("고칠 점을 말해 주세요", text: $store.askText)
                 .focused($askFocused)
                 .submitLabel(.send)
-                .onSubmit { send() }
-                .padding(.horizontal, 10)
-                .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.ink, lineWidth: 1.5))
+                .onSubmit { store.ask(store.askText) }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .background(Capsule().fill(Theme.fill))
                 .accessibilityLabel("고칠 점")
-            Button { send() } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)) }
-                .buttonStyle(InkButton(small: true))
-                .accessibilityLabel("보내기")
+            Button { store.ask(store.askText) } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
+            }
+            .disabled(empty)
+            .accessibilityLabel("보내기")
         }
-    }
-
-    private func send() {
-        store.ask(store.askText)
     }
 
     // 5. 정보 탭 (사진·느낌 있음)
     private func ready(_ p: Post) -> some View {
         let need: Int = Rules.needPhotos(p)
         let label: String = Rules.both(p) ? "블로그 + 릴스 초안 만들기" : Rules.isReels(p) ? "릴스 초안 만들기" : "초안 만들기"
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             if need > 0 {
-                HStack {
-                    Text("가이드 기준보다 사진이 \(need)장 적어요").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warn)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("가이드 기준보다 사진이 \(need)장 적어요").font(.footnote.weight(.semibold)).foregroundStyle(Color.red)
                     Spacer()
-                    Button("사진 더 고르기") { store.pick() }.buttonStyle(LineButton(small: true))
+                    Button("사진 더 고르기") { store.pick() }.font(.footnote.weight(.semibold))
                 }
             }
             if p.draft == nil {
-                wide(label, icon: nil) { store.draft() }.coach("draft")
+                wide(label, icon: "sparkles") { store.draft() }.coach("draft")
             } else {
                 HStack(spacing: 8) {
                     Button { store.redraft() } label: { Text("처음부터 다시 쓰기").frame(maxWidth: .infinity) }
-                        .buttonStyle(LineButton())
+                        .buttonStyle(.bordered)
                     Button { store.setTab(.draft) } label: { Text("초안 보기").frame(maxWidth: .infinity) }
-                        .buttonStyle(InkButton())
+                        .buttonStyle(.borderedProminent)
                 }
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
             }
         }
     }
 
-    private func wide(_ title: String, icon: String?, _ action: @escaping () -> Void) -> some View {
+    private func wide(_ title: String, icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                if let icon { Image(systemName: icon) }
-                Text(title)
-            }
-            .frame(maxWidth: .infinity)
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(InkButton())
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
     }
 }

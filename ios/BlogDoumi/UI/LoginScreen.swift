@@ -1,4 +1,4 @@
-// 로그인 화면 (화면명세 20장): 크라프트색 전체 덮개 + 카드. 비밀번호는 저장하지 않는다.
+// 로그인 화면 (아이폰 V01 G·I1~I5): 회색 바탕 전체 덮개, 가운데 「먹놀키」 + 「리뷰 초안 도우미」. 비밀번호는 저장하지 않는다.
 import SwiftUI
 
 @MainActor struct LoginScreen: View {
@@ -8,32 +8,35 @@ import SwiftUI
 
     var body: some View {
         ZStack {
-            Theme.kraft.ignoresSafeArea()
-            VStack(spacing: 0) {
-                Band("블로그도우미", color: Theme.typeColor("체험단"))
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("비밀번호").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink2)
-                    SecureField("비밀번호", text: $pw)
-                        .focused($focused)
-                        .textContentType(.password)
-                        .submitLabel(.go)
-                        .onSubmit { enter() }
-                        .padding(.horizontal, 12)
-                        .frame(height: 48)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1.5))
-                    Text("처음 한 번만 넣으면 이 기기는 계속 기억해요.").font(.system(size: 14)).foregroundStyle(Theme.ink2)
-                    if !store.loginError.isEmpty {
-                        Text(store.loginError).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warn)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Button { enter() } label: { Text("들어가기").frame(maxWidth: .infinity) }
-                        .buttonStyle(InkButton())
-                        .disabled(pw.isEmpty)
+            Theme.bg.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(spacing: 4) {
+                    Text("먹놀키").font(.largeTitle.weight(.bold))
+                    Text("리뷰 초안 도우미").font(.subheadline).foregroundStyle(.secondary)
                 }
-                .padding(18)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 12)
+                SecureField("비밀번호", text: $pw)
+                    .focused($focused)
+                    .textContentType(.password)
+                    .submitLabel(.go)
+                    .onSubmit { enter() }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 50)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+                Text("처음 한 번만 넣으면 이 기기는 계속 기억해요.").font(.footnote).foregroundStyle(.secondary)
+                if !store.loginError.isEmpty {
+                    Label(store.loginError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button { enter() } label: { Text("들어가기").font(.headline).frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .disabled(pw.isEmpty)
             }
-            .paper()
             .frame(maxWidth: 400)
             .padding(24)
         }

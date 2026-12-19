@@ -20,7 +20,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var needLogin = false
     @Published var loginError = ""
     @Published var toast: ToastMsg? = nil
-    @Published var confirm: ConfirmMsg? = nil          // 글 지우기 (PostScreen 의 .alert)
+    @Published var confirm: ConfirmMsg? = nil          // 글 지우기 (RootView 의 confirmationDialog)
+    @Published var serverDown = false                  // /api/me 연결 실패(401 아님) → 목록 맨 위 안내 줄
     @Published var copyConfirm = false                 // 표시 문구 없이 복사 (ShipSheet 안의 .alert)
     @Published var askText = ""
     @Published var askFocus = 0
@@ -450,7 +451,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let id = p.id
         Task {
             guard await Saver.canSave() else {
-                self.show("사진 앱 저장이 꺼져 있어요. 설정 → 블로그도우미 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+                self.show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
                 return
             }
             self.show("사진 위치정보를 지우는 중…", 20000)
@@ -491,7 +492,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             return
         }
         guard await Saver.canSave() else {
-            show("사진 앱 저장이 꺼져 있어요. 설정 → 블로그도우미 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+            show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
             return
         }
         do {
@@ -553,7 +554,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func coachOffNow() {
         coachOff = true
         defaults.set("off", forKey: "coach")
-        show("따라하기를 껐어요. 목록 위 [따라하기]로 다시 볼 수 있어요", 4000)
+        show("따라하기를 껐어요. 목록 오른쪽 위 [?]에서 다시 볼 수 있어요", 4000)
     }
 
     // ---------- 서버 주소·바깥 열기 ----------

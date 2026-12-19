@@ -1,5 +1,5 @@
 // 따라하기 (설계 §5.11 단순판, 화면명세 19장). 대상 뷰에 .coach("id") 를 달면 위치가 모이고,
-// CoachOverlay 가 아직 안 본 단계 중 조건이 맞고 화면 안에 보이는 첫 단계를 노란 테두리 + 고정 말풍선으로 띄운다.
+// CoachOverlay 가 아직 안 본 단계 중 조건이 맞고 화면 안에 보이는 첫 단계를 강조색 테두리 + 고정 말풍선으로 띄운다.
 import SwiftUI
 
 struct CoachKey: PreferenceKey {
@@ -35,8 +35,8 @@ extension View {
         GeometryReader { g in
             if let c = pick(g) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Theme.mark, lineWidth: 3)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Theme.brand, lineWidth: 3)
                         .frame(width: c.rect.width + 8, height: c.rect.height + 8)
                         .position(x: c.rect.midX, y: c.rect.midY)
                         .allowsHitTesting(false)
@@ -92,31 +92,32 @@ extension View {
         let reels: Bool = store.cur?.draft?.kind == "reels"
         let last: Bool = c.n == Rules.TIPS.count
         return VStack(alignment: .leading, spacing: 10) {
-            Text("따라하기 \(c.n) / \(Rules.TIPS.count)").font(Theme.mono(12, .semibold)).foregroundStyle(Theme.ink3)
+            Text("따라하기 \(c.n) / \(Rules.TIPS.count)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
             Text(reels ? c.tip.textReels : c.tip.text)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.ink)
+                .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("따라하기 끄기") { store.coachOffNow() }
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.ink2)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
                 Spacer()
                 nextButton(c.tip, last: last)
             }
         }
-        .padding(14)
-        .frame(maxWidth: 340)
-        .paper()
+        .padding(16)
+        .frame(maxWidth: 360)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
+        .shadow(color: Color.black.opacity(0.25), radius: 12, y: 4)
+        .tint(Theme.brand)
     }
 
     @ViewBuilder private func nextButton(_ tip: Tip, last: Bool) -> some View {
         if last {
-            Button("끝") { store.coachNext(tip.id) }.buttonStyle(InkButton(small: true))
+            Button("끝") { store.coachNext(tip.id) }.buttonStyle(.borderedProminent)
         } else if tip.go {
-            Button("건너뛰기") { store.coachNext(tip.id) }.buttonStyle(LineButton(small: true))
+            Button("건너뛰기") { store.coachNext(tip.id) }.buttonStyle(.bordered)
         } else {
-            Button("다음") { store.coachNext(tip.id) }.buttonStyle(InkButton(small: true))
+            Button("다음") { store.coachNext(tip.id) }.buttonStyle(.borderedProminent)
         }
     }
 }

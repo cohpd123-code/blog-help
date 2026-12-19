@@ -19,7 +19,7 @@ struct FileImage: View {
             if let img = img {
                 Image(uiImage: img).resizable().scaledToFill()
             } else {
-                Rectangle().fill(Theme.paper2).aspectRatio(1, contentMode: .fit)
+                Rectangle().fill(Theme.fill).aspectRatio(1, contentMode: .fit)
             }
         }
         .task(id: rel) {

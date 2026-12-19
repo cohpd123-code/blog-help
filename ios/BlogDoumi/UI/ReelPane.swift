@@ -1,4 +1,4 @@
-// 화면 E — 초안 탭: 릴스 (화면명세 10장). 미리보기 그림은 I4 의 ReelPreview 가 그린다.
+// 화면 E — 초안 탭: 릴스 (확정_V01 2-5, 아이폰 V01 F1~F9). 미리보기 그림은 MediaViews 의 ReelPreview 가 그린다.
 import SwiftUI
 
 @MainActor struct ReelPane: View {
@@ -7,22 +7,63 @@ import SwiftUI
     let draft: Draft
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
             DraftNotes(post: post, draft: draft)
             WarnBox(post: post, draft: draft).coach("warns")
-            paperView
+            ReelStage(post: post, draft: draft)
+            ScenesCard(post: post, draft: draft)
+            if !draft.notice.isEmpty {
+                NoticeBox(caption: "캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", lines: draft.notice)
+            }
+            CaptionCard(draft: draft)
         }
+        .sensoryFeedback(.selection, trigger: store.sel)
     }
+}
 
-    private var paperView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            stage
+// 가운데 세로 미리보기(폭 200) + 메타 + 광고 안내 + [미리보기 재생]
+@MainActor private struct ReelStage: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    let draft: Draft
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Group {   // 옮기기 창(같은 미리보기·영상 만들기)이 열려 있으면 이쪽 그림은 내려놓아 메모리를 아낀다
+                if store.shipOpen { Color.clear } else { ReelPreview(post: post, width: 200) }
+            }
+            .frame(width: 200, height: 200 * 16 / 9)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityLabel("릴스 미리보기")
+            Text("세로 릴스 · \(draft.blocks.count)장면 · 약 \(Rules.secs(draft))초")
+                .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            if !(draft.ad ?? "").isEmpty {   // 웹 d.ad 가 참일 때
+                Label("영상 왼쪽 위에 [광고] 표시가 계속 보여요", systemImage: "lock.fill")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button { store.reelPlay() } label: { Label("미리보기 재생", systemImage: "play.fill") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+    }
+}
+
+// 커버 문구 + 메타 + 장면들
+@MainActor private struct ScenesCard: View {
+    let post: Post
+    let draft: Draft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("커버 문구").font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                Text(draft.title).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.ink)
+                Text("커버 문구").font(.caption).foregroundStyle(.secondary)
+                Text(draft.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
             }
             Text("\(madeNote(draft, unit: "릴스")) · 장면을 누르면 그 장면만 고칠 수 있어요")
-                .font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                .font(.footnote).foregroundStyle(.secondary)
             ForEach(draft.blocks.indices, id: \.self) { i in
                 if i == 0 {
                     SceneRow(post: post, draft: draft, i: i).id("blk\(i)").coach("blk")
@@ -30,60 +71,39 @@ import SwiftUI
                     SceneRow(post: post, draft: draft, i: i).id("blk\(i)")
                 }
             }
-            if !draft.notice.isEmpty {
-                NoticeBox(caption: "캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", lines: draft.notice)
-            }
-            captionView
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .paper()
-    }
-
-    // 위쪽 무대: 세로 미리보기(폭 180) + 메타 + [미리보기 재생]
-    private var stage: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Group {   // 옮기기 창(같은 미리보기·영상 만들기)이 열려 있으면 이쪽 그림은 내려놓아 메모리를 아낀다
-                if store.shipOpen { Color.clear } else { ReelPreview(post: post, width: 180) }
-            }
-                .frame(width: 180, height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .accessibilityLabel("릴스 미리보기")
-            VStack(alignment: .leading, spacing: 8) {
-                Text("세로 릴스 · \(draft.blocks.count)장면 · 약 \(Rules.secs(draft))초")
-                    .font(Theme.mono(13)).foregroundStyle(Theme.ink3)
-                if !(draft.ad ?? "").isEmpty {   // 웹 d.ad 가 참일 때
-                    Text("영상 왼쪽 위에 [광고] 표시가 계속 보여요").font(.system(size: 13)).foregroundStyle(Theme.ink3)
-                }
-                Button { store.reelPlay() } label: { Label("미리보기 재생", systemImage: "play.fill") }
-                    .buttonStyle(LineButton(small: true))
-            }
-        }
-    }
-
-    // 캡션(점선 위) · 계정 태그 · 구매 링크 · 위치 · 해시태그
-    private var captionView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Rectangle().fill(Color.clear).frame(height: 1)
-                .overlay(Rectangle().stroke(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
-            Text("캡션").font(.system(size: 12)).foregroundStyle(Theme.ink3)
-            Text(markText(draft.caption ?? "")).font(.system(size: 16)).foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if let a = draft.account, !a.isEmpty { extra("계정 태그: \(a)") }
-            if let l = draft.link, !l.isEmpty { extra("구매 링크: \(l)") }
-            if let pl = draft.place, !pl.isEmpty { extra("📍 위치: \(pl)") }
-            (Text(draft.hashtags.joined(separator: " ")).foregroundColor(Theme.link)
-                + Text(" (인스타는 5개까지)").font(.system(size: 12)).foregroundColor(Theme.ink3))
-                .font(.system(size: 15))
-        }
-    }
-
-    private func extra(_ s: String) -> some View {
-        Text(s).font(.system(size: 15)).foregroundStyle(Theme.ink2)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
     }
 }
 
-// 장면 하나: 왼쪽 72pt 세로 썸네일 + 이름표·자막. 누르면 선택(버튼줄)
+// 캡션 · 계정 태그 · 구매 링크 · 위치 · 해시태그
+private struct CaptionCard: View {
+    let draft: Draft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("캡션").font(.headline)
+            Text(markText(draft.caption ?? "")).font(.body).fixedSize(horizontal: false, vertical: true)
+            if let a = draft.account, !a.isEmpty { extra("계정 태그: \(a)") }
+            if let l = draft.link, !l.isEmpty { extra("구매 링크: \(l)") }
+            if let pl = draft.place, !pl.isEmpty { extra("📍 위치: \(pl)") }
+            (Text(verbatim: draft.hashtags.joined(separator: " ")).foregroundColor(Theme.link)
+                + Text(" (인스타는 5개까지)").font(.caption).foregroundColor(.secondary))
+                .font(.subheadline)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+    }
+
+    private func extra(_ s: String) -> some View {
+        Text(verbatim: s).font(.subheadline).foregroundStyle(.secondary)
+    }
+}
+
+// 장면 하나: 왼쪽 54×96 세로 썸네일 + 이름표·자막. 누르면 선택(버튼들이 줄바꿈으로 펼쳐짐)
 @MainActor private struct SceneRow: View {
     @EnvironmentObject var store: Store
     let post: Post
@@ -93,22 +113,19 @@ import SwiftUI
     var body: some View {
         let b: Block = draft.blocks[i]
         let on: Bool = store.sel == i
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 thumb(b)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(label(b)).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                    Text(label(b)).font(.caption).foregroundStyle(.secondary)
                     Text(markText(b.text.isEmpty ? "(자막 없음)" : b.text))
-                        .font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink)
+                        .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if on { tools }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(on ? Theme.ink : Color.clear, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .modifier(SelectBox(on: on))
         .onTapGesture { if !on { store.blk(i) } }
         .accessibilityAddTraits(on ? .isSelected : .isButton)
     }
@@ -124,29 +141,27 @@ import SwiftUI
     @ViewBuilder private func thumb(_ b: Block) -> some View {
         if let m = sourceOf(post, draft, b) {
             FileImage(rel: m.thumb ?? m.file, maxSide: 360)
-                .frame(width: 72, height: 128)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .frame(width: 54, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         } else {
-            Text("지워진 사진")
-                .font(.system(size: 11)).foregroundStyle(Theme.ink3)
-                .frame(width: 72, height: 128)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+            Image(systemName: "photo.slash")
+                .foregroundStyle(.secondary)
+                .frame(width: 54, height: 96)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
+                .accessibilityLabel("지워진 사진")
         }
     }
 
     private var tools: some View {
         let n: Int = i + 1
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Button("자막 짧게") { store.ask("장면 \(n) 자막 더 짧게") }
-                Button("다르게 쓰기") { store.ask("장면 \(n) 자막 다른 표현으로") }
-                Button("더 길게 보여 주기") { store.ask("장면 \(n) 1초 더 길게") }
-                Button("직접 말하기") { store.prefill("장면 \(n) ") }
-                Button { store.cut(i, text: false) } label: { Label("이 장면 빼기", systemImage: "xmark") }
-            }
-            .buttonStyle(LineButton(small: true))
-            .padding(.vertical, 2)
+        return Flow(spacing: 8) {
+            Button("자막 짧게") { store.ask("장면 \(n) 자막 더 짧게") }
+            Button("다르게 쓰기") { store.ask("장면 \(n) 자막 다른 표현으로") }
+            Button("더 길게 보여 주기") { store.ask("장면 \(n) 1초 더 길게") }
+            Button("직접 말하기") { store.prefill("장면 \(n) ") }
+            Button(role: .destructive) { store.cut(i, text: false) } label: { Label("이 장면 빼기", systemImage: "xmark") }
         }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
     }
 }

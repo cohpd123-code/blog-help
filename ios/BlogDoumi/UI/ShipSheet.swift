@@ -1,5 +1,6 @@
-// 옮기기 창. 화면명세 12-1(네이버)·12-2(인스타) 원문, 설계 문서 §5.9·§7.5·§7.7.
+// 옮기기 창 (확정_V01 2-5·5-1 H0, 아이폰 V01 H0~H14). 화면명세 12-1(네이버)·12-2(인스타) 문구 그대로.
 // 시트가 루트를 덮으므로 토스트·따라하기·'표시 문구 없이 복사' 확인창은 이 시트 안에 단다.
+// 영상을 만드는 동안에는 닫히지 않는다(끌어 내리기·[닫기] 모두).
 import SwiftUI
 import UIKit
 
@@ -7,54 +8,65 @@ import UIKit
     @EnvironmentObject var store: Store
 
     var body: some View {
-        content
-            .overlay(alignment: .top) { ToastView() }
-            .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: true) }
-            .alert("광고 표시 문구나 쿠팡 링크가 빠져 있어요. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요. 그래도 복사할까요?",
-                   isPresented: $store.copyConfirm) {
-                Button("복사") { store.copyText(confirmed: true) }
-                Button("취소", role: .cancel) {}
-            }
-            .presentationDetents([.large])
+        NavigationStack {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("닫기") { store.closeShip() }.disabled(store.reelProgress != nil)
+                    }
+                }
+                .overlay(alignment: .top) { ToastView() }
+                .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: true) }
+        }
+        .alert("표시 문구가 빠져 있어요", isPresented: $store.copyConfirm) {
+            Button("그래도 복사") { store.copyText(confirmed: true) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("광고 표시 문구나 쿠팡 링크가 빠져 있어요. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요. 그래도 복사할까요?")
+        }
+        .sensoryFeedback(.warning, trigger: store.copyConfirm) { _, new in new }
+        .sensoryFeedback(.success, trigger: doneCount) { old, new in new > old }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(store.reelProgress != nil)
+    }
+
+    private var title: String { store.cur?.draft?.isReels == true ? "인스타로 옮기기" : "네이버로 옮기기" }
+
+    // 끝난 단계 수 (늘면 성공 햅틱)
+    private var doneCount: Int {
+        guard let p = store.cur else { return 0 }
+        return [p.savedPhotos, p.titleCopied, p.copiedText, !p.url.isEmpty].filter { $0 }.count
     }
 
     @ViewBuilder private var content: some View {
         if let p = store.cur, let d = p.draft {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if d.isReels {
-                        Band("인스타로 옮기기", color: Theme.chanColor("인스타"))
-                    } else {
-                        Band("네이버로 옮기기", color: Theme.typeColor(p.info["유형"]))
-                    }
+                VStack(alignment: .leading, spacing: 16) {
                     ShipWarnLines(post: p)
                     steps(p, d).coach("shipSteps")
                     ShipFoot(reels: d.isReels)
                 }
                 .padding(16)
             }
-            .background(Theme.paper)
+            .background(Theme.bg.ignoresSafeArea())
         } else {
-            VStack {
-                Spacer()
-                Button("닫기") { store.closeShip() }.buttonStyle(LineButton())
-                Spacer()
-            }
-            .frame(maxWidth: .infinity)
-            .background(Theme.paper)
+            Theme.bg.ignoresSafeArea()
         }
     }
 
     @ViewBuilder private func steps(_ p: Post, _ d: Draft) -> some View {
         if d.isReels {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
                 ShipReelStep(post: p, draft: d)
                 ShipCaptionStep(post: p)
                 ShipInstaStep(post: p, draft: d)
                 ShipURLStep(post: p, reels: true)
             }
         } else {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
                 ShipPhotoStep(post: p, draft: d)
                 ShipTitleStep(post: p, draft: d)
                 ShipBodyStep(post: p)
@@ -72,8 +84,8 @@ import UIKit
         return out
     }
 
-    // 버튼 하나 (strong = 검은 강조)
-    @ViewBuilder static func act(_ title: String, icon: String?, strong: Bool, small: Bool = false, wide: Bool = false,
+    // 버튼 하나 (strong = "다음 할 일" 이라 채운 버튼, 그 밖은 테두리 버튼)
+    @ViewBuilder static func act(_ title: String, icon: String?, strong: Bool, wide: Bool = false,
                                  action: @escaping () -> Void) -> some View {
         let maxW: CGFloat? = wide ? CGFloat.infinity : nil
         let label = HStack(spacing: 6) {
@@ -82,14 +94,14 @@ import UIKit
         }
         .frame(maxWidth: maxW)
         if strong {
-            Button(action: action) { label }.buttonStyle(InkButton(small: small))
+            Button(action: action) { label }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
         } else {
-            Button(action: action) { label }.buttonStyle(LineButton(small: small))
+            Button(action: action) { label }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
         }
     }
 }
 
-// ---------- 단계 틀: 번호 동그라미(완료면 검은 체크) + 굵은 제목 + 내용 ----------
+// ---------- 단계 카드: 번호 원(끝나면 초록 체크) + 굵은 제목 + 내용 ----------
 private struct ShipStep<Content: View>: View {
     let n: Int
     let done: Bool
@@ -104,22 +116,32 @@ private struct ShipStep<Content: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ZStack {
-                Circle().fill(done ? Theme.ink : Theme.paper)
-                Circle().stroke(Theme.ink, lineWidth: 1.5)
-                if done {
-                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.paper)
-                } else {
-                    Text(verbatim: "\(n)").font(.system(size: 13, weight: .bold)).foregroundColor(Theme.ink)
-                }
-            }
-            .frame(width: 26, height: 26)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: title).font(.system(size: 16, weight: .bold)).foregroundColor(Theme.ink)
+        HStack(alignment: .top, spacing: 12) {
+            mark
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: title).font(.headline)
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(verbatim: "\(n)단계\(done ? ", 끝남" : "")"))
+    }
+
+    @ViewBuilder private var mark: some View {
+        if done {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2)
+                .foregroundStyle(Color.green)
+                .frame(width: 28, height: 28)
+        } else {
+            Text(verbatim: "\(n)")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.brand)
+                .frame(width: 28, height: 28)
+                .overlay(Circle().stroke(Theme.brand, lineWidth: 1.5))
         }
     }
 }
@@ -127,27 +149,40 @@ private struct ShipStep<Content: View>: View {
 private struct ShipNote: View {   // 설명 문단
     let text: String
     var body: some View {
-        ShipSheet.rich(text).font(.system(size: 14)).foregroundColor(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+        ShipSheet.rich(text).font(.subheadline).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
-// ---------- 맨 위 경고줄·금지 사항 ----------
+// ---------- 맨 위 빨간 경고 카드 · 가이드 금지 사항 ----------
 private struct ShipWarnLines: View {
     let post: Post
+
     var body: some View {
         let rule = Rules.jsTrim(post.info["금지사항"])
-        VStack(alignment: .leading, spacing: 6) {
-            if let h = Rules.hardWarn(post.warns) {
-                Text(verbatim: "\(h). 대가를 받은 글이면 표시 문구가 꼭 있어야 해요.").foregroundColor(Theme.warn)
-            } else if !post.warns.isEmpty {
-                Text(verbatim: "고칠 것 \(post.warns.count)건이 남아 있어요. 그대로 옮겨도 되지만 먼저 고치는 걸 권해요.").foregroundColor(Theme.warn)
+        let warn: String = warnText
+        if !warn.isEmpty || !rule.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if !warn.isEmpty {
+                    Label(warn, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.red)
+                }
+                if !rule.isEmpty {
+                    Label("가이드 금지 사항: \(rule)", systemImage: "hand.raised.fill")
+                }
             }
-            if !rule.isEmpty {
-                Text(verbatim: "가이드 금지 사항: \(rule)").foregroundColor(Theme.ink)
-            }
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(warn.isEmpty ? Theme.card : Color.red.opacity(0.10)))
         }
-        .font(.system(size: 14, weight: .semibold))
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // 표시 문구 빠짐 / 고칠 것 n건 (없으면 "")
+    private var warnText: String {
+        if let h = Rules.hardWarn(post.warns) { return "\(h). 대가를 받은 글이면 표시 문구가 꼭 있어야 해요." }
+        if post.warns.isEmpty { return "" }
+        return "고칠 것 \(post.warns.count)건이 남아 있어요. 그대로 옮겨도 되지만 먼저 고치는 걸 권해요."
     }
 }
 
@@ -165,7 +200,6 @@ private struct ShipWarnLines: View {
             strip(used)
             ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos) { store.savePhotos() }
                 .disabled(used.isEmpty)
-                .opacity(used.isEmpty ? 0.4 : 1)
         }
     }
 
@@ -173,13 +207,14 @@ private struct ShipWarnLines: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(Array(used.enumerated()), id: \.offset) { k, m in
-                    ZStack(alignment: .topLeading) {
-                        FileImage(rel: m?.thumb, maxSide: 168).frame(width: 56, height: 56).clipped()
-                        Text(verbatim: Rules.pad(k + 1)).font(.system(size: 11, weight: .bold)).monospacedDigit()
-                            .foregroundColor(.white).padding(.horizontal, 3).background(Theme.ink)
-                    }
-                    .frame(width: 56, height: 56)
-                    .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+                    FileImage(rel: m?.thumb, maxSide: 168)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(alignment: .topLeading) {
+                            Text(verbatim: Rules.pad(k + 1)).font(.caption2.weight(.bold)).monospacedDigit()
+                                .foregroundColor(.white).padding(.horizontal, 4)
+                                .background(Capsule().fill(Color.black.opacity(0.55))).padding(3)
+                        }
                 }
             }
         }
@@ -194,8 +229,9 @@ private struct ShipWarnLines: View {
 
     var body: some View {
         ShipStep(2, done: post.titleCopied, title: "제목 복사하고 네이버 열기") {
-            Text(verbatim: draft.title).font(.system(size: 15)).foregroundColor(Theme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Theme.paper2)
+            Text(verbatim: draft.title).font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
             ShipNote(text: "네이버 글쓰기가 열리면 제목 칸에 붙여넣으세요.")
             ShipNote(text: "발행할 때 고를 카테고리: **\(Rules.categoryOf(post.info))**")
             ShipSheet.act("제목 복사 + 네이버 열기", icon: "arrow.up.right.square",
@@ -231,14 +267,17 @@ private struct ShipWarnLines: View {
         ShipStep(1, done: post.savedPhotos, title: "릴스 영상 만들기 (약 \(Rules.secs(draft))초)") {
             ShipNote(text: "사진·영상에 자막\(ad ? "과 [광고] 표시" : "")를 넣은 세로 영상을 만들어 저장해요. **보통 몇 초~1분 걸리니 이 화면을 켜 둔 채 기다려 주세요.** 음악은 인스타에서 넣으면 돼요.")
             if let v = store.reelProgress {
-                Text(verbatim: "영상 만드는 중 \(Int((min(max(v, 0), 1) * 100).rounded(.down)))%")
-                    .font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundColor(Theme.ink)
+                let f: Double = min(max(v, 0), 1)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: "영상 만드는 중 \(Int((f * 100).rounded(.down)))%")
+                        .font(.subheadline.weight(.bold)).monospacedDigit()
+                    ProgressView(value: f)
+                }
             }
             ReelPreview(post: post, width: 132)
-            HStack(spacing: 8) {
+            Flow(spacing: 8) {
                 ShipSheet.act("영상 만들어 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos) { store.reelSave() }
                     .disabled(making)
-                    .opacity(making ? 0.4 : 1)
                 ShipSheet.act("사진만 저장", icon: nil, strong: false) { store.savePhotos() }
             }
             ShipNote(text: "인스타 편집기에서 직접 만들고 싶으면 [사진만 저장]을 누르세요. 장면 순서대로 01, 02… 이름이 붙어요.")
@@ -271,7 +310,7 @@ private struct ShipWarnLines: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { k, s in
                     HStack(alignment: .top, spacing: 6) {
-                        Text(verbatim: "\(k + 1))").font(.system(size: 14, weight: .bold)).monospacedDigit().foregroundColor(Theme.ink3)
+                        Text(verbatim: "\(k + 1))").font(.subheadline.weight(.bold)).monospacedDigit().foregroundColor(.secondary)
                         ShipNote(text: s)
                     }
                 }
@@ -310,10 +349,10 @@ private struct ShipWarnLines: View {
         ShipStep(4, done: done, title: title) {
             ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "네이버에서 발행한 뒤 글 주소를 복사해 오세요.") + keep)
             field
-            HStack(spacing: 8) {
-                ShipSheet.act("주소 저장", icon: nil, strong: false, small: true) { store.saveUrl(Rules.jsTrim(text)) }
+            Flow(spacing: 8) {
+                ShipSheet.act("주소 저장", icon: nil, strong: false) { store.saveUrl(Rules.jsTrim(text)) }
                 if let label = siteLabel {
-                    ShipSheet.act(label, icon: "arrow.up.right.square", strong: true, small: true) { store.submit() }
+                    ShipSheet.act(label, icon: "arrow.up.right.square", strong: true) { store.submit() }
                 }
             }
             if siteLabel != nil {
@@ -326,16 +365,13 @@ private struct ShipWarnLines: View {
     private var field: some View {
         let hint: String = reels ? "https://www.instagram.com/reel/…" : "https://blog.naver.com/…"
         let name: String = reels ? "게시한 릴스 주소" : "발행한 글 주소"
-        return HStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             TextField(hint, text: $text)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityLabel(Text(verbatim: name))
-                .padding(.horizontal, 10)
-                .frame(height: 38)
-                .background(Theme.paper)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.ink, lineWidth: 1.5))
+                .inputBox()
             if post.url.isEmpty {
                 PasteButton(payloadType: String.self) { items in
                     Task { @MainActor in
@@ -345,10 +381,10 @@ private struct ShipWarnLines: View {
                     }
                 }
                 .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.roundedRectangle)
-                .tint(Theme.ink)
+                .buttonBorderShape(.capsule)
+                .tint(Theme.brand)
             } else {
-                ShipSheet.act("주소 복사", icon: nil, strong: false, small: true) { store.copyUrl() }
+                ShipSheet.act("주소 복사", icon: "doc.on.doc", strong: false) { store.copyUrl() }
             }
         }
     }
@@ -367,10 +403,15 @@ private struct ShipWarnLines: View {
     let reels: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            ShipSheet.act(reels ? "같은 사진으로 블로그 글도 만들기" : "같은 사진으로 인스타 릴스도 만들기", icon: nil, strong: false) { store.twin() }
-            ShipSheet.act("닫기", icon: nil, strong: false) { store.closeShip() }
+        VStack(spacing: 10) {
+            ShipSheet.act(reels ? "같은 사진으로 블로그 글도 만들기" : "같은 사진으로 인스타 릴스도 만들기", icon: nil, strong: false, wide: true) {
+                store.twin()
+            }
+            Button { store.closeShip() } label: {
+                Text("닫기").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(store.reelProgress != nil)
         }
-        .padding(.top, 6)
+        .padding(.top, 4)
     }
 }

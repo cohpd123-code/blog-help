@@ -1,4 +1,5 @@
-// 화면 C — 정보·사진 탭 (화면명세 8장). 종이 카드 순서: 올릴 곳 → 글 종류 → 세부 정보 → 사진·영상 → 느낀 점 → 이 글 지우기
+// 화면 C — 정보·사진 탭 (확정_V01 2-5 순서, 아이폰 V01 C1~C27).
+// 사진 → 촬영 팁 → 올릴 곳 → 글 종류·이름·분야·사이트 → 느낀 점 → 질문 → 기억한 말투 → 가이드·세부 정보 → 이 글 지우기
 import SwiftUI
 import CoreTransferable
 
@@ -7,16 +8,19 @@ import CoreTransferable
     let post: Post
 
     var body: some View {
-        VStack(spacing: 16) {
-            ChannelCard(post: post)
-            TypeCard(post: post)
-            if !Rules.showOf(post).isEmpty { DetailCard(post: post) }
-            PhotoCard(post: post)
-            FeelCard(post: post).id("feel")
-            Button("이 글 지우기") { store.delete() }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.kraftInk)
-                .padding(.vertical, 8)
+        VStack(alignment: .leading, spacing: 24) {
+            PhotoSection(post: post)
+            ShotTips(post: post)
+            ChannelSection(post: post)
+            TypeSection(post: post)
+            FeelSection(post: post).id("feel")
+            QaSection(post: post).id("qa")
+            StyleSection(post: post)
+            if !Rules.showOf(post).isEmpty { DetailSection(post: post) }
+            Button(role: .destructive) { store.delete() } label: {
+                Text("이 글 지우기").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
         }
     }
 }
@@ -26,284 +30,27 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
     return (k, "")
 }
 
-// 라디오 카드 (띠 + 설명). 선택되면 색 바탕 흰 글씨 + 점선 테두리
-private struct RadioCard: View {
-    let band: String
-    let desc: String
-    let color: Color
-    let on: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 0) {
-                Text(band)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(on ? Color.white : color)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(on ? color : color.opacity(0.12))
-                Text(desc)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.ink2)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 6)
-                    .frame(maxWidth: .infinity, minHeight: 42)
-            }
-            .background(Theme.paper)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4)
-                .stroke(on ? Theme.ink : Theme.line, style: StrokeStyle(lineWidth: on ? 2 : 1.5, dash: on ? [5, 3] : [])))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-// ① 어디에 올릴까요
-@MainActor private struct ChannelCard: View {
+// ① 사진·영상 격자 (누르면 고르기 → 넣을 자리 누르면 옮기기, 마지막 칸 [추가])
+@MainActor private struct PhotoSection: View {
     @EnvironmentObject var store: Store
-    let post: Post
-
-    var body: some View {
-        let chan: String = post.info["채널"].isEmpty ? "블로그" : post.info["채널"]
-        PaperCard("어디에 올릴까요") {
-            HStack(spacing: 8) {
-                ForEach(Rules.CHANNELS.indices, id: \.self) { i in
-                    let c = Rules.CHANNELS[i]
-                    RadioCard(band: c.band, desc: c.desc, color: Theme.chanColor(c.value), on: chan == c.value) {
-                        store.setRadio("채널", c.value)
-                    }
-                }
-            }
-            .coach("chan")
-            if Rules.both(post) {
-                Hint("[초안 만들기]를 한 번 누르면 **블로그 글과 인스타 릴스가 각각** 만들어져요. 목록에 글이 2개 생겨요.")
-            } else if Rules.isReels(post) {
-                Hint("사진·영상으로 **15~30초 세로 릴스**(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요.")
-            }
-        }
-    }
-}
-
-// ② 글 종류 · 가게·제품 이름 · 분야 · 체험단 사이트
-@MainActor private struct TypeCard: View {
-    @EnvironmentObject var store: Store
-    let post: Post
-
-    var body: some View {
-        let t: String = post.info["유형"]
-        PaperCard("글 종류") {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(Rules.TYPES.indices, id: \.self) { i in
-                    let ty = Rules.TYPES[i]
-                    RadioCard(band: ty.name, desc: ty.desc, color: Theme.typeColor(ty.name), on: t == ty.name) {
-                        store.setRadio("유형", ty.name)
-                    }
-                }
-            }
-            .coach("type")
-            FieldBox(key: "대상", label: fieldInfo("대상").label,
-                     hint: t != "쿠팡" ? "가이드를 붙여넣으면 저절로 채워져요" : fieldInfo("대상").hint)
-            chips("분야", Rules.AREAS + [""])
-            if t == "체험단" {
-                chips("체험단 사이트", Rules.PLATFORMS, key: "플랫폼")
-                FieldBox(key: "플랫폼", label: "", hint: "다른 곳이면 적어 주세요", hidden: Rules.PLATFORMS, a11y: "다른 체험단 사이트")
-            }
-        }
-    }
-
-    private func chips(_ title: String, _ values: [String], key: String = "분야") -> some View {
-        let cur: String = post.info[key]
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink2)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(values, id: \.self) { v in
-                    Chip(text: v.isEmpty ? "기타" : v, on: cur == v) { store.setRadio(key, v) }
-                }
-            }
-        }
-    }
-}
-
-// ③ 세부 정보 (가이드 붙여넣기 · 칸 직접 보기·고치기 · 마감 달력)
-@MainActor private struct DetailCard: View {
-    @EnvironmentObject var store: Store
-    let post: Post
-    @State private var open: Bool? = nil
-    @State private var pasted = ""
-    @State private var dayOpen = false
-
-    init(post: Post) { self.post = post }
-
-    var body: some View {
-        let t: String = post.info["유형"]
-        let show: [String] = Rules.showOf(post)
-        let filled: Int = show.filter { !post.info[$0].isEmpty }.count
-        let guide: Bool = Rules.GUIDE.contains(t)
-        let title: String = t == "쿠팡" ? "링크·제공받은 것" : guide ? "가이드·세부 정보" : "세부 정보"
-        let note: String = filled > 0 ? "\(filled)칸 채움" : guide ? "가이드가 없으면 건너뛰어도 돼요" : "비워 둬도 돼요"
-        PaperCard(title, note: note) {
-            if t == "내돈내산" {
-                Hint("내 돈으로 간 곳이라 [협찬] 표시 문구는 넣지 않아요. 가게에서 **할인·서비스를 받았다면 '제공받은 것'에 적어 주세요**. 그러면 표시 문구가 자동으로 들어가요.")
-            }
-            if guide { guideArea }
-            DisclosureGroup(isExpanded: Binding(get: { open ?? (filled > 0 || !guide || post.openFields) }, set: { open = $0 })) {
-                VStack(spacing: 12) {
-                    ForEach(show, id: \.self) { k in field(k) }
-                    if show.contains("지도") && post.info["분야"] == "맛집" { mapFind }
-                }
-                .padding(.top, 12)
-            } label: {
-                Text("칸 직접 보기·고치기").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-            }
-            .tint(Theme.ink)
-            calButton
-            if t != "쿠팡" { Hint(Rules.DATA_NOTE) }
-        }
-        .sheet(isPresented: $dayOpen) {
-            DaySheet(start: Rules.dayDate(post.info["마감일"]) ?? Date()).environmentObject(store)
-        }
-    }
-
-    // 가이드: 위 안내 줄(§5.9) + 시스템 [붙여넣기] + 원래 안내 + 붙여넣기 칸(저장 안 함)
-    private var guideArea: some View {
-        let s: Store = store
-        return VStack(alignment: .leading, spacing: 10) {
-            Hint("체험단 캠페인 화면을 통째로 복사한 뒤 아래 [붙여넣기]를 누르세요")
-            PasteButton(payloadType: String.self) { items in
-                let text: String = items.first ?? ""
-                Task { @MainActor in s.guide(text) }
-            }
-            .labelStyle(.titleAndIcon)
-            .buttonBorderShape(.roundedRectangle)
-            .tint(Theme.ink)
-            .coach("guide")
-            Hint("체험단 캠페인 화면을 **업체 소개부터 가이드까지 통째로** 복사한 뒤 위 버튼을 누르면 가게 소개·키워드·사진 수 같은 칸이 저절로 채워져요. 링크는 AI 가 열어 볼 수 없어서 글을 복사해 와야 해요. 버튼이 안 되면 아래 칸에 길게 눌러 붙여넣으세요.")
-            TextField("여기에 붙여넣어도 돼요", text: $pasted, axis: .vertical)
-                .lineLimit(2...6)
-                .font(.system(size: 15))
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1.5))
-                .accessibilityLabel("가이드 붙여넣기 칸")
-                .onChange(of: pasted) { old, new in
-                    // ponytail: 한 번에 10자 이상 늘면 붙여넣기로 본다. 작업 중이면 무시(웹과 같음)
-                    if new.count - old.count >= 10 && s.cur?.job == nil { s.guide(new) }
-                }
-        }
-    }
-
-    // 웹 index.html '네이버 지도에서 주소 찾기' (검색어 = 가게 이름)
-    @ViewBuilder private var mapFind: some View {
-        // encodeURIComponent 와 같은 글자만 그대로 둔다 (한글·공백은 %인코딩)
-        let keep = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()")
-        let q: String = post.info["대상"].addingPercentEncoding(withAllowedCharacters: keep) ?? ""
-        let s: Store = store
-        VStack(alignment: .leading, spacing: 6) {
-            Button { s.openURL("https://map.naver.com/p/search/" + q) } label: {
-                Label("네이버 지도에서 주소 찾기", systemImage: "arrow.up.right.square")
-            }
-            .buttonStyle(LineButton(small: true))
-            Button { s.openURL("https://www.google.com/maps/search/?api=1&query=" + q) } label: {
-                Label("해외면 구글 지도에서", systemImage: "arrow.up.right.square")
-            }
-            .buttonStyle(LineButton(small: true))
-            Hint("가게를 눌러 주소를 복사해 '주소' 칸에 붙여넣으세요. 글 끝에 위치와 지도 링크가 들어가요 — 국내는 **네이버 지도**, 해외 주소(영문·현지 주소, 또는 '일본 …'처럼 나라 이름으로 시작)는 **구글 지도**.")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private func field(_ k: String) -> some View {
-        let f = fieldInfo(k)
-        if k == "마감일" {
-            dayRow(f.label)
-        } else {
-            FieldBox(key: k, label: f.label, hint: f.hint,
-                     keyboard: (k.contains("최소") || k.contains("횟수")) ? .numberPad : .default, multiline: k == "소개")
-        }
-    }
-
-    private func dayRow(_ label: String) -> some View {
-        let v: String = post.info["마감일"]
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink2)
-            Button { dayOpen = true } label: {
-                HStack {
-                    Text(v.isEmpty ? "날짜 고르기" : v).font(Theme.mono(16))
-                    Spacer()
-                    Image(systemName: "calendar")
-                }
-                .foregroundStyle(v.isEmpty ? Theme.ink3 : Theme.ink)
-                .padding(.horizontal, 12)
-                .frame(height: 46)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(label) \(v)")
-        }
-    }
-
-    // 마감일이 YYYY-MM-DD 꼴이면 '마감일 MM/DD 달력에 넣기'
-    @ViewBuilder private var calButton: some View {
-        let v: String = post.info["마감일"]
-        if v.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil {
-            let md: String = String(v.dropFirst(5)).replacingOccurrences(of: "-", with: "/")
-            Button { store.cal() } label: { Label("마감일 \(md) 달력에 넣기", systemImage: "calendar") }
-                .buttonStyle(LineButton())
-                .coach("cal")
-        }
-    }
-}
-
-// 마감일 고르기 시트: 달력 + [비우기]·[확인]. 저장값은 YYYY-MM-DD (현지 시간대)
-@MainActor private struct DaySheet: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-    @State private var day: Date
-
-    init(start: Date) { _day = State(initialValue: start) }
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("리뷰 마감일").font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.ink)
-            DatePicker("리뷰 마감일", selection: $day, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .tint(Theme.ink)
-                .environment(\.locale, Locale(identifier: "ko_KR"))
-            HStack(spacing: 8) {
-                Button { store.setField("마감일", ""); dismiss() } label: { Text("비우기").frame(maxWidth: .infinity) }
-                    .buttonStyle(LineButton())
-                Button { store.setField("마감일", Rules.dayString(day)); dismiss() } label: { Text("확인").frame(maxWidth: .infinity) }
-                    .buttonStyle(InkButton())
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(20)
-        .presentationDetents([.large])
-    }
-}
-
-// ④ 사진·영상 격자 (누르면 고르기/옮기기, 마지막 칸 [추가])
-@MainActor private struct PhotoCard: View {
-    @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var dts
     let post: Post
 
     var body: some View {
         let need: Int = Rules.needPhotos(post)
         let note: String = need > 0 ? "가이드 기준 \(Rules.num(post.info["최소사진수"]))장 · \(need)장 더 필요"
             : post.media.isEmpty ? "글 순서대로 들어가요" : "\(post.media.count)개 · 촬영 순서"
-        PaperCard("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Theme.ink3) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+        let cp: Bool = post.info["유형"] == "쿠팡"
+        let order: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요." : ""
+        let foot: String = [order, cp ? Rules.DATA_NOTE : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        FormSection("사진·영상", note: note, noteColor: need > 0 ? Color.red : Color.secondary, footer: foot) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
                 ForEach(post.media.indices, id: \.self) { i in cell(i) }
                 addCell
             }
             .coach("photos")
+            .sensoryFeedback(.selection, trigger: store.mSel)
             tools
-            if post.info["유형"] == "쿠팡" { Hint(Rules.DATA_NOTE) }
         }
     }
 
@@ -313,23 +60,27 @@ private struct RadioCard: View {
         let selText: String = on ? " 선택됨" : ""
         let thumb: String? = m.thumb ?? (m.kind == "사진" ? m.file : nil)
         return Button { store.msel(i) } label: {
-            Theme.paper2
+            Theme.fill
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { FileImage(rel: thumb, maxSide: 360) }
-                .clipped()
-                .overlay(alignment: .topLeading) {
-                    Text("\(i + 1)").font(Theme.mono(12, .bold)).foregroundStyle(Color.white)
-                        .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.ink).padding(4)
-                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .opacity(on ? 0.6 : 1)
+                .overlay(alignment: .topLeading) { NumberBadge(n: i + 1) }
                 .overlay(alignment: .bottomTrailing) {
                     if m.kind == "영상" {
-                        Image(systemName: "play.fill").font(.system(size: 11)).foregroundStyle(Color.white)
-                            .padding(6).background(Circle().fill(Theme.ink.opacity(0.7))).padding(4)
+                        Image(systemName: "play.fill").font(.caption2).foregroundStyle(Color.white)
+                            .padding(6).background(Circle().fill(Color.black.opacity(0.55))).padding(4)
                     }
                 }
-                .opacity(on ? 0.5 : 1)
-                .overlay(RoundedRectangle(cornerRadius: 4)
-                    .stroke(on ? Theme.ink : Theme.line, style: StrokeStyle(lineWidth: on ? 2 : 1, dash: on ? [5, 3] : [])))
+                .overlay(alignment: .topTrailing) {
+                    if on {
+                        Image(systemName: "checkmark.circle.fill").font(.title3)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Color.white, Theme.brand).padding(4)
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(on ? Theme.brand : Color.clear, lineWidth: 3))
+                .contentShape(Rectangle())   // 칸 밖으로 넘친 사진(scaledToFill)이 옆 칸 누르기를 가로채지 않게
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(m.kind) \(i + 1)\(selText)")
@@ -338,83 +89,275 @@ private struct RadioCard: View {
     private var addCell: some View {
         Button { store.pick() } label: {
             VStack(spacing: 4) {
-                Image(systemName: "photo").font(.system(size: 20))
-                Text("추가").font(.system(size: 13, weight: .semibold))
+                Image(systemName: "plus").font(.title3)
+                Text("추가").font(.footnote.weight(.semibold))
             }
-            .foregroundStyle(Theme.ink2)
+            .foregroundStyle(Theme.brand)
             .frame(maxWidth: .infinity)
             .aspectRatio(1, contentMode: .fit)
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.ink3, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("사진·영상 추가")
     }
 
     @ViewBuilder private var tools: some View {
         if let i = store.mSel, i >= 0, i < post.media.count {
             Hint("**\(i + 1)번**을 옮기려면 넣을 자리의 사진을 누르세요.")
-            Button { store.mdel() } label: { Label("이 \(post.media[i].kind) 빼기", systemImage: "xmark") }
-                .buttonStyle(LineButton(small: true))
-        } else if post.media.count > 1 {
-            Hint("순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요.")
+            Button(role: .destructive) { store.mdel() } label: {
+                Label("이 \(post.media[i].kind) 빼기", systemImage: "xmark.circle")
+            }
+            .buttonStyle(.bordered)
         }
     }
 }
 
-// ⑤ 느낀 점 (칩 · 직접 적기 · 기억한 말투)
-@MainActor private struct FeelCard: View {
+// 사진 칸 왼쪽 위 번호
+private struct NumberBadge: View {
+    let n: Int
+
+    var body: some View {
+        Text("\(n)")
+            .font(.caption2.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.black.opacity(0.55)))
+            .padding(4)
+    }
+}
+
+// ② 분야별 촬영 팁 (웹 SHOTS). 사진이 없으면 펼친 채 시작
+@MainActor private struct ShotTips: View {
+    let post: Post
+    @State private var open: Bool? = nil
+
+    var body: some View {
+        let area: String = Rules.areaOf(post.info)
+        if let shots = Rules.SHOTS[area] {
+            FormSection {
+                DisclosureGroup(isExpanded: Binding(get: { open ?? post.media.isEmpty }, set: { open = $0 })) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(shots, id: \.self) { s in
+                            Text(verbatim: "· " + s).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
+                } label: {
+                    Label("\(area) 촬영 팁 — 이렇게 찍어 두면 글이 쉬워져요", systemImage: "camera")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                }
+            }
+        }
+    }
+}
+
+// ③ 어디에 올릴까요 (블로그 | 릴스 | 둘 다 + 설명). 아주 큰 글씨면 체크 줄 3개
+@MainActor private struct ChannelSection: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var dts
+    let post: Post
+
+    private static let names: [String: String] = ["블로그": "블로그", "인스타": "릴스", "둘다": "둘 다"]
+    private static let descs: [String: String] = ["블로그": "네이버 블로그 글", "인스타": "인스타 릴스·캡션", "둘다": "블로그 + 릴스 한 번에"]
+
+    var body: some View {
+        let chan: String = post.info["채널"].isEmpty ? "블로그" : post.info["채널"]
+        FormSection("어디에 올릴까요", footer: foot) {
+            Group {
+                if dts.isAccessibilitySize { rows(chan) } else { segments(chan) }
+            }
+            .coach("chan")
+        }
+    }
+
+    private var foot: String {
+        if Rules.both(post) {
+            return "[초안 만들기]를 한 번 누르면 **블로그 글과 인스타 릴스가 각각** 만들어져요. 목록에 글이 2개 생겨요."
+        }
+        if Rules.isReels(post) {
+            return "사진·영상으로 **15~30초 세로 릴스**(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요."
+        }
+        return ""
+    }
+
+    private func segments(_ chan: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("어디에 올릴까요", selection: Binding(get: { chan }, set: { store.setRadio("채널", $0) })) {
+                ForEach(Rules.CHANNELS.map { $0.value }, id: \.self) { v in
+                    Text(Self.names[v] ?? v).tag(v)
+                }
+            }
+            .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: chan)
+            Text(Self.descs[chan] ?? "").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func rows(_ chan: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Rules.CHANNELS.map { $0.value }, id: \.self) { v in
+                CheckRow(title: Self.names[v] ?? v, desc: Self.descs[v] ?? "", dot: Theme.chanColor(v), on: chan == v) {
+                    store.setRadio("채널", v)
+                }
+            }
+        }
+    }
+}
+
+// 설정 앱 방식 선택 줄: 색 점 + 이름 + 회색 설명 + 고르면 오른쪽 체크
+private struct CheckRow: View {
+    let title: String
+    let desc: String
+    let dot: Color
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Circle().fill(dot).frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body).foregroundStyle(Color.primary)
+                    Text(desc).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if on { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.brand) }
+            }
+            .frame(minHeight: 44)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// ④ 글 종류(체크 줄 4개) · 가게·제품 이름 · 분야 · 체험단 사이트
+@MainActor private struct TypeSection: View {
     @EnvironmentObject var store: Store
     let post: Post
 
     var body: some View {
-        let base: [String] = Rules.FEEL[post.info["분야"]] ?? Rules.FEEL[""] ?? []
-        let picked: [String] = post.info.chips
-        let chips: [String] = base + picked.filter { !base.contains($0) }
-        let style: [String] = store.styleOf(post)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("느낀 점").font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.ink)
-                Text("체크만 해도 돼요").font(.system(size: 13)).foregroundStyle(Theme.ink3)
-            }
-            .coach("feel")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(chips, id: \.self) { c in Chip(text: c, on: picked.contains(c)) { store.toggleChip(c) } }
-            }
-            FieldBox(key: "느낌", label: "",
-                     hint: "더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.",
-                     multiline: true, a11y: "느낀 점 직접 적기")
-            Hint("AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.")
-            QaBlock(post: post).id("qa")
-            if !style.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Hint("기억한 내 말투: **\(style.joined(separator: " · "))** — 초안을 처음부터 이렇게 써요.")
-                    Button("잊기") { store.forgetStyle() }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+        let t: String = post.info["유형"]
+        FormSection("글 종류") {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Rules.TYPES.map { $0.name }, id: \.self) { name in
+                    CheckRow(title: name, desc: Rules.TYPES.first(where: { $0.name == name })?.desc ?? "",
+                             dot: Theme.typeColor(name), on: t == name) {
+                        store.setRadio("유형", name)
+                    }
+                    if name != Rules.TYPES.last?.name { Divider().padding(.leading, 20) }
                 }
             }
+            .coach("type")
+            .sensoryFeedback(.selection, trigger: t)
+            Divider()
+            FieldBox(key: "대상", label: fieldInfo("대상").label,
+                     hint: t != "쿠팡" ? "가이드를 붙여넣으면 저절로 채워져요" : fieldInfo("대상").hint)
+            MenuRow(title: "분야", value: Rules.areaOf(post.info), options: Rules.AREAS + [""], empty: "기타") {
+                store.setRadio("분야", $0)
+            }
+            if t == "체험단" { SiteRow(post: post) }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paper()
     }
 }
 
-// 인터뷰 질문 (웹 #qa): 답한 만큼 글이 길어진다. 빈칸은 글에 안 들어감
-@MainActor struct QaBlock: View {
+// 이름 + 오른쪽 메뉴 (분야)
+private struct MenuRow: View {
+    let title: String
+    let value: String
+    let options: [String]
+    let empty: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        HStack {
+            Text(title).font(.body)
+            Spacer()
+            Picker(title, selection: Binding(get: { value }, set: { pick($0) })) {
+                ForEach(options, id: \.self) { v in
+                    Text(v.isEmpty ? empty : v).tag(v)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+        }
+    }
+}
+
+// 체험단 사이트 메뉴 + '다른 곳이면 적어 주세요'. 직접 적은 이름은 메뉴에서 「직접 적음」으로 보이고, 고르기 전엔 지우지 않는다
+@MainActor private struct SiteRow: View {
+    @EnvironmentObject var store: Store
     let post: Post
 
     var body: some View {
-        let qs = Rules.questions(post)
+        let cur: String = post.info["플랫폼"]
+        let custom: Bool = !cur.isEmpty && !Rules.PLATFORMS.contains(cur)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("질문에 답하면 글이 길어져요").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink)
-                Spacer()
-                Text("\(Rules.answers(post).count)/\(qs.count) 답함").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+            MenuRow(title: "체험단 사이트", value: custom ? "" : cur, options: [""] + Rules.PLATFORMS,
+                    empty: custom ? "직접 적음" : "고르지 않음") { v in
+                if !(v.isEmpty && custom) { store.setRadio("플랫폼", v) }
             }
-            Hint("아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.")
-            ForEach(qs.map { $0.q }, id: \.self) { q in QaField(q: q, ex: qs.first(where: { $0.q == q })?.ex ?? "") }
+            FieldBox(key: "플랫폼", label: "", hint: "다른 곳이면 적어 주세요", hidden: Rules.PLATFORMS, a11y: "다른 체험단 사이트")
         }
-        .padding(.top, 8)
+    }
+}
+
+// ⑤ 느낀 점 (머리글에 따라하기 feel · 캡슐 칩 · 직접 적기)
+@MainActor private struct FeelSection: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+
+    var body: some View {
+        let base: [String] = Rules.FEEL[Rules.areaOf(post.info)] ?? Rules.FEEL[""] ?? []
+        let picked: [String] = post.info.chips
+        let chips: [String] = base + picked.filter { !base.contains($0) }
+        FormSection("느낀 점", note: "체크만 해도 돼요",
+                    footer: "AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.",
+                    coachID: "feel") {
+            Flow(spacing: 8) {
+                ForEach(chips, id: \.self) { c in
+                    ChipToggle(text: c, on: picked.contains(c)) { store.toggleChip(c) }
+                }
+            }
+            .sensoryFeedback(.selection, trigger: picked)
+            FieldBox(key: "느낌", label: "",
+                     hint: "더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.",
+                     multiline: true, a11y: "느낀 점 직접 적기")
+        }
+    }
+}
+
+// ⑥ 인터뷰 질문 (웹 #qa): 답한 만큼 글이 길어진다. 빈칸은 글에 안 들어감.
+// [질문에 답하러 가기](store.qaFocus)로 오면 첫 빈칸에 커서
+@MainActor private struct QaSection: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    @FocusState private var focus: String?
+    private static var handled = 0   // 이미 처리한 qaFocus 값 (탭을 다시 열 때마다 커서가 가지 않게)
+
+    var body: some View {
+        let qs = Rules.questions(post)
+        FormSection("질문에 답하면 글이 길어져요", note: "\(Rules.answers(post).count)/\(qs.count) 답함",
+                    footer: "아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.") {
+            ForEach(qs.map { $0.q }, id: \.self) { q in
+                QaField(q: q, ex: qs.first(where: { $0.q == q })?.ex ?? "", focus: $focus)
+            }
+        }
+        .task(id: store.qaFocus) { await focusFirstEmpty(qs.map { $0.q }) }
+    }
+
+    private func focusFirstEmpty(_ qs: [String]) async {
+        let n = store.qaFocus
+        guard n != Self.handled else { return }
+        Self.handled = n
+        try? await Task.sleep(nanoseconds: 450_000_000)   // 탭이 바뀌고 스크롤이 끝난 뒤
+        let answers: [String: String] = store.cur?.info.answers ?? [:]
+        focus = qs.first { (answers[$0] ?? "").isEmpty }
     }
 }
 
@@ -422,22 +365,229 @@ private struct RadioCard: View {
     @EnvironmentObject var store: Store
     let q: String
     let ex: String
+    let focus: FocusState<String?>.Binding
     @State private var text = ""
     private var saved: String { store.cur?.info.answers?[q] ?? "" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(q).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink2)
+            Text(q).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             TextField(ex, text: $text)
-                .font(.system(size: 16))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1.5))
+                .focused(focus, equals: q)
+                .inputBox()
                 .accessibilityLabel(q)
         }
         .onAppear { text = saved }
         .onChange(of: text) { _, new in if Rules.jsTrim(new) != saved { store.setAnswer(q, new) } }
         .onChange(of: saved) { _, new in if new != Rules.jsTrim(text) { text = new } }
+    }
+}
+
+// ⑦ 기억한 말투 + [잊기] (있을 때만)
+@MainActor private struct StyleSection: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+
+    var body: some View {
+        let style: [String] = store.styleOf(post)
+        if !style.isEmpty {
+            FormSection {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "text.bubble").foregroundStyle(Theme.brand)
+                    Text(boldText("기억한 내 말투: **\(style.joined(separator: " · "))** — 초안을 처음부터 이렇게 써요."))
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("잊기") { store.forgetStyle() }.buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+}
+
+// ⑧ 가이드·세부 정보 (가이드 붙여넣기 · 칸 직접 보기·고치기 · 마감일 · 달력 · 지도)
+@MainActor private struct DetailSection: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    @State private var open: Bool? = nil
+    @State private var dayOpen = false
+
+    var body: some View {
+        let t: String = post.info["유형"]
+        let show: [String] = Rules.showOf(post)
+        let filled: Int = show.filter { !post.info[$0].isEmpty }.count
+        let guide: Bool = Rules.GUIDE.contains(t)
+        let title: String = t == "쿠팡" ? "링크·제공받은 것" : guide ? "가이드·세부 정보" : "세부 정보"
+        let note: String = filled > 0 ? "\(filled)칸 채움" : guide ? "가이드가 없으면 건너뛰어도 돼요" : "비워 둬도 돼요"
+        let long: String = guide ? "체험단 캠페인 화면을 **업체 소개부터 가이드까지 통째로** 복사한 뒤 위 버튼을 누르면 가게 소개·키워드·사진 수 같은 칸이 저절로 채워져요. 링크는 AI 가 열어 볼 수 없어서 글을 복사해 와야 해요. 버튼이 안 되면 위 칸에 길게 눌러 붙여넣으세요." : ""
+        let foot: String = [long, t != "쿠팡" ? Rules.DATA_NOTE : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        FormSection(title, note: note, footer: foot) {
+            if t == "내돈내산" {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "info.circle").foregroundStyle(Theme.brand)
+                    Hint("내 돈으로 간 곳이라 [협찬] 표시 문구는 넣지 않아요. 가게에서 **할인·서비스를 받았다면 '제공받은 것'에 적어 주세요**. 그러면 표시 문구가 자동으로 들어가요.")
+                }
+            }
+            if guide { GuidePaste() }
+            DisclosureGroup(isExpanded: Binding(get: { open ?? (filled > 0 || !guide || post.openFields) }, set: { open = $0 })) {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(show, id: \.self) { k in field(k) }
+                }
+                .padding(.top, 12)
+            } label: {
+                Text("칸 직접 보기·고치기").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+            }
+        }
+        .sheet(isPresented: $dayOpen) {
+            DaySheet(start: Rules.dayDate(post.info["마감일"]) ?? Date()).environmentObject(store).tint(Theme.brand)
+        }
+    }
+
+    @ViewBuilder private func field(_ k: String) -> some View {
+        let f = fieldInfo(k)
+        if k == "마감일" {
+            DayRow(label: f.label, value: post.info["마감일"]) { dayOpen = true }
+            CalRow(value: post.info["마감일"])
+        } else {
+            FieldBox(key: k, label: f.label, hint: f.hint,
+                     keyboard: (k.contains("최소") || k.contains("횟수")) ? .numberPad : .default, multiline: k == "소개")
+            if k == "지도" && Rules.PLACES.contains(Rules.areaOf(post.info)) { MapFind(name: post.info["대상"]) }
+        }
+    }
+}
+
+// 가이드: 위 안내 + 시스템 [붙여넣기](따라하기 guide) + 붙여넣기 칸(저장 안 함)
+@MainActor private struct GuidePaste: View {
+    @EnvironmentObject var store: Store
+    @State private var pasted = ""
+
+    var body: some View {
+        let s: Store = store
+        VStack(alignment: .leading, spacing: 10) {
+            Hint("체험단 캠페인 화면을 통째로 복사한 뒤 아래 [붙여넣기]를 누르세요")
+            PasteButton(payloadType: String.self) { items in
+                let text: String = items.first ?? ""
+                Task { @MainActor in s.guide(text) }
+            }
+            .labelStyle(.titleAndIcon)
+            .buttonBorderShape(.capsule)
+            .tint(Theme.brand)
+            .coach("guide")
+            TextField("여기에 붙여넣어도 돼요", text: $pasted, axis: .vertical)
+                .lineLimit(2...6)
+                .inputBox()
+                .accessibilityLabel("가이드 붙여넣기 칸")
+                .onChange(of: pasted) { old, new in
+                    // ponytail: 한 번에 10자 이상 늘면 붙여넣기로 본다. 작업 중이면 무시(웹과 같음)
+                    if new.count - old.count >= 10 && s.cur?.job == nil { s.guide(new) }
+                }
+        }
+    }
+}
+
+// 「리뷰 마감일」 줄: 오른쪽에 「12월 24일」 또는 회색 「없음」 + 꺾쇠 → 누르면 달력 창(DaySheet)
+private struct DayRow: View {
+    let label: String
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(label).font(.body).foregroundStyle(Color.primary)
+                Spacer()
+                Text(shown).font(.body).monospacedDigit().foregroundStyle(value.isEmpty ? Color.secondary : Color.primary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label) \(value.isEmpty ? "없음" : shown)")
+    }
+
+    // 'YYYY-MM-DD' → '12월 24일' (꼴이 다르면 그대로)
+    private var shown: String {
+        if value.isEmpty { return "없음" }
+        let p = value.split(separator: "-")
+        guard p.count == 3, let m = Int(p[1]), let d = Int(p[2]) else { return value }
+        return "\(m)월 \(d)일"
+    }
+}
+
+// 마감일이 YYYY-MM-DD 꼴이면 '마감일 MM/DD 달력에 넣기' (마감일 줄 바로 아래, 따라하기 cal)
+@MainActor private struct CalRow: View {
+    @EnvironmentObject var store: Store
+    let value: String
+
+    var body: some View {
+        if value.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil {
+            let md: String = String(value.dropFirst(5)).replacingOccurrences(of: "-", with: "/")
+            Button { store.cal() } label: {
+                Label("마감일 \(md) 달력에 넣기", systemImage: "calendar.badge.plus").font(.body.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .coach("cal")
+        }
+    }
+}
+
+// 웹 index.html '네이버 지도에서 주소 찾기' (검색어 = 가게 이름). 주소 칸 바로 아래
+@MainActor private struct MapFind: View {
+    @EnvironmentObject var store: Store
+    let name: String
+
+    var body: some View {
+        // encodeURIComponent 와 같은 글자만 그대로 둔다 (한글·공백은 %인코딩)
+        let keep = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()")
+        let q: String = name.addingPercentEncoding(withAllowedCharacters: keep) ?? ""
+        let s: Store = store
+        VStack(alignment: .leading, spacing: 6) {
+            Button { s.openURL("https://map.naver.com/p/search/" + q) } label: { linkLabel("네이버 지도에서 주소 찾기") }
+            Divider()
+            Button { s.openURL("https://www.google.com/maps/search/?api=1&query=" + q) } label: { linkLabel("해외면 구글 지도에서") }
+            Hint("가게를 눌러 주소를 복사해 '주소' 칸에 붙여넣으세요. 글 끝에 위치와 지도 링크가 들어가요 — 국내는 **네이버 지도**, 해외 주소(영문·현지 주소, 또는 '일본 …'처럼 나라 이름으로 시작)는 **구글 지도**.")
+        }
+    }
+
+    private func linkLabel(_ t: String) -> some View {
+        HStack {
+            Text(t).font(.body)
+            Spacer()
+            Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold))
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+// 마감일 고르기 창: 달력 + [비우기]·[확인]. 저장값은 YYYY-MM-DD (현지 시간대)
+@MainActor private struct DaySheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var day: Date
+
+    init(start: Date) { _day = State(initialValue: start) }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("리뷰 마감일").font(.headline)
+            DatePicker("리뷰 마감일", selection: $day, displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .environment(\.locale, Locale(identifier: "ko_KR"))
+            HStack(spacing: 8) {
+                Button { store.setField("마감일", ""); dismiss() } label: { Text("비우기").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                Button { store.setField("마감일", Rules.dayString(day)); dismiss() } label: { Text("확인").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }
