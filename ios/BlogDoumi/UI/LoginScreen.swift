@@ -9,6 +9,14 @@ import SwiftUI
     @FocusState private var focused: Bool
 
     var body: some View {
+        if store.cloud.conf != nil {   // 동기화 회원제 서버: 이메일 로그인·가입·승인 대기 (서버 비밀번호는 접힌 칸에, 관리자 비상용)
+            AccountSheet(forced: true)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             if contrast != .increased { Grid16().ignoresSafeArea() }

@@ -21,7 +21,7 @@ enum Saver {
         var urls: [URL] = []
         var kept = 0
         for (i, mm) in Rules.usedMedia(d).enumerated() {
-            guard let m = p.media.first(where: { $0.id == mm.file }) else { continue }
+            guard let m = p.media.first(where: { $0.id == mm.file }), !m.file.isEmpty else { continue }   // 기기에 원본이 없는 사진(다른 기기)은 저장 안 함
             let k = i + 1
             let name = m.name.replacingOccurrences(of: "/", with: "_")
             if m.kind == "사진" {

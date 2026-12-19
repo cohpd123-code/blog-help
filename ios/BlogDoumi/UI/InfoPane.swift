@@ -1,7 +1,7 @@
 // 화면 C — 정보·사진 탭 (3.5, 웹 infoPane 순서, 사용자 결정 2026-12-19).
 // 올릴 곳·글 종류·세부 칸(맨 위, 기본 펼침 — 접으면 그 글은 접힌 채로 기억, 웹 openFields ?? true)
 // → 사진 카드[사진(0장이면 큰 [사진·영상 고르기] 상자) · 촬영 팁 · 가게·제품(이름·가이드 붙여넣기·'채운 칸' 한 줄·내돈내산·달력)]
-// → 느낀 점(칩·직접 적기) → 질문 카드(안내 · 질문 · 배운 말투 · 기억한 말투) → 이 글 지우기
+// → 느낀 점(칩·직접 적기) → 질문 카드(안내 · 질문 · 배운 말투 · 기억한 말투) → 이 글 휴지통으로
 import SwiftUI
 import CoreTransferable
 
@@ -16,7 +16,7 @@ import CoreTransferable
             FeelSection(post: post).id("feel")
             QaSection(post: post).id("qa")
             Button(role: .destructive) { store.delete() } label: {
-                Text("이 글 지우기").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                Text("이 글 휴지통으로").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
         }
@@ -63,7 +63,9 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         return Button { store.msel(i) } label: {
             Theme.fill
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { FileImage(rel: thumb, maxSide: 360) }
+                .overlay {
+                    if m.file.isEmpty { GoneBox(m: m, small: true) } else { FileImage(rel: thumb, maxSide: 360) }   // 다른 기기에서 넣은 사진 (동기화)
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .opacity(on ? 0.6 : 1)
                 .overlay(alignment: .topLeading) { NumberBadge(n: i + 1) }

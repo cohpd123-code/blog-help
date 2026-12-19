@@ -71,6 +71,17 @@ enum RulesJS {
         return out
     }
 
+    /// 인자를 이미 만든 JSON 배열 글자로 넘긴다 (동기화: 서버에서 받은 모양이 자유로운 글). 결과 JSON 글자, 실패면 nil.
+    /// 기억(memo)은 쓰지 않는다 (글 전체가 들어가 크고, 같은 입력이 거의 없음)
+    static func rawJSON(_ name: String, _ argsJSON: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        guard let c = ctx(), let fn = c.objectForKeyedSubscript("rulesCall") else { return missLocked("엔진 꺼짐") }
+        c.exception = nil
+        let r = fn.call(withArguments: [name, argsJSON])
+        guard c.exception == nil, let r = r, r.isString, let out = r.toString() else { return missLocked("\(name) 실행 실패: \(lastError)") }
+        return out
+    }
+
     /// 결과를 형 T 로 (글자 하나도 JSON 글자라 그대로 decode)
     static func call<T: Decodable>(_ name: String, _ args: [any Encodable]) -> T? {
         guard let s = raw(name, args) else { return nil }

@@ -23,7 +23,7 @@ enum Reel {
         return d.blocks.map { (b: Block) -> MediaItem? in
             guard let n = b.media, n >= 1, n <= d.media.count else { return nil }
             let f = d.media[n - 1].file
-            return p.media.first(where: { $0.id == f })
+            return p.media.first(where: { $0.id == f })?.local   // 기기에 없는 사진·영상은 썸네일로
         }
     }
 

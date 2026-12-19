@@ -307,7 +307,13 @@ struct SelectBox: ViewModifier {
         if on { Text("\(kind) \(n)").font(.caption).foregroundStyle(.secondary) }
         Group {
             if let m = sourceOf(post, draft, b) {
-                if m.kind == "영상" {
+                if m.file.isEmpty {   // 다른 기기에서 넣은 사진·영상 (동기화): 썸네일을 흐리게 + 안내
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill)
+                        .aspectRatio(4 / 3, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .overlay { GoneBox(m: m) }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else if m.kind == "영상" {
                     VideoBox(rel: m.file).aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else {

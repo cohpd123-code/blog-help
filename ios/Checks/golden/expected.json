@@ -841,5 +841,1024 @@
    ]
   ]
  },
- "rulesSha": "f245708d80194c6a41fd66ebd568648429cc6938f3e176c189f6933aa8caf027"
+ "sync": {
+  "cases": [
+   {
+    "fn": "syncData",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ]
+     }
+    ],
+    "want": {
+     "id": "p1",
+     "created": 1,
+     "updated": 50,
+     "info": {
+      "대상": "파스타",
+      "유형": "체험단"
+     },
+     "draft": {
+      "title": "파스타 솔직후기"
+     },
+     "media": [
+      {
+       "id": "m1",
+       "name": "a.jpg",
+       "kind": "사진",
+       "t": "2026:12:20 12:00:00",
+       "remote": true,
+       "th": true
+      },
+      {
+       "id": "m2",
+       "name": "b.mp4",
+       "kind": "영상",
+       "t": "2026:12:20 12:01:00"
+      }
+     ]
+    }
+   },
+   {
+    "fn": "syncSig",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 999,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     }
+    ],
+    "want": "{\"created\":1,\"draft\":{\"title\":\"파스타 솔직후기\"},\"id\":\"p1\",\"info\":{\"대상\":\"파스타\",\"유형\":\"체험단\"},\"media\":[{\"id\":\"m1\",\"kind\":\"사진\",\"name\":\"a.jpg\",\"remote\":true,\"t\":\"2026:12:20 12:00:00\",\"th\":true},{\"id\":\"m2\",\"kind\":\"영상\",\"name\":\"b.mp4\",\"t\":\"2026:12:20 12:01:00\"}]}"
+   },
+   {
+    "fn": "syncMerge",
+    "args": [
+     null,
+     {
+      "id": "p1",
+      "rev": 1,
+      "deleted": false,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "대상": "파스타",
+        "유형": "체험단"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        },
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        }
+       ]
+      }
+     }
+    ],
+    "want": {
+     "op": "put",
+     "post": {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncRev": 1,
+      "syncDirty": false,
+      "syncSig": "{\"created\":1,\"draft\":{\"title\":\"파스타 솔직후기\"},\"id\":\"p1\",\"info\":{\"대상\":\"파스타\",\"유형\":\"체험단\"},\"media\":[{\"id\":\"m1\",\"kind\":\"사진\",\"name\":\"a.jpg\",\"remote\":true,\"t\":\"2026:12:20 12:00:00\",\"th\":true},{\"id\":\"m2\",\"kind\":\"영상\",\"name\":\"b.mp4\",\"t\":\"2026:12:20 12:01:00\"}]}"
+     }
+    }
+   },
+   {
+    "fn": "syncMerge",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     },
+     {
+      "id": "p1",
+      "rev": 4,
+      "deleted": false,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "유형": "체험단",
+        "대상": "파스타 집"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        },
+        {
+         "id": "m3",
+         "name": "c.jpg",
+         "kind": "사진",
+         "remote": true
+        },
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        }
+       ]
+      }
+     }
+    ],
+    "want": {
+     "op": "push"
+    }
+   },
+   {
+    "fn": "syncMerge",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ]
+     },
+     {
+      "id": "p1",
+      "rev": 5,
+      "deleted": true,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "대상": "파스타",
+        "유형": "체험단"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        },
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        }
+       ]
+      }
+     }
+    ],
+    "want": {
+     "op": "del"
+    }
+   },
+   {
+    "fn": "syncMerge",
+    "args": [
+     null,
+     {
+      "id": "p1",
+      "rev": 5,
+      "deleted": true,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "대상": "파스타",
+        "유형": "체험단"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        },
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        }
+       ]
+      }
+     }
+    ],
+    "want": {
+     "op": "skip"
+    }
+   },
+   {
+    "fn": "syncMerge",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ]
+     },
+     {
+      "id": "p1",
+      "rev": 3,
+      "deleted": false,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "대상": "파스타",
+        "유형": "체험단"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        },
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        }
+       ]
+      }
+     }
+    ],
+    "want": {
+     "op": "skip"
+    }
+   },
+   {
+    "fn": "syncMerge",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ]
+     },
+     {
+      "id": "p1",
+      "rev": 4,
+      "deleted": false,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "유형": "체험단",
+        "대상": "파스타 집"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        },
+        {
+         "id": "m3",
+         "name": "c.jpg",
+         "kind": "사진",
+         "remote": true
+        },
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        }
+       ]
+      }
+     }
+    ],
+    "want": {
+     "op": "put",
+     "post": {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "유형": "체험단",
+       "대상": "파스타 집"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "media": [
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       },
+       {
+        "id": "m3",
+        "name": "c.jpg",
+        "kind": "사진",
+        "remote": true
+       },
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       }
+      ],
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 4,
+      "syncSig": "{\"created\":1,\"draft\":{\"title\":\"파스타 솔직후기\"},\"id\":\"p1\",\"info\":{\"대상\":\"파스타 집\",\"유형\":\"체험단\"},\"media\":[{\"id\":\"m2\",\"kind\":\"영상\",\"name\":\"b.mp4\",\"t\":\"2026:12:20 12:01:00\"},{\"id\":\"m3\",\"kind\":\"사진\",\"name\":\"c.jpg\",\"remote\":true},{\"id\":\"m1\",\"kind\":\"사진\",\"name\":\"a.jpg\",\"remote\":true,\"t\":\"2026:12:20 12:00:00\",\"th\":true}]}",
+      "syncDirty": false
+     }
+    }
+   },
+   {
+    "fn": "syncConflict",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     },
+     {
+      "id": "p1",
+      "rev": 4,
+      "deleted": false,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 1,
+       "info": {
+        "대상": "파스타",
+        "유형": "체험단"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        },
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        }
+       ]
+      }
+     },
+     "p2"
+    ],
+    "want": {
+     "keep": {
+      "id": "p1",
+      "created": 1,
+      "updated": 1,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 4,
+      "syncDirty": false,
+      "syncSig": "{\"created\":1,\"draft\":{\"title\":\"파스타 솔직후기\"},\"id\":\"p1\",\"info\":{\"대상\":\"파스타\",\"유형\":\"체험단\"},\"media\":[{\"id\":\"m1\",\"kind\":\"사진\",\"name\":\"a.jpg\",\"remote\":true,\"t\":\"2026:12:20 12:00:00\",\"th\":true},{\"id\":\"m2\",\"kind\":\"영상\",\"name\":\"b.mp4\",\"t\":\"2026:12:20 12:01:00\"}]}"
+     },
+     "copy": null
+    }
+   },
+   {
+    "fn": "syncConflict",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     },
+     {
+      "id": "p1",
+      "rev": 4,
+      "deleted": false,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "유형": "체험단",
+        "대상": "파스타 집"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        },
+        {
+         "id": "m3",
+         "name": "c.jpg",
+         "kind": "사진",
+         "remote": true
+        },
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        }
+       ]
+      }
+     },
+     "p2"
+    ],
+    "want": {
+     "keep": {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "유형": "체험단",
+       "대상": "파스타 집"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "media": [
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       },
+       {
+        "id": "m3",
+        "name": "c.jpg",
+        "kind": "사진",
+        "remote": true
+       },
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       }
+      ],
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 4,
+      "syncDirty": false,
+      "syncSig": "{\"created\":1,\"draft\":{\"title\":\"파스타 솔직후기\"},\"id\":\"p1\",\"info\":{\"대상\":\"파스타 집\",\"유형\":\"체험단\"},\"media\":[{\"id\":\"m2\",\"kind\":\"영상\",\"name\":\"b.mp4\",\"t\":\"2026:12:20 12:01:00\"},{\"id\":\"m3\",\"kind\":\"사진\",\"name\":\"c.jpg\",\"remote\":true},{\"id\":\"m1\",\"kind\":\"사진\",\"name\":\"a.jpg\",\"remote\":true,\"t\":\"2026:12:20 12:00:00\",\"th\":true}]}"
+     },
+     "copy": {
+      "id": "p2",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타 (이 기기 사본)",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기 (이 기기 사본)"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 0,
+      "syncSig": "",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     }
+    }
+   },
+   {
+    "fn": "syncConflict",
+    "args": [
+     {
+      "id": "p1",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 3,
+      "syncSig": "x",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     },
+     {
+      "id": "p1",
+      "rev": 5,
+      "deleted": true,
+      "data": {
+       "id": "p1",
+       "created": 1,
+       "updated": 50,
+       "info": {
+        "대상": "파스타",
+        "유형": "체험단"
+       },
+       "draft": {
+        "title": "파스타 솔직후기"
+       },
+       "media": [
+        {
+         "id": "m1",
+         "name": "a.jpg",
+         "kind": "사진",
+         "t": "2026:12:20 12:00:00",
+         "remote": true,
+         "th": true
+        },
+        {
+         "id": "m2",
+         "name": "b.mp4",
+         "kind": "영상",
+         "t": "2026:12:20 12:01:00"
+        }
+       ]
+      }
+     },
+     "p2"
+    ],
+    "want": {
+     "keep": null,
+     "copy": {
+      "id": "p2",
+      "created": 1,
+      "updated": 50,
+      "info": {
+       "대상": "파스타 (이 기기 사본)",
+       "유형": "체험단"
+      },
+      "draft": {
+       "title": "파스타 솔직후기 (이 기기 사본)"
+      },
+      "job": {
+       "id": "j"
+      },
+      "error": "",
+      "dirty": true,
+      "piece": 2,
+      "syncRev": 0,
+      "syncSig": "",
+      "media": [
+       {
+        "id": "m1",
+        "name": "a.jpg",
+        "kind": "사진",
+        "t": "2026:12:20 12:00:00",
+        "remote": true,
+        "th": true,
+        "thumb": "data:image/jpeg;base64,AA",
+        "blobFile": "m1.jpg"
+       },
+       {
+        "id": "m2",
+        "name": "b.mp4",
+        "kind": "영상",
+        "t": "2026:12:20 12:01:00"
+       }
+      ],
+      "syncDirty": true
+     }
+    }
+   }
+  ]
+ },
+ "rulesSha": "4adc651d318ad914255364c4c8e975d865d88c7cefeb723d6e75e6c176bfb635"
 }

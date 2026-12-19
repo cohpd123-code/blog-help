@@ -1,6 +1,7 @@
 // 화면 A — 목록 (확정_V01 2-5, 아이폰 V01 A1~A16). 큰 제목 「먹놀키」, 오른쪽 위 [?]·[⋯] 메뉴,
 // 인셋 그룹 List: 서명 만료·새 버전 카드 → 서버 실패 카드 → 진행 중 → 발행 완료(접기) → 백업 묶음.
-// 아래 고정 [새 글] (따라하기 new, List 밖), 글을 지운 뒤 8초는 그 위에 '글을 지웠어요 [되돌리기]' 띠
+// 아래 고정 [새 글] (따라하기 new, List 밖), 휴지통으로 옮긴 뒤 8초는 그 위에 '휴지통으로 옮겼어요 [되돌리기]' 띠.
+// 오른쪽 위 [선택] → 시스템 편집 모드로 여러 글 골라 휴지통으로 (2일 뒤 자동 삭제)
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,13 +12,18 @@ import UniformTypeIdentifiers
     @State private var serverAsk = false
     @State private var serverText = ""
     @State private var instaText = ""
+    @State private var editMode: EditMode = ProcessInfo.processInfo.environment["SHOT_PICK"] != nil ? .active : .inactive   // [선택] 으로 여러 글 고르기 (사진·메일 앱과 같은 시스템 편집 모드). SHOT_PICK = 촬영
+    @State private var picked: Set<String> = []
+    private var editing: Bool { editMode == .active }
 
     var body: some View {
         content
             .navigationTitle("먹놀키")
             .navigationBarTitleDisplayMode(.large)
             .toolbar { bar }
-            .safeAreaInset(edge: .bottom, spacing: 0) { newButton }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !editing { newButton } }   // 고르는 중엔 아래 도구 막대(PostList)
+            .onChange(of: store.posts.isEmpty) { _, empty in if empty { setEditing(false) } }
+            .onAppear { if editing && picked.isEmpty { picked = Set(store.posts.prefix(2).map { $0.id }) } }   // 촬영(SHOT_PICK): 앞 2개 고른 모습
             .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: false) }
             .transformPreference(CoachKey.self) { $0 = [:] }   // 위(루트)에서 한 번 더 그리지 않게
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { result in
@@ -53,9 +59,10 @@ import UniformTypeIdentifiers
     }
 
     @ViewBuilder private var content: some View {
-        if store.posts.isEmpty {
+        if store.posts.isEmpty && store.bin.isEmpty {
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
+                    if store.syncShown { SyncLineRow() }
                     TopCards()
                     if store.serverDown { ServerDownCard { askServer() } }
                 }
@@ -70,12 +77,17 @@ import UniformTypeIdentifiers
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.bg.ignoresSafeArea())
         } else {
-            PostList { askServer() }
-                .contentMargins(.bottom, bottomRoom, for: .scrollContent)   // 마지막 카드가 [새 글] 버튼에 가려지지 않게
+            PostList(editMode: $editMode, picked: $picked, askServer: { askServer() })
+                .contentMargins(.bottom, editing ? 0 : bottomRoom, for: .scrollContent)   // 마지막 카드가 [새 글] 버튼에 가려지지 않게
         }
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
+        if editing {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { setEditing(false) } label: { Text("완료").bold() }
+            }
+        } else {
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
                 Button { store.tour() } label: { Label("따라하기 처음부터", systemImage: "hand.point.up.left") }
@@ -85,6 +97,11 @@ import UniformTypeIdentifiers
             }
             .accessibilityLabel("도움말")
             Menu {
+                if store.cloud.conf != nil {   // 동기화 정보가 없으면 숨김 (웹 acctBtns)
+                    Button { store.openAccount() } label: {
+                        Label(store.cloud.auth == nil ? "로그인·가입" : "내 계정", systemImage: "icloud")
+                    }
+                }
                 Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
                     .disabled(store.posts.isEmpty)
                 Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
@@ -113,12 +130,22 @@ import UniformTypeIdentifiers
                 Image(systemName: "ellipsis.circle")
             }
             .accessibilityLabel("메뉴")
+            if !store.posts.isEmpty {   // 맨 오른쪽: 고르는 중엔 같은 자리가 [완료]
+                Button("선택") { setEditing(true) }
+                    .accessibilityHint("여러 글을 골라 한꺼번에 휴지통으로 옮겨요")
+            }
         }
+        }
+    }
+
+    private func setEditing(_ on: Bool) {
+        withAnimation { editMode = on ? .active : .inactive }
+        if !on { picked = [] }
     }
 
     private var newButton: some View {
         VStack(spacing: 0) {
-            if store.trash != nil { UndoBar().padding(.horizontal, 16).padding(.bottom, 8) }
+            if !store.binned.isEmpty { UndoBar().padding(.horizontal, 16).padding(.bottom, 8) }
             Button { store.newPost() } label: {
                 Label("새 글 쓰기", systemImage: "plus")
                     .font(.headline)
@@ -133,7 +160,7 @@ import UniformTypeIdentifiers
             .frame(maxWidth: .infinity)
             .background(.bar)
         }
-        .animation(.easeOut(duration: 0.2), value: store.trash?.id)
+        .animation(.easeOut(duration: 0.2), value: store.binned)
     }
 
     private func askServer() {
@@ -163,9 +190,12 @@ import UniformTypeIdentifiers
     }
 }
 
-// 진행 중(마감 가까운 순) + 발행 완료 n(접기, 진행 중이 0개면 펼친 채 시작) + 백업 묶음
+// 진행 중(마감 가까운 순) + 발행 완료 n(접기) + 휴지통 n(접기) + 백업 묶음.
+// [선택] 중엔 글 묶음만 남기고 시스템 체크(EditMode, 사진·메일 앱 방식)로 여러 개 골라 아래 [휴지통으로]
 @MainActor private struct PostList: View {
     @EnvironmentObject var store: Store
+    @Binding var editMode: EditMode
+    @Binding var picked: Set<String>
     let askServer: () -> Void
     @State private var doneOpen: Bool? = nil
 
@@ -174,74 +204,197 @@ import UniformTypeIdentifiers
         let doing: [Post] = store.posts.filter { $0.url.isEmpty }.sorted { Rules.byDeadline($0, $1, today: today) }
         let done: [Post] = store.posts.filter { !$0.url.isEmpty }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
         let open: Bool = doneOpen ?? doing.isEmpty
-        List {
-            if store.update != nil || store.expireDays != nil || store.serverDown || store.tooOld {
-                Section {
-                    VStack(spacing: 12) {
-                        TopCards()
-                        if store.serverDown { ServerDownCard(askServer: askServer) }
+        let editing: Bool = editMode == .active
+        let shown: Set<String> = Set((doing + (open ? done : [])).map { $0.id })   // 지금 보이는 글만 (접은 묶음 안 글은 빼고)
+        let chosen: Set<String> = picked.intersection(shown)
+        let all: Bool = !shown.isEmpty && chosen.count == shown.count
+        let sel: Binding<Set<String>>? = editing ? $picked : nil
+        List(selection: sel) {
+            if !editing {
+                if store.syncShown { Section { SyncLineRow() } }   // ☁️ 동기화됨 · 방금 (웹 syncLine)
+                if store.update != nil || store.expireDays != nil || store.serverDown || store.tooOld {
+                    Section {
+                        VStack(spacing: 12) {
+                            TopCards()
+                            if store.serverDown { ServerDownCard(askServer: askServer) }
+                        }
                     }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            }
-            if !done.isEmpty {   // G-02 발행 리듬 (발행한 글이 있을 때만)
-                Section { RhythmBoard() }
+                if !done.isEmpty { Section { RhythmBoard() } }   // G-02 발행 리듬 (발행한 글이 있을 때만)
             }
             if !doing.isEmpty {
                 Section {
-                    ForEach(doing) { p in row(p) }
+                    ForEach(doing) { p in row(p, editing) }
                 } header: {
-                    countHeader("진행 중", doing.count)
+                    HStack {
+                        Text("진행 중")
+                        Spacer()
+                        Text("\(doing.count)").monospacedDigit()
+                    }
                 }
             }
             if !done.isEmpty {
                 Section {
-                    if open { ForEach(done) { p in row(p) } }
+                    if open { ForEach(done) { p in row(p, editing) } }
                 } header: {
-                    Button { withAnimation { doneOpen = !open } } label: {
-                        HStack(spacing: 6) {
-                            Text("발행 완료")
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .rotationEffect(.degrees(open ? 90 : 0))
-                            Spacer()
-                            Text("\(done.count)").monospacedDigit()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("발행 완료 \(done.count)개")
-                    .accessibilityValue(open ? "펼침" : "접힘")
+                    FoldHeader(title: "발행 완료", n: done.count, open: open) { withAnimation { doneOpen = !open } }
                 }
             }
-            BackupSection()
+            if !editing {
+                if !store.bin.isEmpty { BinSection() }
+                BackupSection()
+            }
         }
         .listStyle(.insetGrouped)
-    }
-
-    private func countHeader(_ title: String, _ n: Int) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text("\(n)").monospacedDigit()
+        .environment(\.editMode, $editMode)
+        .toolbar {
+            if editing {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(all ? "선택 해제" : "모두 선택") { picked = all ? [] : shown }
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Text(chosen.isEmpty ? "글을 골라 주세요" : "\(chosen.count)개 골랐어요")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button { trash(Array(chosen)) } label: {
+                        Label("휴지통으로", systemImage: "trash").labelStyle(.titleAndIcon)
+                    }
+                    .tint(Theme.warn)
+                    .disabled(chosen.isEmpty)
+                    .accessibilityLabel("고른 글 \(chosen.count)개 휴지통으로 옮기기")
+                }
+            }
         }
     }
 
-    // 줄 누르면 열기(오른쪽 꺾쇠는 시스템이 그림), 왼쪽으로 밀면 [지우기] → 루트 확인창
-    private func row(_ p: Post) -> some View {
-        NavigationLink(value: p.id) { PostRow(post: p) }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button { askDelete(p) } label: { Label("지우기", systemImage: "trash") }
-                    .tint(Color.red)
-            }
+    // 평소: 누르면 열기 + 왼쪽으로 밀면 [휴지통으로](확인 없이, 아래 띠로 되돌리기). 고르는 중: 체크만 (화면 이동 없음)
+    @ViewBuilder private func row(_ p: Post, _ editing: Bool) -> some View {
+        if editing {
+            PostRow(post: p)
+                .accessibilityElement(children: .combine)
+                .tag(p.id)
+        } else {
+            NavigationLink(value: p.id) { PostRow(post: p) }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) { store.toBin([p.id]) } label: { Label("휴지통으로", systemImage: "trash") }
+                }
+                .tag(p.id)
+        }
     }
 
-    private func askDelete(_ p: Post) {
+    // 초안 만드는 중인 글이 섞였을 때만 확인 (웹 pickTrash 와 같게)
+    private func trash(_ ids: [String]) {
+        let s: Store = store
+        let em = $editMode, pk = $picked
+        let go: () -> Void = {
+            Task { @MainActor in
+                withAnimation { em.wrappedValue = .inactive }
+                pk.wrappedValue = []
+                s.toBin(ids)
+            }
+        }
+        if ids.contains(where: { s.post($0)?.job != nil }) {
+            store.confirm = ConfirmMsg(text: "초안을 만드는 중인 글이 있어요. 그래도 휴지통으로 옮길까요?", yes: "휴지통으로", danger: true, action: go)
+        } else {
+            go()
+        }
+    }
+}
+
+// 접는 묶음 머리 (발행 완료·휴지통 공통): '제목 ›   n'
+private struct FoldHeader: View {
+    let title: String
+    let n: Int
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                Spacer()
+                Text("\(n)").monospacedDigit()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) \(n)개")
+        .accessibilityValue(open ? "펼침" : "접힘")
+    }
+}
+
+// 휴지통 (접힌 채 시작): 제목 + '체험단 · 2일 뒤 삭제'. 줄을 누르면 [되살리기]/[지금 지우기] 메뉴,
+// 밀기 지름길(오른쪽 = 되살리기, 왼쪽 = 지금 지우기). 맨 아래 [휴지통 비우기]. 영구 삭제만 확인창
+@MainActor private struct BinSection: View {
+    @EnvironmentObject var store: Store
+    @State private var open = ProcessInfo.processInfo.environment["SHOT_BIN"] != nil   // 처음엔 접힘 (촬영만 펼침)
+
+    var body: some View {
+        let now: Int = store.nowMs
+        Section {
+            if open {
+                ForEach(store.bin) { p in row(p, now) }
+                Button(role: .destructive) { askEmpty() } label: { Text("휴지통 비우기") }
+            }
+        } header: {
+            FoldHeader(title: "휴지통", n: store.bin.count, open: open) { withAnimation { open.toggle() } }
+        } footer: {
+            if open { Text("지운 글은 2일 뒤 저절로 사라져요. 그 전엔 되살릴 수 있어요.") }
+        }
+    }
+
+    private func row(_ p: Post, _ now: Int) -> some View {
+        let kind: String = p.info["유형"]
+        let sub: String = (kind.isEmpty ? "" : kind + " · ") + BinSection.left(p.trashed ?? now, now: now) + " 자동 삭제"
+        return Menu {
+            Button { store.untrash([p.id]) } label: { Label("되살리기", systemImage: "arrow.uturn.backward") }
+            Button(role: .destructive) { askPurge(p) } label: { Label("지금 지우기", systemImage: "trash") }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Rules.titleOf(p)).font(.body).foregroundStyle(.secondary).lineLimit(2)
+                Text(verbatim: sub).font(.footnote).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .swipeActions(edge: .leading) {
+            Button { store.untrash([p.id]) } label: { Label("되살리기", systemImage: "arrow.uturn.backward") }
+                .tint(Theme.ink)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // role: .destructive 를 쓰면 확인창에서 [취소]해도 줄이 먼저 사라졌다 돌아와서, 색만 빨강
+            Button { askPurge(p) } label: { Label("지금 지우기", systemImage: "trash") }
+                .tint(Theme.warn)
+        }
+        .accessibilityHint("두 번 눌러 되살리거나 지금 지울 수 있어요")
+    }
+
+    // 웹 trashHtml left(): 남은 시간을 올림, 24시간 넘으면 일 단위
+    static func left(_ trashed: Int, now: Int) -> String {
+        let ms = Double(trashed + Store.binMs - now)
+        let hr = max(1, Int((ms / 3_600_000).rounded(.up)))
+        return hr > 24 ? "\(Int((Double(hr) / 24).rounded(.up)))일 뒤" : "\(hr)시간 뒤"
+    }
+
+    private func askPurge(_ p: Post) {
         let s: Store = store
         let id: String = p.id
-        store.confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 지운 뒤 8초 안에는 되돌릴 수 있어요.", yes: "지우기", danger: true) {
-            Task { @MainActor in s.softDelete(id) }
+        store.confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 지금 지울까요? 되살릴 수 없어요.", yes: "지금 지우기", danger: true) {
+            Task { @MainActor in s.purge([id]) }
+        }
+    }
+
+    private func askEmpty() {
+        let s: Store = store
+        let ids = Set(store.bin.map { $0.id })
+        store.confirm = ConfirmMsg(text: "휴지통의 글 \(ids.count)개를 모두 지울까요? 되살릴 수 없어요.", yes: "모두 지우기", danger: true) {
+            Task { @MainActor in s.purge(ids) }
         }
     }
 }
@@ -330,7 +483,7 @@ import UniformTypeIdentifiers
         let bg: Color? = stale ? Color.yellow.opacity(0.18) : nil
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("글은 이 폰에만 있어요. 일주일마다 '파일' 앱(나의 iPhone › 먹놀키)에도 자동으로 저장하지만, 앱을 지우면 함께 지워져요. 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.")
+                Text(store.storeHint)   // 동기화 중이면 '내 계정에도 보관돼…' (웹 storeHint)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(lastLine).font(.footnote).foregroundStyle(stale ? Color.primary : Color.secondary)
@@ -455,16 +608,16 @@ struct ListCard<Buttons: View>: View {
     }
 }
 
-// 글을 지운 뒤 8초: '글을 지웠어요 [되돌리기]'
+// 휴지통으로 옮긴 뒤 8초: '휴지통으로 옮겼어요 [되돌리기]'
 @MainActor private struct UndoBar: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "trash").foregroundStyle(.secondary).accessibilityHidden(true)
-            Text("글을 지웠어요").font(.subheadline.weight(.semibold))
+            Text(store.binned.count > 1 ? "글 \(store.binned.count)개를 휴지통으로 옮겼어요" : "휴지통으로 옮겼어요").font(.subheadline.weight(.semibold))
             Spacer(minLength: 8)
-            Button("되돌리기") { store.undoDelete() }
+            Button("되돌리기") { store.undoBin() }
                 .font(.subheadline.weight(.bold))
                 .buttonStyle(.borderless)
                 .frame(minHeight: 44)
