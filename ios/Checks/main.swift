@@ -161,6 +161,13 @@ let hkBack = (try? JSONEncoder().encode(hk)).flatMap { try? JSONDecoder().decode
 same(hkBack?.hooks, ["훅 하나"], "실패: draft hooks 저장·읽기 (R-01)")
 same(hkBack?.blocks.first?.start, 3, "실패: block start 저장·읽기 (R-03)")
 same(Rules.CARD_SEC, 2.2, "실패: CARD_SEC 2.2 (R-03, 웹과 같게)")
+// 릴스화면개선안_V01: 전체 보기 판단과 자막 높이 (웹 wideOf·fitSub 값, 2% 이내)
+same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 꽉 채우기 (wideOf)")
+same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 꽉 채우기")
+same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각 사진은 전체 보기")
+check(abs(Rules.fitSub(sw: 2100, sh: 900) - 0.28138) < 0.28138 * 0.02, "실패: 가로 21:9 사진 자막 높이 (웹 0.2814)")
+check(abs(Rules.fitSub(sw: 4000, sh: 3000) - 0.245) < 0.245 * 0.02, "실패: 가로 4:3 사진 자막 높이는 24.5% 아래로 (웹 0.245)")
+check(abs(Rules.fitSub(sw: 2000, sh: 1000) - 0.25828) < 0.25828 * 0.02, "실패: 가로 2:1 사진 자막 높이 (웹 0.2583)")
 
 // 한 조각씩 붙이기 (P1-4): 웹 pieces → {name, photos:[n], cap, text}
 struct GPiece: Decodable, Equatable { let name: String; let photos: [Int]; let cap: String; let text: String }

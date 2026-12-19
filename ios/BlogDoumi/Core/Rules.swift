@@ -260,6 +260,16 @@ enum Rules {
         return Int(total.rounded(.toNearestOrAwayFromZero))
     }
 
+    // 전체 보기 사진 (릴스화면개선안_V01, 웹 wideOf·fitSub·FIT_Y·FIT_ZOOM). 720×1280 기준
+    static let FIT_Y = 0.47, FIT_ZOOM = 1.15   // 사진 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
+    /// 세로 3:4 보다 넓은 사진·영상(가로÷세로 > 0.8)은 꽉 채우면 절반 넘게 잘려서 전체 보기
+    static func wideOf(sw: Double, sh: Double) -> Bool { sw > 0 && sh > 0 && sw / sh > 0.8 }
+    /// 전체 보기 사진의 자막 높이(화면 비율): 사진 윗변 바로 위, 단 [광고] 표시 아래(24.5%)보다 위로는 안 올림
+    static func fitSub(sw: Double, sh: Double, w: Double = 720, h: Double = 1280) -> Double {
+        let top = FIT_Y - sh * w * FIT_ZOOM / sw / h / 2
+        return max(0.245, top - 0.05)
+    }
+
     static let CARD_SEC = 2.2   // 마지막 정보 카드 (R-03: 1.5초는 다 읽기 전에 지나가서 2.2초, 웹 CARD_SEC)
 
     // 숫자 강조 조각 (웹 numParts): 숫자(5, 18,000, 7:30) + 단위 2글자까지. 끝 두 글자가 한글이고 마지막이 조사면 뺀다
