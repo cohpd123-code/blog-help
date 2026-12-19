@@ -426,6 +426,16 @@ function draftPane(p) {
 }
 
 const CARD_SEC = 2.2;   // 마지막 정보 카드 (릴스디벨롭안_V01 → R-03: 1.5초는 다 읽기 전에 지나가서 2.2초)
+// 배경 음악 (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음). 글마다 p.music, 새 글은 마지막에 고른 곡(localStorage.music)
+const MUSIC = [['', '없음'], ['lofi', '잔잔한 로파이'], ['acoustic', '경쾌한 기타'], ['beat', '신나는 비트'], ['piano', '따뜻한 피아노']];
+const musicOf = p => p.music ?? localStorage.music ?? '';
+let musicEl = null;
+function musicPlay(id, sec) {   // 미리 듣기·미리보기 재생 (스피커로)
+  musicEl?.pause(); musicEl = null;
+  if (!id) return;
+  musicEl = new Audio(`/static/music/${id}.m4a`); musicEl.volume = 0.5; musicEl.loop = true; musicEl.play().catch(() => {});
+  if (sec) { const me = musicEl; setTimeout(() => me === musicEl && musicPlay(''), sec * 1000); }
+}
 const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0) + (d.card?.length ? CARD_SEC : 0));
 function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 오른쪽 칸에 둘 고칠 것 목록 (미리보기도 오른쪽으로)
   queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
@@ -449,6 +459,7 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
     ${side !== null ? '' : stage}
     <h1><small class="lbl">커버 문구</small>${h(d.title)}</h1>
     ${d.hooks?.length ? `<div class="caption" style="margin-bottom:14px"><span class="lbl">첫 장면 훅 고르기 (영상 첫 1~2초에 크게)</span><div style="display:flex;flex-wrap:wrap;gap:8px">${d.hooks.map(x => `<button class="btn small ${d.blocks[0]?.text === x ? 'primary' : ''}" data-act="hook" data-v="${h(x)}">${h(x)}</button>`).join('')}</div></div>` : ''}
+    <div class="caption" style="margin-bottom:14px"><span class="lbl">배경 음악 · 누르면 5초 미리 듣기</span><div style="display:flex;flex-wrap:wrap;gap:8px">${MUSIC.map(([id, name]) => `<button class="btn small ${musicOf(p) === id ? 'primary' : ''}" data-act="music" data-v="${id}">${name}</button>`).join('')}</div></div>
     <p class="meta">${d.revision ? `${d.revision}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
     ${scenes}
     ${d.notice.length ? `<div class="notice" style="margin-top:18px"><span class="cap">캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
@@ -662,11 +673,17 @@ async function runReel(p, cv, pre) {
 async function recordReel(p, cv) {
   if (!window.MediaRecorder || !cv.captureStream) throw new Error('nosupport');
   const srcs = await reelSources(p);   // 먼저 다 불러 둔다: 녹화를 먼저 켜면 첫 0.x초가 검게 찍혀 표지가 검어진다 (B-01)
-  const stream = cv.captureStream(30), vids = srcs.filter(x => x instanceof HTMLVideoElement);
-  let ac = null;
-  if (vids.length && window.AudioContext) {   // 현장음 (R-02): 지글지글·면 치기 소리를 살린다. 녹화 선으로만 보내 스피커로는 안 나감
+  const stream = cv.captureStream(30), vids = srcs.filter(x => x instanceof HTMLVideoElement), music = musicOf(p);
+  let ac = null, bed = null;
+  if ((vids.length || music) && window.AudioContext) {   // 현장음 (R-02) + 배경 음악. 녹화 선으로만 보내 스피커로는 안 나감
     ac = new AudioContext(); const dst = ac.createMediaStreamDestination();
     for (const v of vids) { v.muted = false; ac.createMediaElementSource(v).connect(dst); }
+    if (music) try {
+      const buf = await ac.decodeAudioData(await (await fetch(`/static/music/${music}.m4a`)).arrayBuffer());
+      const g = ac.createGain(), len = secs(p.draft), vol = vids.length ? 0.25 : 0.8;   // 현장음이 있으면 그 아래로 작게
+      bed = ac.createBufferSource(); bed.buffer = buf; bed.loop = true; bed.connect(g).connect(dst);
+      g.gain.setValueAtTime(0, 0); bed.g = g; bed.vol = vol; bed.len = len;
+    } catch { bed = null; }   // 음악을 못 불러와도 영상은 만든다
     dst.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   }
   const kinds = ac ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
@@ -677,6 +694,7 @@ async function recordReel(p, cv) {
   const stopped = new Promise(ok => { rec.onstop = ok; });
   reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);
   rec.start(250);
+  if (bed) { const t = ac.currentTime, g = bed.g.gain; g.linearRampToValueAtTime(bed.vol, t + 0.2); g.setValueAtTime(bed.vol, t + Math.max(0.3, bed.len - 1.2)); g.linearRampToValueAtTime(0, t + bed.len); bed.start(); }
   const ok = await runReel(p, cv, srcs);
   rec.stop(); await stopped; ac?.close();
   if (!ok) throw new Error('stopped');
@@ -891,10 +909,11 @@ function igSetup() {
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">인스타 연결</div><div class="ig-body">
     <p>검수한 릴스를 버튼 한 번으로 내 인스타에 올리려면 처음 한 번만 연결하면 돼요. 자세한 화면은 [사용법] → '인스타 바로 올리기'에 있어요.</p>
     <div class="mini"><p>인스타 앱 → 설정 → 계정 유형 → <b>프로페셔널 계정(크리에이터)</b>으로 바꾸기 (무료)</p>
-      <p><b>developers.facebook.com</b> → 앱 만들기(비즈니스) → Instagram → <b>API setup with Instagram login</b></p>
-      <p>내 계정 옆 <b>Generate token</b> → 인스타 로그인 → 나온 토큰 복사</p><p>아래 칸에 붙여넣고 [연결 확인]</p></div>
-    <div class="field"><label for="igTokIn">토큰</label><input id="igTokIn" type="password" autocomplete="off" placeholder="${on ? '연결됨 · 새 토큰으로 바꿀 때만 넣기' : 'IG로 시작하는 긴 글자'}"></div>
-    <p class="hint">토큰은 이 기기에만 저장돼요. 60일짜리인데 쓸 때마다 자동으로 연장돼요. 2달 넘게 안 쓰면 다시 넣어 주세요.</p></div>
+      <p><b>developers.facebook.com</b> → 앱 만들기 → 이용 사례 <b>Instagram에서 메시지 및 콘텐츠 관리</b> → 비즈니스 포트폴리오 연결(없으면 새로 만들기)</p>
+      <p>이용 사례 맞춤 설정 → <b>API setup with Unified login</b> → ① [새로운 구성 만들기] → 앱 역할에서 내 인스타를 <b>Instagram 테스터</b>로 추가(인스타 설정 → 웹사이트 권한에서 수락)</p>
+      <p>② [계정 추가] → 내 계정 옆 <b>토큰 생성</b> → 토큰 복사 → 아래 칸에 붙여넣고 [연결 확인]</p></div>
+    <div class="field"><label for="igTokIn">토큰</label><input id="igTokIn" type="password" autocomplete="off" placeholder="${on ? '연결됨 · 새 토큰으로 바꿀 때만 넣기' : 'EAA 또는 IG로 시작하는 긴 글자'}"></div>
+    <p class="hint">토큰은 이 기기에만 저장돼요. EAA 토큰은 만료되지 않고, IG 토큰은 쓸 때마다 자동으로 연장돼요.</p></div>
     <div class="dlg-foot">${on ? '<button type="button" class="btn text" data-act="igOff">연결 끊기</button>' : ''}<button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="igSave">연결 확인</button></div></form>`;
   $('#ig').showModal();
 }
@@ -1256,7 +1275,8 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'copyReport') toast(await copy(resultReport(p)) ? '결과 보고 문구를 복사했어요 · 업체 문자·카톡에 붙여넣어 보내세요' : '복사가 막혔어요', 5000);
   else if (act === 'igPost') await igPost(p, el);
-  else if (act === 'reelPlay') { reelRun++; await sleep(50); runReel(p, $('#reelCv')); }
+  else if (act === 'reelPlay') { reelRun++; await sleep(50); musicPlay(musicOf(p)); runReel(p, $('#reelCv')).then(() => musicPlay('')); }
+  else if (act === 'music') { p.music = localStorage.music = el.dataset.v; save(p); renderMain(); musicPlay(p.music, 5); }
   else if (act === 'reelSave') {
     el.disabled = true; toast('릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
     try {

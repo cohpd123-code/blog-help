@@ -292,6 +292,12 @@ def do_guide(text):
 # 근거: 인스타자동등록안_V01.md. 토큰은 서버에 두지 않고 기기가 보관해 요청마다 보낸다 (60일짜리, 기기가 7일마다 연장).
 # 인스타가 영상을 '공개 주소'에서 직접 가져가므로 Render 처럼 인터넷 주소가 있는 서버에서만 된다.
 IG = "https://graph.instagram.com/v27.0"
+# 2026~ 새 앱은 'Instagram 로그인' 대신 '통합 로그인'만 된다: 비즈니스 시스템 사용자 토큰(EAA…, 만료 없음)을 graph.facebook.com 으로
+FB = "https://graph.facebook.com/v27.0"
+
+
+def ig_host(token):
+    return FB if token.startswith("EAA") else IG
 IG_DIR = os.path.join(tempfile.gettempdir(), "mukno_ig")
 IG_POLL, IG_WAIT = 15, 420   # 인스타 처리 상태를 15초마다, 최대 7분 본다
 PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
@@ -323,6 +329,11 @@ def graph(method, url, **params):
 
 def ig_me(token, refresh=False):
     """토큰 확인(+연장). 전문가(크리에이터·비즈니스) 계정만 올릴 수 있다."""
+    if token.startswith("EAA"):   # 통합 로그인 토큰: 연장할 필요 없음. /me 는 시스템 사용자라 인스타 계정은 따로 묻는다 (메타 문서 Get started)
+        accts = graph("GET", f"{FB}/me/assigned_instagram_accounts", fields="id,username", access_token=token).get("data") or []
+        if not accts:
+            raise RuntimeError("이 토큰에 인스타 계정이 들어 있지 않아요. 개발자 화면 [토큰 생성]에서 인스타 계정을 골라 다시 만들어 주세요.")
+        return {"username": accts[0].get("username", ""), "id": str(accts[0]["id"]), "type": "", "token": None}
     new = None
     if refresh:   # 60일 토큰은 만든 지 24시간이 지나야 연장된다. 실패해도 지금 토큰은 그대로 쓸 수 있다.
         try:
@@ -393,7 +404,7 @@ def ig_find(token, caption, uid=None):
     """최근 게시물 10개 중 캡션이 같은 릴스 {id, url}. 없으면 None. (B-05: 서버가 중간에 다시 켜져도 두 번 올리지 않게)"""
     uid = uid or ig_me(token)["id"]
     key = re.sub(r"\s", "", caption)[:300]
-    for m in graph("GET", f"{IG}/{uid}/media", fields="id,caption,permalink,timestamp", limit="10", access_token=token).get("data", []):
+    for m in graph("GET", f"{ig_host(token)}/{uid}/media", fields="id,caption,permalink,timestamp", limit="10", access_token=token).get("data", []):
         if re.sub(r"\s", "", m.get("caption") or "")[:300] == key:
             return {"id": m["id"], "url": m.get("permalink", "")}
     return None
@@ -414,11 +425,11 @@ def do_ig_reel(token, path, caption, thumb=1000):
         print("영상을 인스타 규격으로 바꾸는 중이에요")
         to_reel_mp4(path, out)
         print("인스타로 영상을 보내는 중이에요")
-        box = graph("POST", f"{IG}/{me['id']}/media", media_type="REELS", video_url=f"{PUBLIC_URL}/ig-video/{name}",
+        box = graph("POST", f"{ig_host(token)}/{me['id']}/media", media_type="REELS", video_url=f"{PUBLIC_URL}/ig-video/{name}",
                     caption=caption, share_to_feed="true", thumb_offset=str(thumb), access_token=token)["id"]   # 표지 = 첫 장면 가운데 (B-01)
         t0 = time.time()
         while True:
-            st = graph("GET", f"{IG}/{box}", fields="status_code,status", access_token=token)
+            st = graph("GET", f"{ig_host(token)}/{box}", fields="status_code,status", access_token=token)
             code = st.get("status_code")
             if code == "FINISHED":
                 break
@@ -429,9 +440,9 @@ def do_ig_reel(token, path, caption, thumb=1000):
             print("인스타가 영상을 처리하는 중이에요")
             time.sleep(IG_POLL)
         print("게시하는 중이에요")
-        mid = graph("POST", f"{IG}/{me['id']}/media_publish", creation_id=box, access_token=token)["id"]
+        mid = graph("POST", f"{ig_host(token)}/{me['id']}/media_publish", creation_id=box, access_token=token)["id"]
         try:
-            link = graph("GET", f"{IG}/{mid}", fields="permalink", access_token=token).get("permalink", "")
+            link = graph("GET", f"{ig_host(token)}/{mid}", fields="permalink", access_token=token).get("permalink", "")
         except RuntimeError:
             link = ""
         ig_state(caption, status="done", result={"id": mid, "url": link, "username": me["username"]})
@@ -665,7 +676,7 @@ def api_ig_insights():
     out = {}
     for mid in ids:
         try:
-            data = graph("GET", f"{IG}/{mid}/insights", metric=",".join(INSIGHTS), access_token=token).get("data", [])
+            data = graph("GET", f"{ig_host(token)}/{mid}/insights", metric=",".join(INSIGHTS), access_token=token).get("data", [])
             out[mid] = {d["name"]: (d.get("values") or [{}])[0].get("value", d.get("total_value", {}).get("value")) for d in data}
         except RuntimeError as e:
             out[mid] = {"error": str(e)}
