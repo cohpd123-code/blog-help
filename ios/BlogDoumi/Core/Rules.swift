@@ -561,10 +561,12 @@ enum Rules {
         return STYLE.compactMap { m[$0.group] }
     }
 
-    static func infoFor(_ p: Post, style: [String]) -> Info {   // 서버로 보내는 info (저장 안 함)
+    /// 서버로 보내는 info (저장 안 함). mine = 내 예전 글에서 배운 말투 (웹 내글말투, 서버가 블로그에만 씀)
+    static func infoFor(_ p: Post, style: [String], mine: String = "") -> Info {
         var i = p.info
         i["한줄평"] = feeling(p)
         i["말투"] = style.joined(separator: ", ")
+        i["내글말투"] = mine
         return i
     }
 

@@ -517,6 +517,16 @@ private struct MenuRow: View {
 
     var body: some View {
         let style: [String] = store.styleOf(post)
+        if !store.myStyle.isEmpty && !Rules.isReels(post) {   // 내 예전 글에서 배운 말투 (블로그만, 웹 myStyle 안내)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("내 예전 글에서 배운 말투로 써요.").font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("보기·바꾸기") { store.myStyleOpen = true }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal, 4)
+        }
         if !style.isEmpty {
             FormSection {
                 HStack(alignment: .center, spacing: 12) {

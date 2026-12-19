@@ -21,6 +21,9 @@ import PhotosUI
             .sheet(isPresented: shipShown, onDismiss: { store.openPending() }) {
                 ShipSheet().environmentObject(store).tint(Theme.ink)
             }
+            .sheet(isPresented: myStyleShown) {   // ⋯ [내 말투 배우기] · 정보 탭 [보기·바꾸기]
+                MyStyleSheet().environmentObject(store).tint(Theme.ink)
+            }
             .sheet(item: $store.share) { item in
                 ShareSheet(item: item).environmentObject(store)
             }
@@ -54,6 +57,10 @@ import PhotosUI
     // 글 지우기 확인창 (목록 밀어서 지우기·정보 탭 [이 글 지우기] 공통)
     private var confirmShown: Binding<Bool> {
         Binding(get: { store.confirm != nil }, set: { if !$0 { store.confirm = nil } })
+    }
+
+    private var myStyleShown: Binding<Bool> {
+        Binding(get: { store.myStyleOpen && !store.needLogin }, set: { store.myStyleOpen = $0 })
     }
 
     // 로그인이 필요하면 옮기기 창을 그리지 않는다 (로그인 화면이 창 뒤에 깔리지 않게, 확정_V01 F6)

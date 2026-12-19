@@ -25,7 +25,7 @@ private enum JobOut {
 }
 
 extension Store {
-    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p)) }
+    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p), mine: myStyle) }
 
     func wake() {   // 잠든 서버를 미리 깨운다. 결과 무시
         Task { _ = try? await API.get("/api/me", as: Me.self) }
@@ -87,6 +87,10 @@ extension Store {
             update = AppUpdate(build: 99, name: "3.5", notes: ["글을 지워도 8초 안에 되돌릴 수 있어요", "초안이 다 되면 알림으로 알려 드려요", "서버 연결 안내를 쉽게 바꿨어요"])
         }
         if env["SHOT_EXPIRE"] != nil { expireDays = 2 }   // 서명 만료 카드 견본
+        if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
+            myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"
+            myStyleOpen = true
+        }
         return true
     }
     #endif

@@ -298,4 +298,32 @@ extension Store {
         }
         mSel = nil
     }
+
+    // ---------- 내 말투 배우기 (웹 myStyle·myStyleSave) ----------
+    /// 붙여넣은 내 예전 블로그 글을 서버가 읽고 말투(어미·문장 길이·말버릇)만 돌려준다. 이 폰 UserDefaults "myStyle" 에만 저장
+    func myStyleSave(_ text: String) async {
+        let t = Rules.jsTrim(text)
+        if t.utf16.count < 300 {   // 웹 text.length 와 같은 셈
+            show("글을 300자 넘게 붙여넣어 주세요 (글 2~3개면 더 정확해요)", 4000)
+            return
+        }
+        do {
+            let r = try await API.json("/api/mystyle", ["text": t])
+            guard let s = r["style"] as? String, !s.isEmpty else { show(API.statusMessage(200), 6000); return }
+            myStyle = s
+            UserDefaults.standard.set(s, forKey: "myStyle")
+            myStyleOpen = false
+            show("내 말투를 배웠어요 · 다음 블로그 초안부터 이렇게 써요", 5000)
+        } catch {
+            show(failMsg(error), 6000)   // 400·502·503 은 서버 error 문구 그대로
+        }
+    }
+
+    func myStyleOff() {
+        myStyle = ""
+        UserDefaults.standard.removeObject(forKey: "myStyle")
+        myStyleOpen = false
+        show("배운 말투를 지웠어요")
+    }
+
 }

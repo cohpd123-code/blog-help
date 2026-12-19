@@ -353,6 +353,8 @@ same(Rules.styleOf(styles, post("b1", ["채널": "둘다"])), ["더 짧게 줄�
 same(Rules.styleOf(styles, post("r1", ["채널": "인스타"])), [], "실패: styleOf 릴스는 따로")
 let sent = Rules.infoFor(fp, style: ["더 짧게 줄여 줘", "더 담백하게"])
 same(sent["한줄평"] + "|" + sent["말투"], "맛있었어요. 가성비 좋아요. 파스타 18000원|더 짧게 줄여 줘, 더 담백하게", "실패: infoFor")
+same(sent.s["내글말투"], "", "실패: infoFor 내글말투 없으면 빈 글자 (웹 localStorage.myStyle || '')")
+same(Rules.infoFor(fp, style: [], mine: "~더라구요").s["내글말투"], "~더라구요", "실패: infoFor 내글말투")
 
 same(Rules.saveName(3, "IMG_1.HEIC", jpeg: true), "03_IMG_1.jpg", "실패: saveName 사진")
 same(Rules.saveName(12, "a.b.mov", jpeg: false), "12_a.b.mov", "실패: saveName 원본")

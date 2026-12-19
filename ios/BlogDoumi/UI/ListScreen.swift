@@ -84,6 +84,9 @@ import UniformTypeIdentifiers
                     Button { store.checkUpdate(manual: true) } label: { Label("업데이트 확인", systemImage: "arrow.triangle.2.circlepath") }
                     Button { store.addSource() } label: { Label("업데이트 받는 곳 추가", systemImage: "plus.app") }
                 }
+                Button { store.myStyleOpen = true } label: {
+                    Label(store.myStyle.isEmpty ? "내 말투 배우기" : "내 말투 ✓", systemImage: "text.quote")
+                }
                 Button { store.openPrivacy() } label: { Label("개인정보 처리방침", systemImage: "hand.raised") }
             } label: {
                 Image(systemName: "ellipsis.circle")
