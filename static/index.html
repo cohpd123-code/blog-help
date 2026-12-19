@@ -190,6 +190,11 @@ details[open]>summary::before{transform:rotate(45deg)}
 .ph.sel img{opacity:.6}
 .ph.add{border-style:dashed;display:grid;place-items:center;gap:4px;align-content:center;font-size:13px;font-weight:700;color:var(--ink-2)}
 .ph.add .i{width:26px;height:26px}
+.subhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-top:1px solid #E5E2DA;padding-top:14px;margin-top:4px}.subhead small{color:var(--ink-2);font-size:13px}
+.drop{display:grid;place-items:center;gap:6px;width:100%;min-height:150px;padding:20px;border:1.5px dashed #9AA0A6;border-radius:14px;background:#fff;color:var(--ink);font:inherit;cursor:pointer;text-align:center}
+.drop .i{width:30px;height:30px}.drop b{font-size:16px}.drop span{font-size:13px;color:var(--ink-2)}
+body.dragging #photosheet{outline:3px dashed var(--ink);outline-offset:4px}
+body.dragging .drop{background:#F4F1EA}
 .ph-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .ph-tools .hint{flex:1;min-width:180px}
 
@@ -623,7 +628,7 @@ function renderSide() {
   $('#side').innerHTML = `
   <header class="bar"><span class="brand">블로그도우미<small>리뷰 초안</small></span><button class="help" data-act="tour">따라하기</button><a class="help" href="/guide">사용법</a></header>
   <div class="side-body">
-    <button class="btn primary wide" data-act="new">${ic('plus')}새 글 — 사진부터 고르기</button>
+    <button class="btn primary wide" data-act="new">${ic('plus')}새 글 쓰기</button>
     ${posts.length ? listHtml() : `
     <div class="waybill sample" aria-label="견본">
       <span class="band t-sample"><span>견본</span></span>
@@ -681,47 +686,13 @@ const tick = (type, name, v, on, label = v) => `<label class="tick"><input type=
 const field = (p, k) => k === '소개' ? `<div class="field wide"><label for="f-${k}">${FIELDS[k][0]}</label><textarea id="f-${k}" data-f="${k}" placeholder="${h(FIELDS[k][1])}" style="min-height:96px">${h(p.info[k])}</textarea></div>` : `<div class="field"><label for="f-${k}">${FIELDS[k][0]}</label><input id="f-${k}" data-f="${k}" value="${h(p.info[k])}" placeholder="${h(FIELDS[k][1])}" ${k === '마감일' ? 'type="date"' : /최소|횟수/.test(k) ? 'inputmode="numeric"' : ''}></div>`;
 
 function infoPane(p) {
-  // P1-1 정보 탭 순서: 사진 → 가게 이름·가이드 붙여넣기('자동으로 채운 칸 N개') → 느낀 점·질문 → 올릴 곳·글 종류·세부 칸(기본 접힘)
   const t = p.info.유형, chips = FEEL[areaOf(p.info)] || FEEL[''], picked = p.info.느낌칩 || [];
   const extra = picked.filter(c => !chips.includes(c)), show = showOf(p);
   const got = show.filter(k => p.info[k]), filled = got.length, need = needPhotos(p), W = wide.matches;
-  const setOpen = p.openFields || (posts.length === 1 && !p.draft);   // 처음 쓰는 사람은 펼쳐서 보여 준다
+  const setOpen = p.openFields ?? true;   // 기본 펼침 (사용자 결정 2026-12-19). 접으면 그 글은 접힌 채로 기억
   const sum = [p.info.채널 === '둘다' ? '블로그+인스타' : p.info.채널 || '블로그', t + (t === '체험단' && p.info.플랫폼 ? `(${p.info.플랫폼})` : ''), areaOf(p.info) || '기타'].map(h).join(' · ');
-  return `${W ? '<div class="col">' : ''}
-  <section class="sheet"><h2>사진·영상 ${need ? `<small class="need">가이드 기준 ${num(p.info.최소사진수)}장 · ${need}장 더 필요</small>` : `<small>${p.media.length ? `${p.media.length}개 · 촬영 순서` : '글 순서대로 들어가요'}</small>`}</h2><div class="in">
-    <div class="photos">${p.media.map((m, i) => `<button class="ph ${mSel === i ? 'sel' : ''}" data-act="msel" data-i="${i}" aria-label="${h(m.kind)} ${i + 1}${mSel === i ? ' 선택됨' : ''}">
-      ${m.thumb ? `<img src="${m.thumb}" alt="">` : ''}<span class="n">${i + 1}</span>${m.kind === '영상' ? `<span class="vid">${ic('play')}</span>` : ''}</button>`).join('')}
-      <button class="ph add" data-act="pick">${ic('image')}추가</button></div>
-    ${mSel !== null && p.media[mSel] ? `<div class="ph-tools"><p class="hint"><b>${mSel + 1}번</b>을 옮기려면 넣을 자리의 사진을 누르세요.</p>
-      <button class="btn small" data-act="mdel">${ic('x')}이 ${h(p.media[mSel].kind)} 빼기</button></div>` :
-      p.media.length > 1 ? `<p class="hint">순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요.</p>` : ''}
-    ${SHOTS[areaOf(p.info)] ? `<details class="shots" ${p.media.length ? '' : 'open'}><summary>${h(areaOf(p.info))} 촬영 팁 — 이렇게 찍어 두면 글이 쉬워져요</summary>
-      <ul>${SHOTS[areaOf(p.info)].map(x => `<li>${h(x)}</li>`).join('')}</ul></details>` : ''}
-  </div></section>
-
-  <section class="sheet"><h2>${GUIDE.has(t) ? '가이드' : t === '쿠팡' ? '제품' : '가게·제품'} <small>${filled ? `자동으로 채운 칸 ${filled}개` : GUIDE.has(t) ? '붙여넣으면 칸이 저절로 채워져요' : '이름만 적어도 돼요'}</small></h2><div class="in">
-    <div class="field"><label for="f-대상">${FIELDS.대상[0]}</label><input id="f-대상" data-f="대상" value="${h(p.info.대상)}" placeholder="${GUIDE.has(t) ? '가이드를 붙여넣으면 저절로 채워져요' : FIELDS.대상[1]}"></div>
-    ${GUIDE.has(t) ? `<button class="btn wide ${filled ? '' : 'primary'}" data-act="pasteGuide">${ic('paste')}복사해 둔 가이드 붙여넣기</button>
-      <p class="hint">체험단 캠페인 화면을 <b>업체 소개부터 가이드까지 통째로</b> 복사한 뒤 누르세요. 버튼이 안 되면 아래 칸에 길게 눌러 붙여넣으세요.</p>
-      <textarea data-guide aria-label="가이드 붙여넣기 칸" placeholder="여기에 붙여넣어도 돼요" style="min-height:56px"></textarea>` : ''}
-    ${filled ? `<p class="filled">${got.map(k => `${h(FIELDS[k][0])} ✓`).join(' · ')} <button class="btn text" data-act="openSet">고치기</button></p>` : ''}
-    ${t === '내돈내산' ? `<p class="hint">내 돈으로 간 곳이라 [협찬] 표시는 넣지 않아요. <b>할인·서비스를 받았다면 아래 세부 칸 '제공받은 것'에 적어 주세요.</b></p>` : ''}
-    ${/^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') ? `<button class="btn" data-act="cal">${ic('cal')}마감일 ${h(p.info.마감일.slice(5).replace('-', '/'))} 달력에 넣기</button>` : ''}
-  </div></section>
-${W ? '</div><div class="col">' : ''}
-  <section class="sheet" id="feel"><h2>느낀 점 <small>체크만 해도 돼요</small></h2><div class="in">
-    <div class="ticks">${[...chips, ...extra].map(c => tick('checkbox', '느낌칩', c, picked.includes(c))).join('')}</div>
-    <textarea data-f="느낌" aria-label="느낀 점 직접 적기" placeholder="더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.">${h(p.info.느낌)}</textarea>
-    <p class="hint">AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.</p>
-    <div class="qa" id="qa"><div class="qa-head"><b>질문에 답하면 글이 길어져요</b> <small id="qaN">${answers(p).length}/${questions(p).length} 답함</small></div>
-      <p class="hint">아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.</p>
-      ${questions(p).map(([q, ex], k) => `<div class="field"><label for="qa${k}">${h(q)}</label><input id="qa${k}" data-q="${h(q)}" value="${h((p.info.답 || {})[q])}" placeholder="${h(ex)}" enterkeyhint="next"></div>`).join('')}
-    </div>
-    ${localStorage.myStyle && !isReels(p) ? `<p class="hint">내 예전 글에서 배운 말투로 써요. <button class="btn text" data-act="myStyle">보기·바꾸기</button></p>` : ''}
-    ${styleOf(p).length ? `<p class="hint">기억한 내 말투: <b>${h(styleOf(p).join(' · '))}</b> — 초안을 처음부터 이렇게 써요. <button class="btn text" data-act="forgetStyle">잊기</button></p>` : ''}
-  </div></section>
-
-  <section class="sheet" id="settings"><details ${setOpen ? 'open' : ''}><summary><b>올릴 곳·글 종류·세부 칸</b> <small>${sum}${filled ? ` · ${filled}칸 채움` : ''}</small></summary><div class="in">
+  // 정보 탭 배치 (사용자 지정 2026-12-19): 넓은 화면 왼쪽 = 올릴 곳·글 종류·세부 칸(기본 펼침) → 느낀 점, 오른쪽 = 사진·영상 + 가게·제품(한 카드). 좁은 화면은 설정 → 사진·가게 → 느낀 점
+  const setSec = `<section class="sheet" id="settings"><details ${setOpen ? 'open' : ''}><summary><b>올릴 곳·글 종류·세부 칸</b> <small>${sum}${filled ? ` · ${filled}칸 채움` : ''}</small></summary><div class="in">
     <span class="lab">어디에 올릴까요</span>
     <div class="types chans" role="radiogroup" aria-label="올릴 곳">${CHANNELS.map(([v, c, b, d]) =>
       `<label class="type t-${c}"><input type="radio" name="채널" value="${v}" ${(p.info.채널 || '블로그') === v ? 'checked' : ''}><span class="band">${b}</span><span class="d">${d}</span></label>`).join('')}</div>
@@ -741,9 +712,44 @@ ${W ? '</div><div class="col">' : ''}
         <p class="hint">가게를 눌러 주소를 복사해 '주소' 칸에 붙여넣으세요. 글 끝에 위치와 지도 링크가 들어가요 — 국내는 <b>네이버 지도</b>, 해외 주소(영문·현지 주소, 또는 '일본 …'처럼 나라 이름으로 시작)는 <b>구글 지도</b>.</p>` : ''}` : ''}
     <p class="hint">${DATA_NOTE}</p>
   </div></details></section>
-  <div style="text-align:center"><button class="btn text" data-act="delete">이 글 지우기</button></div>${W ? '</div>' : ''}`;
+`;
+  const photoSec = `<section class="sheet" id="photosheet"><h2>사진·영상 ${need ? `<small class="need">가이드 기준 ${num(p.info.최소사진수)}장 · ${need}장 더 필요</small>` : `<small>${p.media.length ? `${p.media.length}개 · 촬영 순서` : '글 순서대로 들어가요'}</small>`}</h2><div class="in">
+    ${p.media.length ? '' : `<button class="drop" data-act="pick">${ic('image')}<b>사진·영상 고르기</b><span>${touch ? '여러 장을 한 번에 골라도 돼요' : '또는 사진 파일을 여기로 끌어다 놓으세요 · 여러 장 한 번에'}</span></button>`}
+    <div class="photos" ${p.media.length ? '' : 'style="display:none"'}>${p.media.map((m, i) => `<button class="ph ${mSel === i ? 'sel' : ''}" data-act="msel" data-i="${i}" aria-label="${h(m.kind)} ${i + 1}${mSel === i ? ' 선택됨' : ''}">
+      ${m.thumb ? `<img src="${m.thumb}" alt="">` : ''}<span class="n">${i + 1}</span>${m.kind === '영상' ? `<span class="vid">${ic('play')}</span>` : ''}</button>`).join('')}
+      <button class="ph add" data-act="pick">${ic('image')}추가</button></div>
+    ${mSel !== null && p.media[mSel] ? `<div class="ph-tools"><p class="hint"><b>${mSel + 1}번</b>을 옮기려면 넣을 자리의 사진을 누르세요.</p>
+      <button class="btn small" data-act="mdel">${ic('x')}이 ${h(p.media[mSel].kind)} 빼기</button></div>` :
+      p.media.length > 1 ? `<p class="hint">순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요.</p>` : ''}
+    ${SHOTS[areaOf(p.info)] ? `<details class="shots" ${p.media.length ? '' : 'open'}><summary>${h(areaOf(p.info))} 촬영 팁 — 이렇게 찍어 두면 글이 쉬워져요</summary>
+      <ul>${SHOTS[areaOf(p.info)].map(x => `<li>${h(x)}</li>`).join('')}</ul></details>` : ''}
+    <div class="subhead"><b>${GUIDE.has(t) ? '가이드' : t === '쿠팡' ? '제품' : '가게·제품'}</b> <small>${filled ? `자동으로 채운 칸 ${filled}개` : GUIDE.has(t) ? '붙여넣으면 칸이 저절로 채워져요' : '이름만 적어도 돼요'}</small></div>
+    <div class="field"><label for="f-대상">${FIELDS.대상[0]}</label><input id="f-대상" data-f="대상" value="${h(p.info.대상)}" placeholder="${GUIDE.has(t) ? '가이드를 붙여넣으면 저절로 채워져요' : FIELDS.대상[1]}"></div>
+    ${GUIDE.has(t) ? `<button class="btn wide ${filled ? '' : 'primary'}" data-act="pasteGuide">${ic('paste')}복사해 둔 가이드 붙여넣기</button>
+      <p class="hint">체험단 캠페인 화면을 <b>업체 소개부터 가이드까지 통째로</b> 복사한 뒤 누르세요. 버튼이 안 되면 아래 칸에 길게 눌러 붙여넣으세요.</p>
+      <textarea data-guide aria-label="가이드 붙여넣기 칸" placeholder="여기에 붙여넣어도 돼요" style="min-height:56px"></textarea>` : ''}
+    ${filled ? `<p class="filled">${got.map(k => `${h(FIELDS[k][0])} ✓`).join(' · ')} <button class="btn text" data-act="openSet">고치기</button></p>` : ''}
+    ${t === '내돈내산' ? `<p class="hint">내 돈으로 간 곳이라 [협찬] 표시는 넣지 않아요. <b>할인·서비스를 받았다면 아래 세부 칸 '제공받은 것'에 적어 주세요.</b></p>` : ''}
+    ${/^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') ? `<button class="btn" data-act="cal">${ic('cal')}마감일 ${h(p.info.마감일.slice(5).replace('-', '/'))} 달력에 넣기</button>` : ''}
+  </div></section>
+`;
+  const feelSec = `<section class="sheet" id="feel"><h2>느낀 점 <small>체크만 해도 돼요</small></h2><div class="in">
+    <div class="ticks">${[...chips, ...extra].map(c => tick('checkbox', '느낌칩', c, picked.includes(c))).join('')}</div>
+    <textarea data-f="느낌" aria-label="느낀 점 직접 적기" placeholder="더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.">${h(p.info.느낌)}</textarea>
+    <p class="hint">AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.</p>
+  </div></section>
+`;
+  // 질문 카드 (넓은 화면 오른쪽 두 번째, 팀 회의 → 사용자 결정 2026-12-19): 사진 옆에서 메뉴·가격을 보며 답하게. 내 말투 상태는 이 카드 아래 한 줄
+  const qaSec = `<section class="sheet" id="qa"><h2>질문에 답하면 글이 길어져요 <small id="qaN">${answers(p).length}/${questions(p).length} 답함</small></h2><div class="in">
+    <p class="hint">아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.</p>
+    ${questions(p).map(([q, ex], k) => `<div class="field"><label for="qa${k}">${h(q)}</label><input id="qa${k}" data-q="${h(q)}" value="${h((p.info.답 || {})[q])}" placeholder="${h(ex)}" enterkeyhint="next"></div>`).join('')}
+    ${localStorage.myStyle && !isReels(p) ? `<p class="hint">내 예전 글에서 배운 말투로 써요. <button class="btn text" data-act="myStyle">보기·바꾸기</button></p>` : ''}
+    ${styleOf(p).length ? `<p class="hint">기억한 내 말투: <b>${h(styleOf(p).join(' · '))}</b> — 초안을 처음부터 이렇게 써요. <button class="btn text" data-act="forgetStyle">잊기</button></p>` : ''}
+  </div></section>
+`;
+  const del = `<div style="text-align:center"><button class="btn text" data-act="delete">이 글 지우기</button></div>`;
+  return W ? `<div class="col">${setSec}${feelSec}</div><div class="col">${photoSec}${qaSec}</div>${del}` : setSec + photoSec + feelSec + qaSec + del;
 }
-
 function draftPane(p) {
   const d = p.draft, w = p.warns || [], reel = d.kind === 'reels';
   const swap = reel !== isReels(p) ? `<div class="notebox">올릴 곳을 ${isReels(p) ? '인스타' : '블로그'}로 바꾸셨어요. 지금 초안은 ${reel ? '인스타 릴스예요' : '블로그 글이에요'}.<button class="btn small" data-act="redraft">${isReels(p) ? '릴스로' : '블로그 글로'} 다시 만들기</button></div>` : '';
@@ -1481,7 +1487,7 @@ document.addEventListener('click', async e => {
   const p = cur, act = el.dataset.act, i = +el.dataset.i;
   if (p?.job && !BUSY_OK.has(act)) { e.preventDefault(); return toast('지금 작업이 끝난 뒤 눌러 주세요'); }
   if (/^(new|pick|pickMore)$/.test(act)) wake();
-  if (act === 'new') { $('#picker').click(); open(newPost()); }
+  if (act === 'new') open(newPost());   // 파일 창은 사진 칸의 [사진·영상 고르기]나 끌어다 놓기로 (사용자 요청 2026-12-19)
   else if (act === 'open') open(posts.find(x => x.id === el.dataset.id));
   else if (act === 'back') history.back();
   else if (act === 'delete') {
@@ -1695,21 +1701,36 @@ $('#restore').addEventListener('change', async e => {
     toast(n ? `글 ${n}개를 불러왔어요. 사진은 다시 골라 주세요` : '새로 불러올 글이 없었어요 (이미 같은 글이 있음)', 5000);
   } catch { toast('블로그도우미 백업 파일이 아니에요', 5000); }
 });
+// 사진 끌어다 놓기 (PC): 파일을 끌고 들어오면 사진 칸을 강조, 놓으면 지금 글(목록이면 새 글)에 넣는다
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+let dragN = 0;
+addEventListener('dragenter', e => { if (hasFiles(e)) { dragN++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', e => { if (hasFiles(e) && --dragN <= 0) { dragN = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
+  const files = [...e.dataTransfer.files].filter(f => /^(image|video)\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif|mp4|mov)$/i.test(f.name));
+  if (!files.length) return toast('사진·영상 파일만 넣을 수 있어요', 4000);
+  if (cur?.job) return toast('지금 작업이 끝난 뒤 넣어 주세요');
+  const p = cur || newPost();
+  if (cur !== p) open(p); else if (tab !== 'info') { tab = 'info'; render(); }
+  addFiles(p, files);
+});
 $('#picker').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(cur, f); });
-addEventListener('dragover', e => { if (cur) e.preventDefault(); });
-addEventListener('drop', e => { if (!cur) return; e.preventDefault(); addFiles(cur, [...e.dataTransfer.files]); });
 setInterval(() => document.querySelectorAll('[data-since]').forEach(el => el.textContent = mmss((Date.now() - +el.dataset.since) / 1000)), 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) posts.forEach(poll); });   // 폰 화면을 다시 켜면 바로 확인
 
 // ---------- 따라하기 (처음 쓰는 사람에게 실제 화면 위에서 순서대로 안내) ----------
 // 사용법 가이드(capture_guide.py)의 단계와 같은 순서. 지금 화면에 보이는 첫 번째 '안 본' 단계를 밝힌다.
 const TIPS = [
-  { id: 'new', sel: '[data-act="new"]', when: () => !cur, go: 1, t: '여기를 눌러 블로그에 올릴 사진·영상을 고르세요. 여러 장을 한 번에 골라도 돼요.' },
-  { id: 'photos', sel: '.photos', when: () => cur?.media.length && tab === 'info', t: '고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요.' },
-  { id: 'guide', sel: '[data-act="pasteGuide"]', when: () => cur && tab === 'info', t: '체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음].' },
-  { id: 'feel', sel: '#feel h2', when: () => cur && tab === 'info' && !feeling(cur), t: '바로 아래에서 느낀 점을 체크하세요. 그 아래 질문에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요.' },
+  { id: 'new', sel: '[data-act="new"]', when: () => !cur, go: 1, t: '여기를 눌러 새 글을 시작하세요. 사진·영상은 다음 화면에서 고르거나, PC 에서는 파일을 끌어다 놓아도 돼요.' },
   { id: 'chan', sel: '.chans', when: () => cur && tab === 'info', t: '어디에 올릴지 바꾸려면 여기서 고르세요. 네이버 블로그, 인스타 릴스, 또는 [둘 다](한 번에 두 개)예요.' },
   { id: 'type', sel: '.types:not(.chans)', when: () => cur && tab === 'info', t: '글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요.' },
+  { id: 'drop', sel: '.drop', when: () => cur && !cur.media.length && tab === 'info', go: 1, t: '[사진·영상 고르기]를 눌러 블로그에 올릴 사진·영상을 고르세요. 여러 장을 한 번에 골라도 돼요. PC 에서는 파일을 여기로 끌어다 놓아도 돼요.' },
+  { id: 'photos', sel: '.photos', when: () => cur?.media.length && tab === 'info', t: '고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요.' },
+  { id: 'guide', sel: '[data-act="pasteGuide"]', when: () => cur && tab === 'info', t: '체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음].' },
+  { id: 'feel', sel: '#feel h2', when: () => cur && tab === 'info' && !feeling(cur), t: '바로 아래에서 느낀 점을 체크하세요. \'질문에 답하면 글이 길어져요\' 카드에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요.' },
   { id: 'cal', sel: '[data-act="cal"]', when: () => cur && tab === 'info', t: '마감일이 있으면 이 버튼으로 폰 달력에 넣어 두세요. 마감을 놓치지 않아요.' },
   { id: 'draft', sel: '[data-act="draft"]', when: () => cur && !cur.draft, go: 1, t: '준비됐으면 [초안 만들기]를 누르세요 (인스타는 [릴스 초안 만들기]). 보통 20~40초 걸리고, 기다리는 동안 다른 앱을 써도 돼요.' },
   { id: 'warns', sel: '.warns, .okbox', when: () => cur?.draft && tab === 'draft', t: '올리기 전에 고칠 것이 여기 나와요. 맨 위 [모두 고치기]를 누르면 AI 가 한 번에 고쳐 줘요.' },
