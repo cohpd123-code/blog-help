@@ -62,20 +62,22 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
     private var list: some View {
         let rows: [WarnRow] = Rules.warnRows(post.warns, draft)
         let reqs: [String] = Rules.requests(post.warns)
+        // P1-2 고치는 길 하나로: AI 가 고칠 수 있는 경고는 맨 위 [모두 고치기] 하나 (경고마다 요청 버튼 없음)
         return VStack(alignment: .leading, spacing: 14) {
             Label("올리기 전에 고칠 것 \(post.warns.count)건", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(Theme.warn)
-            ForEach(rows.indices, id: \.self) { i in
-                Divider()
-                WarnRowView(row: rows[i])
-            }
-            if reqs.count > 1 {
+            if !reqs.isEmpty {
                 Button { store.ask(reqs.joined(separator: " / ")) } label: {
-                    Text("요청 \(reqs.count)개 한 번에 고치기").frame(maxWidth: .infinity)
+                    Label(reqs.count > 1 ? "모두 고치기 (\(reqs.count)건)" : "모두 고치기", systemImage: "checkmark")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.ink)
                 .controlSize(.large)
+            }
+            ForEach(rows.indices, id: \.self) { i in
+                Divider()
+                WarnRowView(row: rows[i])
             }
         }
         .padding(16)
@@ -147,8 +149,71 @@ struct SelectBox: ViewModifier {
             DraftNotes(post: post, draft: draft)
             WarnBox(post: post, draft: draft).coach("warns")
             BlogPaper(post: post, draft: draft)
+            ReportButton()
         }
         .sensoryFeedback(.selection, trigger: store.sel)
+    }
+}
+
+// 초안 맨 아래 [AI 글 신고] (블로그·릴스 공용, 앱 심사 '생성형 AI 콘텐츠 신고' 기준). 서버 /api/report 로 보낸다
+@MainActor struct ReportButton: View {
+    @EnvironmentObject var store: Store
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            Label("AI 글 신고", systemImage: "flag")
+                .font(.footnote.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .accessibilityHint("AI 가 쓴 글에 문제가 있으면 알려 주세요")
+        .sheet(isPresented: $open) { ReportSheet().environmentObject(store) }
+    }
+}
+
+@MainActor private struct ReportSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = "불쾌하거나 위험한 내용"
+    @State private var note = ""
+    private static let reasons = ["불쾌하거나 위험한 내용", "사실과 다른 내용", "그 밖"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("이유", selection: $reason) {
+                        ForEach(Self.reasons, id: \.self) { r in Text(r).tag(r) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("어떤 문제가 있나요?")
+                }
+                Section {
+                    TextField("직접 적기 (안 적어도 돼요)", text: $note, axis: .vertical)
+                        .lineLimit(2...6)
+                        .accessibilityLabel("직접 적기")
+                } footer: {
+                    Text("이 초안 앞부분(500자)과 함께 보내요. 사진은 보내지 않아요.")
+                }
+            }
+            .navigationTitle("AI 글 신고")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("보내기") {
+                        store.report(reason: reason, note: note)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .tint(Theme.ink)
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -292,7 +357,7 @@ private struct PlaceSpot: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("여기에 네이버 [장소] 카드가 들어가요").font(.subheadline)
                 if !name.isEmpty { Text(verbatim: name).font(.body.weight(.bold)) }
-                Text("옮기기 ③에서 [장소] 버튼으로 넣고 이 줄은 지워요").font(.footnote).foregroundStyle(.secondary)
+                Text("네이버에 올리기 ③에서 [장소] 버튼으로 넣고 이 줄은 지워요").font(.footnote).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

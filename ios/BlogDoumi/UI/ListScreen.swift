@@ -1,10 +1,12 @@
 // 화면 A — 목록 (확정_V01 2-5, 아이폰 V01 A1~A16). 큰 제목 「먹놀키」, 오른쪽 위 [?]·[⋯] 메뉴,
-// 인셋 그룹 List: 서버 실패 줄 → 진행 중 → 발행 완료(접기) → 백업 묶음. 아래 고정 [새 글] (따라하기 new, List 밖)
+// 인셋 그룹 List: 서명 만료·새 버전 카드 → 서버 실패 카드 → 진행 중 → 발행 완료(접기) → 백업 묶음.
+// 아래 고정 [새 글] (따라하기 new, List 밖), 글을 지운 뒤 8초는 그 위에 '글을 지웠어요 [되돌리기]' 띠
 import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor struct ListScreen: View {
     @EnvironmentObject var store: Store
+    @ScaledMetric private var bottomRoom: CGFloat = 88   // 아래 고정 [새 글] 높이만큼 (글씨가 커지면 같이 커짐)
     @State private var importing = false
     @State private var serverAsk = false
     @State private var serverText = ""
@@ -33,16 +35,19 @@ import UniformTypeIdentifiers
                 Button("저장") { store.setServer(serverText) }
                 Button("취소", role: .cancel) {}
             } message: {
-                Text("https:// 로 시작해야 해요. 주소를 그대로 두고 [저장]만 눌러도 다시 연결해 봐요.")
+                Text("https:// 로 시작해야 해요.")
             }
     }
 
     @ViewBuilder private var content: some View {
         if store.posts.isEmpty {
             VStack(spacing: 0) {
-                if store.serverDown {
-                    ServerDownBox { askServer() }.padding(16)
+                VStack(spacing: 12) {
+                    TopCards()
+                    if store.serverDown { ServerDownCard { askServer() } }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 ContentUnavailableView {
                     Label("아직 글이 없어요", systemImage: "photo.on.rectangle.angled")
                 } description: {
@@ -53,6 +58,7 @@ import UniformTypeIdentifiers
             .background(Theme.bg.ignoresSafeArea())
         } else {
             PostList { askServer() }
+                .contentMargins(.bottom, bottomRoom, for: .scrollContent)   // 마지막 카드가 [새 글] 버튼에 가려지지 않게
         }
     }
 
@@ -74,6 +80,14 @@ import UniformTypeIdentifiers
                 Button { igSetup = true } label: {
                     Label(store.igOn ? "인스타 @\(store.igUser)" : "인스타 연결", systemImage: "play.rectangle")
                 }
+                if AppInfo.sideloaded {   // SideStore 설치본만 (앱스토어·TestFlight 는 스토어가 업데이트)
+                    Button { store.checkUpdate(manual: true) } label: { Label("업데이트 확인", systemImage: "arrow.triangle.2.circlepath") }
+                    Button { store.addSource() } label: { Label("업데이트 받는 곳 추가", systemImage: "plus.app") }
+                }
+                Button { store.myStyleOpen = true } label: {
+                    Label(store.myStyle.isEmpty ? "내 말투 배우기" : "내 말투 ✓", systemImage: "text.quote")
+                }
+                Button { store.openPrivacy() } label: { Label("개인정보 처리방침", systemImage: "hand.raised") }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -82,19 +96,23 @@ import UniformTypeIdentifiers
     }
 
     private var newButton: some View {
-        Button { store.newPost() } label: {
-            Label("새 글 — 사진부터 고르기", systemImage: "plus")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            if store.trash != nil { UndoBar().padding(.horizontal, 16).padding(.bottom, 8) }
+            Button { store.newPost() } label: {
+                Label("새 글 — 사진부터 고르기", systemImage: "plus")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.ink)
+            .controlSize(.large)
+            .coach("new")
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
-        .buttonStyle(.ink)
-        .controlSize(.large)
-        .coach("new")
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
+        .animation(.easeOut(duration: 0.2), value: store.trash?.id)
     }
 
     private func askServer() {
@@ -103,34 +121,24 @@ import UniformTypeIdentifiers
     }
 }
 
-// 서버 연결 실패 안내 (확정_V01 2-2 문구). 글 0개 화면에서 쓰는 카드 모양
-private struct ServerDownBox: View {
-    let check: () -> Void
+// 서버 연결 실패 카드 (고도화안 P0-1): 주 버튼 [다시 연결](확인 중엔 '연결하는 중…' 꺼짐) + 글자 버튼 [서버 주소]
+@MainActor private struct ServerDownCard: View {
+    @EnvironmentObject var store: Store
+    let askServer: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ServerDownText()
-            Button("서버 주소 확인", action: check).buttonStyle(.bordered)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
-    }
-}
-
-private struct ServerDownText: View {
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.warn)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("서버에 연결하지 못했어요").font(.headline)
-                Text("인터넷이 켜져 있는지, 서버 주소가 맞는지 확인해 주세요. 주소를 그대로 두고 [저장]만 눌러도 다시 연결해 봐요.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        ListCard(icon: "wifi.exclamationmark", iconColor: Theme.warn, title: "서버에 연결하지 못했어요",
+                 lines: ["무료 서버가 잠들어 있으면 깨는 데 1분쯤 걸려요. 인터넷이 켜져 있는지 확인하고 [다시 연결]을 눌러 주세요."]) {
+            Button { store.reconnect() } label: {
+                HStack(spacing: 6) {
+                    if store.reconnecting { ProgressView().controlSize(.small).tint(Theme.onInk) }
+                    Text(store.reconnecting ? "연결하는 중…" : "다시 연결")
+                }
             }
+            .buttonStyle(.ink)
+            .disabled(store.reconnecting)
+            Button("서버 주소", action: askServer).buttonStyle(.borderless).frame(minHeight: 44)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -146,11 +154,15 @@ private struct ServerDownText: View {
         let done: [Post] = store.posts.filter { !$0.url.isEmpty }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
         let open: Bool = doneOpen ?? doing.isEmpty
         List {
-            if store.serverDown {
+            if store.update != nil || store.expireDays != nil || store.serverDown {
                 Section {
-                    ServerDownText()
-                    Button("서버 주소 확인", action: askServer)
+                    VStack(spacing: 12) {
+                        TopCards()
+                        if store.serverDown { ServerDownCard(askServer: askServer) }
+                    }
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
             if !doing.isEmpty {
                 Section {
@@ -204,14 +216,14 @@ private struct ServerDownText: View {
     private func askDelete(_ p: Post) {
         let s: Store = store
         let id: String = p.id
-        store.confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 되살릴 수 없어요.", yes: "지우기", danger: true) {
-            Task { @MainActor in s.removeNow(id) }
+        store.confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 지운 뒤 8초 안에는 되돌릴 수 있어요.", yes: "지우기", danger: true) {
+            Task { @MainActor in s.softDelete(id) }
         }
     }
 }
 
-// 목록 한 줄 (확정 2-2·D3·D5): 테이프(글 종류) + 회색 채널·사이트 / 썸네일 56 + 제목 2줄 + 「분야 · 안내」 /
-// 마감 막대(마감일 있을 때) / 단계 6칸. 아주 큰 글씨면 썸네일 위·글자 아래
+// 목록 한 줄 (P1-6, 웹 card): 테이프(글 종류) + 회색 채널·사이트 · 오른쪽 D-day 배지만 / 썸네일 56 + 제목 2줄 + 「분야 · 사진 N장」 /
+// '4/6 검사' + 막대 하나 (6단계 칸은 글 화면 머리에만). 아주 큰 글씨면 썸네일 위·글자 아래
 @MainActor private struct PostRow: View {
     @Environment(\.dynamicTypeSize) private var dts
     let post: Post
@@ -222,8 +234,9 @@ private struct ServerDownText: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
                 TapeLabel(post.info["유형"])
-                Spacer(minLength: 8)
                 Text(verbatim: chan).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 8)
+                if let d = Rules.dday(post, today: Date()) { DdayBadge(n: d) }
             }
             layout {
                 thumb
@@ -232,8 +245,7 @@ private struct ServerDownText: View {
                     note
                 }
             }
-            if let d = Rules.dday(post, today: Date()) { DeadlineBar(n: d, day: post.info["마감일"]) }
-            ProgressLine(post: post)
+            ProgressMini(post: post)
         }
         .padding(.vertical, 6)
     }
@@ -254,17 +266,17 @@ private struct ServerDownText: View {
         .accessibilityHidden(true)
     }
 
-    // '인스타 · 리뷰노트' (채널은 테이프가 아니라 회색 글자, 확정 D3)
+    // '인스타 · 리뷰노트 · 발행 완료' (채널은 테이프가 아니라 회색 글자, 확정 D3)
     private var chan: String {
         let plat = post.info["플랫폼"]
         let site: String = post.info["유형"] == "체험단" && !plat.isEmpty ? " · \(plat)" : ""
-        return (Rules.isReels(post) ? "인스타" : "블로그") + site
+        return (Rules.isReels(post) ? "인스타" : "블로그") + site + (post.url.isEmpty ? "" : " · 발행 완료")
     }
 
-    // 「분야 · 안내」 (분야가 없으면 안내만)
+    // 「분야 · 사진 N장」 (분야가 없으면 사진 수만). 할 일 안내는 글 화면 머리에서
     private var line: AttributedString {
         let area = Rules.areaOf(post.info)
-        return boldText((area.isEmpty ? "" : area + " · ") + Rules.trackNote(post))
+        return AttributedString((area.isEmpty ? "" : area + " · ") + "사진 \(post.media.count)장")
     }
 
     @ViewBuilder private var note: some View {
@@ -284,12 +296,12 @@ private struct ServerDownText: View {
     }
 }
 
-// 목록 맨 아래 백업 묶음. 한 번도 안 했거나 30일 넘었으면 노란 바탕 (확정_V01 2-5)
+// 목록 맨 아래 백업 묶음. 한 번도 안 했거나 7일 넘었으면 노란 바탕 (고도화안 P0-5, 예전 30일)
 @MainActor private struct BackupSection: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
-        let stale: Bool = days.map { $0 >= 30 } ?? true
+        let stale: Bool = days.map { $0 >= 7 } ?? true
         let bg: Color? = stale ? Color.yellow.opacity(0.18) : nil
         Section {
             VStack(alignment: .leading, spacing: 6) {
@@ -319,5 +331,108 @@ private struct ServerDownText: View {
     private var lastLine: String {
         guard let d = days else { return "아직 백업한 적 없어요" }
         return d <= 0 ? "마지막 백업: 오늘" : "마지막 백업: \(d)일 전"
+    }
+}
+
+// 목록 맨 위 카드 묶음: 서명 만료(노랑) → 새 버전. SideStore 설치본에서만 값이 생긴다 (촬영 모드는 견본)
+@MainActor private struct TopCards: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        if let n = store.expireDays {
+            ListCard(icon: "clock.badge.exclamationmark", iconColor: Color.orange, title: "\(n)일 뒤 앱 서명이 끝나요",
+                     lines: ["SideStore 를 열어 먹놀키를 [새로고침]해 주세요. 혹시 몰라 먼저 백업을 받아 두면 안전해요."],
+                     bg: Color.yellow.opacity(0.22)) {
+                Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .disabled(store.posts.isEmpty)
+                Button("SideStore 열기") { store.openSideStore("SideStore 앱을 열어 [My Apps]에서 먹놀키 옆 [새로고침]을 눌러 주세요") }
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+            }
+        }
+        if let u = store.update {
+            ListCard(icon: "arrow.down.app", iconColor: Theme.ink, title: "새 버전 \(u.name)이 나왔어요",
+                     lines: u.notes.prefix(3).map { "• " + $0 }, foot: "쓰던 글은 그대로 남아요") {
+                Button { store.openSideStore() } label: { Text("SideStore에서 업데이트") }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                Button("나중에") { store.update = nil }
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+            }
+        }
+    }
+}
+
+// 목록 카드 하나: 아이콘 + 굵은 제목 + 설명 줄 + 버튼 줄(넘치면 아래로) + 작은 꼬리말. 큰 글씨에서도 잘리지 않게 줄바꿈
+struct ListCard<Buttons: View>: View {
+    let icon: String
+    let iconColor: Color
+    let title: String
+    let lines: [String]
+    let foot: String
+    let bg: Color
+    let buttons: Buttons
+
+    init(icon: String, iconColor: Color, title: String, lines: [String], foot: String = "", bg: Color = Theme.card,
+         @ViewBuilder buttons: () -> Buttons) {
+        self.icon = icon
+        self.iconColor = iconColor
+        self.title = title
+        self.lines = lines
+        self.foot = foot
+        self.bg = bg
+        self.buttons = buttons()
+    }
+
+    private var tinted: Bool { bg != Theme.card }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: icon).foregroundStyle(iconColor).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    ForEach(lines.indices, id: \.self) { i in
+                        // 색 바탕 카드(노란 만료 카드)는 회색 글자가 어두운 화면에서 묻혀서 본문 색으로
+                        Text(verbatim: lines[i]).font(.subheadline).foregroundStyle(tinted ? Color.primary : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Flow(spacing: 12) { buttons }
+            if !foot.isEmpty {
+                Text(verbatim: foot).font(.footnote).foregroundStyle(tinted ? Color.primary : Color.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(bg))
+    }
+}
+
+// 글을 지운 뒤 8초: '글을 지웠어요 [되돌리기]'
+@MainActor private struct UndoBar: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash").foregroundStyle(.secondary).accessibilityHidden(true)
+            Text("글을 지웠어요").font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Button("되돌리기") { store.undoDelete() }
+                .font(.subheadline.weight(.bold))
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
+        }
+        .padding(.horizontal, 16)
+        .background(Capsule().fill(.regularMaterial))
+        .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

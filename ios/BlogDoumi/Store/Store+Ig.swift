@@ -1,5 +1,5 @@
 // 인스타 릴스 바로 올리기 (인스타자동등록안_V01.md, 웹 igSetup·igReview·igPost 와 같게).
-// 토큰은 이 폰 설정값(UserDefaults)에만 둔다. 60일짜리라 7일마다 서버를 거쳐 연장. 사람이 영상·캡션을 보고 켜야 올라간다.
+// 토큰은 이 폰 키체인(Keychain.swift)에만 둔다. 60일짜리라 7일마다 서버를 거쳐 연장. 사람이 영상·캡션을 보고 켜야 올라간다.
 import Foundation
 import UIKit
 
@@ -18,7 +18,9 @@ extension Store {
                 }
                 let u = r["username"] as? String ?? ""
                 let d = UserDefaults.standard
-                d.set(t, forKey: "igToken"); d.set(u, forKey: "igUser"); d.set(Date().timeIntervalSince1970, forKey: "igAt")
+                Keychain.write("igToken", t); d.set(u, forKey: "igUser"); d.set(Date().timeIntervalSince1970, forKey: "igAt")
+                // 붙여넣은 토큰이 클립보드에 남아 있을 수 있어 지울지 묻는다 (hasStrings 는 '붙여넣기 허용' 창을 띄우지 않음). 창을 닫기 전에 켠다
+                self.igClipAsk = UIPasteboard.general.hasStrings
                 self.igUser = u
                 self.show("@\(u) 계정을 연결했어요", 4000)
             } catch {
@@ -28,7 +30,8 @@ extension Store {
     }
 
     func igOff() {
-        ["igToken", "igUser", "igAt"].forEach { UserDefaults.standard.removeObject(forKey: $0) }
+        Keychain.write("igToken", nil)
+        ["igUser", "igAt"].forEach { UserDefaults.standard.removeObject(forKey: $0) }
         igUser = ""
         show("인스타 연결을 끊었어요")
     }
@@ -36,11 +39,11 @@ extension Store {
     /// 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내)
     func igRefresh() {
         let d = UserDefaults.standard
-        guard let token = d.string(forKey: "igToken"), Date().timeIntervalSince1970 - d.double(forKey: "igAt") > 7 * 86400 else { return }
+        guard let token = Keychain.read("igToken"), Date().timeIntervalSince1970 - d.double(forKey: "igAt") > 7 * 86400 else { return }
         Task {
             guard let r = try? await API.json("/api/ig/me", ["token": token, "refresh": true]) else { return }
             if let u = r["username"] as? String { d.set(u, forKey: "igUser") }
-            if let t = r["token"] as? String, !t.isEmpty { d.set(t, forKey: "igToken"); d.set(Date().timeIntervalSince1970, forKey: "igAt") }
+            if let t = r["token"] as? String, !t.isEmpty { Keychain.write("igToken", t); d.set(Date().timeIntervalSince1970, forKey: "igAt") }
         }
     }
 
@@ -51,7 +54,9 @@ extension Store {
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
+        stepFail["ig"] = nil
         UIApplication.shared.isIdleTimerDisabled = true
+        bgBegin("reel")   // 잠깐 다른 앱을 봐도 이어지게
         Task {
             do {
                 let url = try await Reel.makeMP4(d, sources: sources, name: Rules.reelFileName(p.info), progress: { v in
@@ -62,18 +67,20 @@ extension Store {
                 self.igReviewOpen = true
                 self.show("영상을 만들었어요 · 확인해 주세요")
             } catch {
-                self.show("영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
+                self.failStep("ig", "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
             }
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
+            self.bgEnd("reel")
         }
     }
 
     /// 확인 창의 [인스타에 올리기] (켬 표시를 확인한 뒤에만 불림)
     func igPost() {
         guard let p = cur, let d = p.draft, let f = igVideo, igMsg == nil else { return }
-        guard let token = UserDefaults.standard.string(forKey: "igToken") else { show("먼저 인스타를 연결해 주세요"); return }
+        guard let token = Keychain.read("igToken") else { show("먼저 인스타를 연결해 주세요"); return }
         igMsg = "영상을 서버로 보내는 중이에요…"
+        stepFail["ig"] = nil
         let id = p.id
         let paid = !d.notice.isEmpty && p.info["유형"] != "쿠팡"
         Task {
@@ -97,6 +104,7 @@ extension Store {
                     let url = res["url"] as? String ?? ""
                     let now = self.nowMs
                     self.edit(id) { q in if !url.isEmpty { q.url = url }; q.doneAt = now }
+                    self.scheduleDue()
                     self.igMsg = nil
                     self.igReviewOpen = false
                     self.igVideo = nil
@@ -107,7 +115,7 @@ extension Store {
                 }
             } catch {
                 if let e = error as? API.Fail, e.status == 401 { self.needLogin = true }
-                self.show((error as? API.Fail)?.message ?? "올리지 못했어요", 7000)
+                self.failStep("ig", (error as? API.Fail)?.message ?? "올리지 못했어요", 7000)
                 self.igMsg = nil
             }
         }

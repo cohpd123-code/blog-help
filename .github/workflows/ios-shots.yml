@@ -49,7 +49,13 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=mk3i8j9k0l;                 snap 05_릴스초안
           B=mk1a2b3c4d; R=mk3i8j9k0l
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1; snap 06_옮기기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_TAB=info SIMCTL_CHILD_SHOT_SET=1; snap 04b_정보_세부칸펼침
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_MYSTYLE=1; snap 27_내말투배우기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1 SIMCTL_CHILD_SHOT_PIECE=0; snap 06b_한조각씩_제목
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1 SIMCTL_CHILD_SHOT_PIECE=1; snap 06c_한조각씩_사진문단
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_SHIP=1; snap 06d_인스타에올리기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_COACH=1;                         snap 07_따라하기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_UPDATE=1 SIMCTL_CHILD_SHOT_EXPIRE=1; snap 08_업데이트_만료카드
           # 폰이 어두운 설정이어도 앱은 기본 밝게 (다크모드는 앱 ⋯ 메뉴로만)
           xcrun simctl ui "$UDID" appearance dark
           run env SIMCTL_CHILD_SHOT=1;                                  snap 10_폰어두운설정_앱은밝게
@@ -59,6 +65,7 @@ jobs:
           run env $D SIMCTL_CHILD_SHOT_OPEN=$B;                         snap 12_다크모드_블로그초안
           run env $D SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_TAB=info; snap 13_다크모드_정보
           run env $D SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1;   snap 14_다크모드_옮기기
+          run env $D SIMCTL_CHILD_SHOT_UPDATE=1 SIMCTL_CHILD_SHOT_EXPIRE=1;                snap 15_다크모드_카드
           xcrun simctl ui "$UDID" appearance light
           # 아주 큰 글씨
           xcrun simctl ui "$UDID" content_size accessibility-large
@@ -67,6 +74,7 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_TAB=info; snap 23_큰글씨_정보
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R;        snap 24_큰글씨_릴스초안
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1;   snap 25_큰글씨_옮기기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_UPDATE=1 SIMCTL_CHILD_SHOT_EXPIRE=1; snap 26_큰글씨_카드
           xcrun simctl ui "$UDID" content_size large
           ls -la shots
 

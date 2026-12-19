@@ -99,10 +99,11 @@ struct Post: Codable, Equatable, Identifiable {
     var doneAt: Int?
     var copied = false, copiedText = false, savedPhotos = false, titleCopied = false
     var dirty = false, mediaChanged = false, openFields = false
+    var piece: Int?           // [한 조각씩 붙이기] 다음에 복사할 조각 번호 (웹 p.piece, 붙이기 전엔 키 없음)
 
     enum CodingKeys: String, CodingKey {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
-        case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields
+        case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
     }
 }
 
@@ -254,5 +255,6 @@ extension Post {
         dirty = c.soft(Bool.self, .dirty) ?? false
         mediaChanged = c.soft(Bool.self, .mediaChanged) ?? false
         openFields = c.soft(Bool.self, .openFields) ?? false
+        piece = c.softInt(.piece)
     }
 }

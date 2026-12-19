@@ -148,6 +148,30 @@ enum Reel {
         }
     }
 
+    // ---------- 표지 이미지 (옮기기 창 [표지 이미지 저장]) ----------
+    // 첫 사진을 꽉 채우고 가운데에 글자(자막과 같은 흰 굵은 글씨 + 검은 테두리). 블로그 1080×1080, 릴스 1080×1920.
+    // 릴스에 광고 표시가 있으면 영상과 같은 [광고] 배지를 그대로 넣는다.
+    static func coverJPEG(_ text: String, src: CGImage?, reels: Bool, ad: Bool) -> Data? {
+        let hh: CGFloat = reels ? H : W                       // 720 기준 좌표 (say 가 W 를 씀) → 1.5배로 1080
+        let k: CGFloat = 1080 / W
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        let w: CGFloat = Reel.W
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 1080, height: hh * k), format: fmt).image { ctx in
+            ctx.cgContext.scaleBy(x: k, y: k)
+            Reel.dark.setFill()
+            UIRectFill(CGRect(x: 0, y: 0, width: w, height: hh))
+            if let src = src, src.width > 0, src.height > 0 {
+                let sw = CGFloat(src.width), sh = CGFloat(src.height), s: CGFloat = max(w / sw, hh / sh)
+                UIImage(cgImage: src).draw(in: CGRect(x: (w - sw * s) / 2, y: (hh - sh * s) / 2, width: sw * s, height: sh * s))
+            }
+            if !text.isEmpty { Reel.say(text, y: hh / 2, a: 1) }
+            if reels && ad { Reel.badge() }
+        }
+        return img.jpegData(compressionQuality: 0.92)
+    }
+
     static func same(_ x: String, _ y: String) -> Bool {   // 띄어쓰기 무시, 한쪽이 다른 쪽을 포함
         let a = x.filter { !$0.isWhitespace }, b = y.filter { !$0.isWhitespace }
         return a.contains(b) || b.contains(a)

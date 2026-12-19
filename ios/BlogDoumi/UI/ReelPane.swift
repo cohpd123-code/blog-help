@@ -17,6 +17,7 @@ import SwiftUI
             }
             if !(draft.pin ?? "").isEmpty || !(draft.card ?? []).isEmpty { InReelCard(draft: draft) }
             CaptionCard(draft: draft)
+            ReportButton()
         }
         .sensoryFeedback(.selection, trigger: store.sel)
     }

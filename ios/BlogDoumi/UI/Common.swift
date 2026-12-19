@@ -222,97 +222,100 @@ struct ProgressLine: View {
     }
 }
 
-// 마감 막대 (확정 D5, 목록 줄에만): 채움 = 1 − D/14 (0~1), 마감 지남 = 꽉 참. D-3 이하·지남 = 빨강, 그 밖 = 잉크.
-// 한 줄에 안 들어가면(큰 글씨) 글자 줄 아래 막대 줄. 읽어 주기는 한 덩어리
-struct DeadlineBar: View {
+// 목록 카드 띠 오른쪽 마감 배지 (P1-6, 웹 ddayTag): D-n / D-day / 마감 지남. D-3 이하·지남 = 빨강
+struct DdayBadge: View {
     let n: Int          // Rules.dday
-    let day: String     // YYYY-MM-DD
 
     var body: some View {
         let hot: Bool = n <= 3
-        let color: Color = hot ? Theme.warn : Theme.ink
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                left(color)
-                bar(color)
-                right(hot)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    left(color)
-                    right(hot)
-                }
-                bar(color)
-            }
-            VStack(alignment: .leading, spacing: 6) {   // 아주 큰 글씨: D-n / 날짜 / 막대
-                left(color)
-                right(hot)
-                bar(color)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spoken))
-    }
-
-    static func fill(_ n: Int) -> Double { n < 0 ? 1 : min(max(1 - Double(n) / 14, 0), 1) }
-
-    private var md: (m: Int, d: Int)? {
-        guard let date = Rules.dayDate(day) else { return nil }
-        let c = Rules.calendar().dateComponents([.month, .day], from: date)
-        guard let m = c.month, let d = c.day else { return nil }
-        return (m, d)
-    }
-
-    private var spoken: String {
-        let when: String = md.map { "\($0.m)월 \($0.d)일" } ?? day
-        if n < 0 { return "마감이 지났어요, \(when)" }
-        return n == 0 ? "오늘 마감, \(when)" : "마감까지 \(n)일, \(when)"
-    }
-
-    private func left(_ color: Color) -> some View {
         Text(verbatim: n < 0 ? "마감 지남" : n == 0 ? "D-day" : "D-\(n)")
             .font(.footnote.weight(.bold))
             .monospacedDigit()
-            .foregroundStyle(color)
+            .foregroundStyle(hot ? Theme.warn : Theme.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .overlay(Capsule().strokeBorder(hot ? Theme.warn : Theme.ink, lineWidth: 1.5))
             .fixedSize()
-    }
-
-    @ViewBuilder private func right(_ hot: Bool) -> some View {
-        if let v = md {
-            Text(verbatim: "\(v.m)/\(v.d) 마감")
-                .font(.caption.weight(hot ? .bold : .regular))
-                .monospacedDigit()
-                .foregroundStyle(hot ? Theme.warn : Color.secondary)
-                .fixedSize()
-        }
-    }
-
-    private func bar(_ color: Color) -> some View {
-        Capsule()
-            .fill(Color(uiColor: .systemFill))
-            .overlay(alignment: .leading) {
-                GeometryReader { g in
-                    Capsule().fill(color).frame(width: g.size.width * Self.fill(n))
-                }
-            }
-            .frame(minWidth: 32, maxWidth: .infinity)
-            .frame(height: 6)
+            .accessibilityLabel(Text(verbatim: n < 0 ? "마감이 지났어요" : n == 0 ? "오늘 마감" : "마감까지 \(n)일"))
     }
 }
 
-// 빨간 오류 안내 (줄바꿈 유지)
-struct ErrorBanner: View {
-    let text: String
+// 목록 카드 진행: '4/6 검사' 글자 + 막대 하나 (P1-6, 웹 progress. 색만으로 알리지 않게 글자를 함께)
+struct ProgressMini: View {
+    let post: Post
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
-            Text(text).font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        let g = Rules.progress(post)
+        HStack(spacing: 10) {
+            Text(verbatim: g.text).font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            Capsule()
+                .fill(Color(uiColor: .systemFill))
+                .overlay(alignment: .leading) {
+                    GeometryReader { geo in
+                        Capsule().fill(Theme.ink).frame(width: geo.size.width * min(max(g.bar, 0), 1))
+                    }
+                }
+                .frame(minWidth: 32, maxWidth: .infinity)
+                .frame(height: 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("진행 상황")
+        .accessibilityValue(Text(verbatim: g.text))
+    }
+}
+
+// 빨간 오류 안내 (줄바꿈 유지). retry 가 있으면 [다시 시도], close 가 있으면 [닫기]
+struct ErrorBanner: View {
+    let text: String
+    var retry: (() -> Void)? = nil
+    var close: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
+                Text(text).font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            if retry != nil || close != nil {
+                HStack(spacing: 12) {
+                    if let r = retry {
+                        Button(action: r) { Label("다시 시도", systemImage: "arrow.clockwise") }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.large)
+                    }
+                    if let c = close {
+                        Button("닫기", action: c).buttonStyle(.borderless).frame(minHeight: 44)
+                    }
+                }
+            }
         }
         .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.warn.opacity(0.12)))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+// 옮기기 창 단계 카드 안 빨간 상태 글 + [다시 시도] (사진·영상 저장 실패, 영상 실패, 인스타 실패)
+struct StepFailLine: View {
+    let text: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(text, systemImage: "exclamationmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.warn)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: retry) { Label("다시 시도", systemImage: "arrow.clockwise") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

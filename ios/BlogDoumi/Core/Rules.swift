@@ -105,7 +105,7 @@ enum Rules {
         "골프": ["클럽하우스·입구", "티잉 그라운드에서 본 코스 전경", "그린·페어웨이 상태 가까이", "카트·그늘집·식당 메뉴", "스코어카드 (원할 때만)", "영상 3~5초: 내 스윙"],
     ]
     static let STEPS = ["접수", "사진", "초안", "검사", "복사", "발행"]
-    static let QUICK_REELS = ["자막을 더 짧게", "첫 장면 훅을 더 강하게", "캡션 다시 써 줘", "커버 문구 다시 지어 줘", "전체를 20초 안으로"]
+    static let QUICK_REELS = ["자막을 더 짧게", "첫 장면을 더 강하게", "캡션 다시 써 줘", "커버 문구 다시 지어 줘", "전체를 20초 안으로"]
     static let QUICK = ["더 길게 써 줘", "더 짧게 줄여 줘", "말투를 더 친근하게", "더 담백하게", "제목 다시 지어 줘"]
     static let JOB: [String: String] = ["draft": "초안 쓰는 중", "revise": "고치는 중", "guide": "가이드 읽는 중"]
     static let DATA_NOTE = "무료 제미나이로 보내는 사진과 글(느낀 점, 붙여넣은 가이드)은 구글이 서비스 개선에 쓰고 사람이 볼 수도 있어요. 얼굴·영수증·집 안 사진, 연락처·주소 같은 개인정보는 빼 주세요."
@@ -119,21 +119,22 @@ enum Rules {
         ("태그바이", "https://tagby.io/")]   // '투잡커넥트'는 SITES 에 없다 → 사이트 버튼 안 나옴
     static let STYLE: [(group: String, items: [String])] = [
         ("길이", ["더 길게 써 줘", "더 짧게 줄여 줘"]), ("말투", ["말투를 더 친근하게", "더 담백하게"]),
-        ("자막", ["자막을 더 짧게"]), ("훅", ["첫 장면 훅을 더 강하게"])]
+        ("자막", ["자막을 더 짧게"]), ("첫장면", ["첫 장면을 더 강하게"])]
+    // 웹 TIPS 와 같은 순서 (P1-1 정보 탭 순서: 사진 → 가이드 → 느낀 점 → 올릴 곳·글 종류·마감)
     static let TIPS: [Tip] = [
         tip("new", true, "여기를 눌러 블로그에 올릴 사진·영상을 고르세요. 여러 장을 한 번에 골라도 돼요."),
-        tip("chan", false, "먼저 어디에 올릴지 고르세요. 네이버 블로그, 인스타 릴스, 또는 [둘 다](한 번에 두 개)를 고를 수 있어요."),
-        tip("cal", false, "마감일이 있으면 이 버튼으로 폰 달력에 넣어 두세요. 마감을 놓치지 않아요."),
-        tip("type", false, "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요."),
-        tip("guide", false, "체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음]."),
         tip("photos", false, "고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요."),
+        tip("guide", false, "체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음]."),
         tip("feel", false, "바로 아래에서 느낀 점을 체크하세요. 그 아래 질문에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요."),
+        tip("chan", false, "어디에 올릴지 바꾸려면 여기서 고르세요. 네이버 블로그, 인스타 릴스, 또는 [둘 다](한 번에 두 개)예요."),
+        tip("type", false, "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요."),
+        tip("cal", false, "마감일이 있으면 이 버튼으로 폰 달력에 넣어 두세요. 마감을 놓치지 않아요."),
         tip("draft", true, "준비됐으면 [초안 만들기]를 누르세요 (인스타는 [릴스 초안 만들기]). 보통 20~40초 걸리고, 기다리는 동안 다른 앱을 써도 돼요."),
-        tip("warns", false, "올리기 전에 고칠 것이 여기 나와요. 항목 옆 버튼을 누르면 AI 가 고쳐 줘요."),
+        tip("warns", false, "올리기 전에 고칠 것이 여기 나와요. 맨 위 [모두 고치기]를 누르면 AI 가 한 번에 고쳐 줘요."),
         tip("blk", false, "문단이나 사진을 누르면 [더 짧게] [더 자세히] [다르게 쓰기] 버튼이 나와요."),
         tip("ask", false, "고칠 점을 말로 적어 보내도 돼요. 예: \"가격 이야기 빼 줘\". 마음에 안 들면 [되돌리기]."),
-        tip("ship", true, "다 고쳤으면 [옮기기]를 누르세요. 네이버·인스타에 올리는 순서가 나와요."),
-        tip("shipSteps", false, "위에서부터 차례로 하면 끝이에요: 사진 저장 → 제목 복사하고 네이버 열기 → 본문 복사 → 발행한 글 주소 넣기.",
+        tip("ship", true, "다 고쳤으면 오른쪽 위 [네이버에 올리기](릴스는 [인스타에 올리기])를 누르세요. 올리는 순서가 나와요."),
+        tip("shipSteps", false, "위에서부터 차례로 하면 끝이에요: 사진 저장 → 제목 복사하고 네이버 열기 → 본문 붙여넣기(폰은 [한 조각씩 붙이기]) → 글 주소 넣기.",
             "위에서부터 차례로 하면 끝이에요: 영상 만들어 저장 → 캡션 복사 → [확인하고 바로 올리기](인스타 연결 시) 또는 인스타에서 직접 올리기 → 릴스 주소 넣기.")]
 
     private static func tip(_ id: String, _ go: Bool, _ text: String, _ reels: String? = nil) -> Tip {
@@ -180,7 +181,11 @@ enum Rules {
     // ---------- 글 상태 ----------
     static func isReels(_ p: Post) -> Bool { p.info["채널"] == "인스타" }
     static func both(_ p: Post) -> Bool { p.info["채널"] == "둘다" }
-    static func whereTo(_ p: Post) -> String { isReels(p) ? "인스타" : "네이버" }
+    /// 올리기 버튼·창 이름 (P1-5: '옮기기' 대신). 초안이 있으면 초안 종류를 따른다 (웹 upTo)
+    static func upTo(_ p: Post) -> String {
+        let reel: Bool = p.draft.map { $0.isReels } ?? isReels(p)
+        return reel ? "인스타" : "네이버"
+    }
 
     static func feeling(_ p: Post) -> String {
         jsTrim((p.info.chips.map { $0 + "." } + [p.info["느낌"]] + answers(p).map { "\n\($0.q): \($0.a)" }).joined(separator: " "))
@@ -206,11 +211,6 @@ enum Rules {
         if let t = p.draft?.title, !t.isEmpty { return t }
         let name = p.info["대상"]
         return name.isEmpty ? "이름 없는 글" : name
-    }
-
-    static func noOf(_ p: Post) -> String {   // 송장번호 '1218-1430'
-        let c = calendar().dateComponents([.month, .day, .hour, .minute], from: Date(timeIntervalSince1970: Double(p.created) / 1000))
-        return "\(pad(c.month ?? 0))\(pad(c.day ?? 0))-\(pad(c.hour ?? 0))\(pad(c.minute ?? 0))"
     }
 
     static func needPhotos(_ p: Post) -> Int { Swift.max(0, num(p.info["최소사진수"]) - p.media.count) }
@@ -280,12 +280,24 @@ enum Rules {
             return "**\(JOB[j.kind] ?? "")**" + (j.msg.isEmpty ? "" : " — " + cutNote(j.msg))
         }
         let now = steps(p).now
+        let w = p.warns.count, r = requests(p.warns).count   // 웹 fixable: 버튼의 (N건)과 같은 계산
+        let check = r == w ? "고칠 것 **\(w)건** — [모두 고치기] 한 번이면 돼요"
+            : r > 0 ? "고칠 것 **\(w)건** — \(r)건은 [모두 고치기], \(w - r)건은 직접"
+            : "고칠 것 **\(w)건** — 항목 옆 버튼으로 직접 해 주세요"
         let notes = ["느낀 점을 체크해 주세요", "사진을 골라 주세요", "초안을 만들 차례예요",
-                     "고칠 것 **\(p.warns.count)건** — 버튼 한 번으로 고쳐요", "오른쪽 위 [옮기기]로 \(whereTo(p))에 옮길 차례예요",
-                     p.draft?.isReels == true ? "게시했으면 [옮기기] 창 5번에 **릴스 주소**를 넣어 주세요"
-                                              : "발행했으면 [옮기기] 창 4번에 **글 주소**를 넣어 주세요"]
+                     check, "오른쪽 위 [\(upTo(p))에 올리기]를 누를 차례예요",
+                     p.draft?.isReels == true ? "게시했으면 [인스타에 올리기] → **⑤ 릴스 주소**에 넣어 주세요"
+                                              : "발행했으면 [네이버에 올리기] → **④ 글 주소**에 넣어 주세요"]
         if now >= 0 && now < notes.count { return notes[now] }
         return GUIDE.contains(p.info["유형"]) ? "**발행 완료** — 체험단 사이트에 글 주소를 제출하세요" : "**발행 완료**"
+    }
+
+    /// 목록 카드: "4/6 검사" 글자 + 막대 하나 (P1-6, 웹 progress). bar = 0~1
+    static func progress(_ p: Post) -> (text: String, bar: Double) {
+        let now = steps(p).now, n = STEPS.count, end = now < 0
+        let k = end ? n : now + 1
+        let label: String = end ? "발행 완료" : (now < n ? STEPS[now] : "")
+        return ("\(k)/\(n) \(label)" + (p.job != nil ? " 중" : ""), Double(end ? n : now) / Double(n))
     }
 
     // ---------- 날짜 ----------
@@ -385,6 +397,50 @@ enum Rules {
         return out.joined(separator: "\n")
     }
 
+    /// 한 조각씩 붙이기 한 조각 (웹 pieces). photos = 그 문단 앞에 넣을 사진의 글 순서 번호
+    struct Piece: Equatable {
+        var photos: [Int] = []
+        var cap = ""
+        var text = ""
+        var title = false
+        var end = false
+    }
+
+    /// P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(구매 링크·위치·지도·해시태그). 내용은 exportText 와 같다
+    static func pieces(_ d: Draft) -> [Piece] {
+        var out: [Piece] = [Piece(text: d.title, title: true)]
+        var run: [Int] = []
+        var n = 0
+        var head: String = d.notice.isEmpty ? "" : d.notice.joined(separator: "\n") + "\n\n"   // 표시 문구는 첫 문단 조각 맨 앞
+        for b in d.blocks {
+            let m: Int = b.media ?? 0
+            if m != 0 {
+                n += 1
+                run.append(n)
+            }
+            if !b.text.isEmpty {
+                out.append(Piece(photos: run, cap: m != 0 ? (b.cap ?? "") : "", text: head + b.text))
+                run = []; head = ""
+            }
+        }
+        var tail: [String] = []
+        if let l = d.link, !l.isEmpty { tail.append("구매 링크: " + l) }
+        if let pl = d.place, !pl.isEmpty { tail.append("📍 위치: " + pl) }
+        if let m = d.map, !m.isEmpty { tail.append("🗺️ " + mapLabel(d) + ": " + m) }
+        let tags: String = d.hashtags.joined(separator: " ")
+        if !tags.isEmpty { tail.append(tags) }
+        out.append(Piece(photos: run, cap: "", text: head + tail.joined(separator: "\n\n"), end: true))
+        return out
+    }
+
+    /// '제목' / '사진 03~04 + 문단' / '위치·해시태그' (웹 pieceName)
+    static func pieceName(_ c: Piece) -> String {
+        if c.title { return "제목" }
+        var s = ""
+        if let a = c.photos.first, let z = c.photos.last { s = "사진 " + pad(a) + (c.photos.count > 1 ? "~" + pad(z) : "") + " + " }
+        return s + (c.end ? "위치·해시태그" : "문단")
+    }
+
     static func exportCaption(_ d: Draft) -> String {   // 표시 문구가 캡션 첫 줄 ('더 보기' 전)
         var lines = d.notice
         if let c = d.caption { lines.append(c) }
@@ -469,8 +525,7 @@ enum Rules {
             var btns: [WarnBtn] = []
             let f: String? = groups(REQ, s).first
             if f != nil || s.contains("질문에") {
-                if s.contains("질문에") { btns.append(.goQa) }
-                if let f = f { btns.append(.ask(label: "'\(f)' 요청하기", q: f)) }
+                if s.contains("질문에") { btns.append(.goQa) }   // 요청은 맨 위 [모두 고치기] 하나로 (P1-2)
             } else if s.contains("[확인 필요]") {
                 btns = asks.filter { !$0.isEmpty }.map { WarnBtn.prefill(label: "\($0) 알려 주기", text: "\($0): ") }
                 btns.append(.ask(label: "모르면 빼기", q: "[확인 필요] 표시된 문장은 빼 줘"))
@@ -506,10 +561,12 @@ enum Rules {
         return STYLE.compactMap { m[$0.group] }
     }
 
-    static func infoFor(_ p: Post, style: [String]) -> Info {   // 서버로 보내는 info (저장 안 함)
+    /// 서버로 보내는 info (저장 안 함). mine = 내 예전 글에서 배운 말투 (웹 내글말투, 서버가 블로그에만 씀)
+    static func infoFor(_ p: Post, style: [String], mine: String = "") -> Info {
         var i = p.info
         i["한줄평"] = feeling(p)
         i["말투"] = style.joined(separator: ", ")
+        i["내글말투"] = mine
         return i
     }
 
@@ -526,7 +583,6 @@ enum Rules {
             p.info[k] = v
             n += 1
         }
-        p.openFields = true
         if p.draft != nil && n > 0 { p.dirty = true }
         return n
     }

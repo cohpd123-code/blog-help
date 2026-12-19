@@ -3,6 +3,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import Network
 
 enum PostTab { case info, draft }
 struct ToastMsg: Equatable { let id = UUID(); let text: String; let ms: Int }
@@ -35,6 +36,11 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var playKey = 0
     @Published var feelFocus = 0
     @Published var qaFocus = 0   // 바뀌면 정보 탭이 인터뷰 질문으로 스크롤
+    @Published var settingsFocus = 0   // 바뀌면 정보 탭이 '올릴 곳·글 종류·세부 칸'으로 스크롤 (P1-1 [고치기])
+    @Published var pieceOpen = false   // 올리기 창 안 [한 조각씩 붙이기] 화면 (P1-4)
+    @Published var igClipAsk = false
+    @Published var myStyle = UserDefaults.standard.string(forKey: "myStyle") ?? ""   // 내 예전 글에서 배운 말투 (백업에 넣지 않음)
+    @Published var myStyleOpen = false   // '내 말투 배우기' 창   // 인스타 토큰을 붙여넣어 연결한 뒤 '클립보드 지울까요?'
     @Published var tick = 0                            // Store 는 올리지 않음 (§7.6-4: Dock 이 Timer.publish 로 직접)
     @Published var picking = false
     @Published var pickItems: [PhotosPickerItem] = []
@@ -51,6 +57,17 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     var igVideo: URL? = nil        // 확인 창에 띄울 영상 (초안이 그대로면 다시 열 때 재사용)
     var igDraft: Draft? = nil
     var pendingOpen: String? = nil                     // twin 이 만든 글, 시트가 닫힌 뒤 openPending() 이 연다
+    // 앱 업데이트·서명 만료·연결·알림 (Store+App.swift)
+    @Published var update: AppUpdate? = nil            // 목록 맨 위 '새 버전' 카드 (SideStore 설치본만)
+    @Published var expireDays: Int? = nil              // 서명 만료 2일 이내면 남은 날 → 노란 카드
+    @Published var reconnecting = false                // [다시 연결] 누른 뒤 확인 중
+    @Published var trash: Post? = nil                  // 지운 지 8초 안의 글 ('글을 지웠어요 [되돌리기]' 띠)
+    @Published var stepFail: [String: String] = [:]    // 옮기기 창 단계 카드의 빨간 상태 글 (photo·reel·ig·cover)
+    var again: [String: () async -> Void] = [:]        // 글마다 마지막으로 실패한 일 (오류 상자의 [다시 시도], 메모리에만)
+    var bgTasks: [String: UIBackgroundTaskIdentifier] = [:]
+    var lastUpdateCheck: Date? = nil
+    var netMonitor: NWPathMonitor? = nil
+    var trashTask: Task<Void, Never>? = nil
 
     // 내부 상태 (Store+Jobs 도 씀)
     var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
@@ -63,6 +80,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     private let defaults = UserDefaults.standard
 
     init() {
+        Keychain.migrate(["session", "igToken"])   // 예전 판이 UserDefaults 에 둔 쿠키·토큰을 키체인으로 (한 번)
         let d = UserDefaults.standard
         coachDone = Set(Store.jsonStrings(d.string(forKey: "coachDone")))
         coachOff = d.string(forKey: "coach") == "off"
@@ -116,7 +134,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     func failMsg(_ e: Error) -> String {   // 서버명세 1.1 문구. 401 이면 로그인 화면
         guard let f = e as? API.Fail else { return "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요." }
-        if f.status == 401 { needLogin = true }
+        if f.status == 401 && !shooting { needLogin = true }   // 촬영 모드는 서버 없이 찍으니 로그인 화면으로 가지 않게
         return f.message
     }
 
@@ -190,9 +208,51 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func delete() {
         guard let p = cur else { return }
         let id = p.id
-        confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 되살릴 수 없어요.", yes: "지우기", danger: true) {
-            Task { @MainActor in self.removeNow(id) }
+        confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 지운 뒤 8초 안에는 되돌릴 수 있어요.", yes: "지우기", danger: true) {
+            Task { @MainActor in self.softDelete(id) }
         }
+    }
+
+    // ---------- 지우기 되돌리기 (8초) ----------
+    /// 목록·화면에서 바로 빼고 8초 뒤 실제로 지운다. 그 사이 [되돌리기]면 그대로 돌아온다
+    func softDelete(_ id: String) {
+        commitTrash()   // 앞에 지운 글이 기다리고 있으면 먼저 정말 지운다
+        guard let p = post(id) else { return }
+        saveNow(id)
+        posts.removeAll { $0.id == id }
+        if curID == id { curID = nil; sel = nil; mSel = nil }
+        trash = p
+        UIAccessibility.post(notification: .announcement, argument: "글을 지웠어요")
+        trashTask = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            self.commitTrash()
+        }
+        scheduleDue()
+    }
+
+    func undoDelete() {
+        trashTask?.cancel()
+        trashTask = nil
+        guard let p = trash else { return }
+        trash = nil
+        let i = posts.firstIndex { $0.created < p.created } ?? posts.count
+        posts.insert(p, at: i)
+        if p.job != nil { poll(p.id) }
+        scheduleDue()
+        show("글을 되살렸어요")
+    }
+
+    /// 기다리던 삭제를 지금 마무리 (8초 지남·다른 글 지움·앱이 뒤로 감)
+    func commitTrash() {
+        trashTask?.cancel()
+        trashTask = nil
+        guard let p = trash else { return }
+        trash = nil
+        reqs[p.id] = nil
+        again[p.id] = nil
+        Disk.removePost(p.id)
+        Disk.removeMedia(p.media, keepingFor: posts, loadFailed: loadFailed)
     }
 
     func removeNow(_ id: String) {
@@ -200,10 +260,12 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         saveTasks[id]?.cancel()
         saveTasks[id] = nil
         reqs[id] = nil
+        again[id] = nil
         posts.removeAll { $0.id == id }
         Disk.removePost(id)
         Disk.removeMedia(gone, keepingFor: posts, loadFailed: loadFailed)
         if curID == id { curID = nil; sel = nil; mSel = nil }
+        scheduleDue()
     }
 
     // ---------- 탭·사진 격자 ----------
@@ -288,6 +350,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             q.info[k] = t
             if q.draft != nil { q.dirty = true }
         }
+        if k == "마감일" { scheduleDue() }
     }
 
     func setRadio(_ k: String, _ v: String) {
@@ -375,10 +438,12 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         playKey += 1
     }
 
-    // ---------- 옮기기 창 (화면명세 12장) ----------
+    // ---------- 올리기 창 (화면명세 12장, P1-3 '옮기기' → '네이버(인스타)에 올리기') ----------
     func ship() {
         coachNext("ship")
         guard let p = cur, p.draft != nil else { return }
+        stepFail = [:]
+        pieceOpen = false   // 열 때는 늘 전체 단계부터 (조각 진행은 [한 조각씩 붙이기 (k/N부터)]로 이어짐)
         if !p.dirty { shipOpen = true; return }
         let id = p.id
         Task {   // dirty 면 먼저 다시 검사, 실패하면 오류 상자만
@@ -388,14 +453,84 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
     }
 
-    func closeShip() { shipOpen = false }
+    func closeShip() { shipOpen = false; pieceOpen = false }
+
+    // ---------- 한 조각씩 붙이기 (P1-4, 웹 shipPieces·pieceGo) ----------
+    /// [한 조각씩 붙이기]: 올리기 창 안에서 조각 화면으로. 진행(piece)은 글에 저장돼 다른 앱에 다녀와도 이어진다
+    func piece() {
+        guard cur?.draft != nil else { return }
+        pieceOpen = true
+    }
+
+    /// [이전](-1) / [복사하고 다음으로](+1). 복사하면 네이버 블로그 앱으로 넘어간다 (아이폰은 화면 나누기가 없어서)
+    func pieceGo(_ dir: Int) {
+        guard let p = cur, let d = p.draft else { return }
+        let all: [Rules.Piece] = Rules.pieces(d)
+        let k: Int = Swift.max(0, Swift.min(p.piece ?? 0, all.count - 1))
+        if dir < 0 { edit(p.id) { $0.piece = Swift.max(0, k - 1) }; return }
+        let c: Rules.Piece = all[k]
+        copyRich(c.text)
+        if k == all.count - 1 {
+            edit(p.id) { q in
+                if c.title { q.titleCopied = true }
+                q.piece = 0; q.copiedText = true; q.copied = true
+            }
+            pieceOpen = false
+            show("마지막 조각을 복사했어요 · 붙여넣고 발행한 뒤 글 주소를 넣어 주세요", 5000)
+        } else {
+            edit(p.id) { q in
+                if c.title { q.titleCopied = true }
+                q.piece = k + 1
+            }
+            show("\(c.title ? "제목" : "문단")을 복사했어요 · 네이버에 붙여넣으세요", 2500)
+        }
+        openNaver()
+    }
+
+    /// 서식 포함 복사 (웹 copyRich): 소제목(첫 줄이 30자 이하이고 뒤에 빈 줄)은 굵게. 글자만 받는 앱은 plain 을 쓴다
+    func copyRich(_ text: String) {
+        func esc(_ x: String) -> String {
+            x.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+        }
+        let parts: [String] = text.components(separatedBy: "\n\n")
+        let html: String = parts.enumerated().map { pair -> String in
+            let i: Int = pair.offset, x: String = pair.element
+            let bold: Bool = i == 0 && parts.count > 1 && x.count <= 30 && !x.contains("\n")
+            return "<p>" + (bold ? "<b>" + esc(x) + "</b>" : esc(x).replacingOccurrences(of: "\n", with: "<br>")) + "</p>"
+        }.joined()
+        let item: [String: Any] = ["public.utf8-plain-text": text, "public.html": html]
+        UIPasteboard.general.setItems([item], options: [:])
+    }
+
+    /// 네이버 블로그 앱 열기 (없으면 웹 글쓰기). 앱 스킴은 열어 보고 안 열리면 웹으로 (Info.plist 등록 불필요)
+    func openNaver() {
+        let s: Store = self
+        guard let app = URL(string: "naverblog://") else { openURL("https://blog.naver.com/GoBlogWrite.naver"); return }
+        UIApplication.shared.open(app, options: [:]) { ok in
+            if !ok { Task { @MainActor in s.openURL("https://blog.naver.com/GoBlogWrite.naver") } }
+        }
+    }
+
+    /// 정보 탭 [고치기]: 세부 칸을 펼치고 그리로 (웹 openSet)
+    func openSet() {
+        guard let p = cur else { return }
+        edit(p.id) { $0.openFields = true }
+        settingsFocus += 1
+    }
+
+    /// 세부 칸 펼침·접힘 기억 (웹 toggle → openFields)
+    func setOpenFields(_ v: Bool) {
+        guard let p = cur, p.openFields != v else { return }
+        edit(p.id) { $0.openFields = v }
+    }
 
     func copyTitle() {
         guard let p = cur, let d = p.draft else { return }
         UIPasteboard.general.string = d.title
         edit(p.id) { $0.titleCopied = true }
         show("제목을 복사했어요 · 네이버 제목 칸에 붙여넣으세요", 4000)
-        openURL("https://blog.naver.com/GoBlogWrite.naver")
+        openNaver()   // 네이버 블로그 앱이 있으면 앱으로, 없으면 웹 글쓰기
     }
 
     func copyText(confirmed: Bool = false) {
@@ -417,6 +552,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
         let now = nowMs
         edit(p.id) { q in q.url = t; q.doneAt = now }
+        scheduleDue()
         show("발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요", 4000)
     }
 
@@ -460,9 +596,10 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func savePhotos() {
         guard let p = cur, p.draft != nil else { return }
         let id = p.id
+        stepFail["photo"] = nil
         Task {
             guard await Saver.canSave() else {
-                self.show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+                self.failStep("photo", "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요")
                 return
             }
             self.show("사진 위치정보를 지우는 중…", 20000)
@@ -472,7 +609,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
                 try await Saver.toPhotos(r.urls)
                 self.edit(id) { $0.savedPhotos = true }
             } catch {
-                self.show("사진 저장이 막혔어요. 다시 눌러 주세요")
+                self.failStep("photo", "사진 저장이 막혔어요. 다시 눌러 주세요")
             }
         }
     }
@@ -484,11 +621,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }   // d.media 순서
         show("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
+        stepFail["reel"] = nil
         UIApplication.shared.isIdleTimerDisabled = true
+        bgBegin("reel")   // 잠깐 다른 앱을 봐도 영상 만들기가 이어지게 (시간이 다 되면 시스템이 멈춤)
         Task {
             await self.makeReel(id, d, sources: sources, name: Rules.reelFileName(p.info))
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
+            self.bgEnd("reel")
         }
     }
 
@@ -499,14 +639,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
                 Task { @MainActor in self.reelProgress = v }
             })
         } catch {
-            show("영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
+            failStep("reel", "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
             return
         }
         // 만든 영상을 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel). Saver 는 파일을 복사해 넣어 원본이 남는다
         igVideo = url
         igDraft = d
         guard await Saver.canSave() else {
-            show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+            failStep("reel", "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요")
             return
         }
         do {
@@ -514,7 +654,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             edit(id) { $0.savedPhotos = true }
             show("릴스 영상을 저장했어요", 6000)
         } catch {
-            show("사진 저장이 막혔어요. 다시 눌러 주세요")
+            failStep("reel", "사진 저장이 막혔어요. 다시 눌러 주세요")
         }
     }
 
@@ -545,6 +685,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             do { try Disk.write(p) } catch { failed = true }
         }
         posts = r.posts
+        scheduleDue()
         if failed { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); return }
         show(r.n > 0 ? "글 \(r.n)개를 불러왔어요. 사진은 다시 골라 주세요 (사진이 바뀌면 초안을 다시 만들어야 해요)"
              : "새로 불러올 글이 없었어요 (이미 같은 글이 있음)", 5000)
@@ -575,13 +716,24 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func setServer(_ v: String) {
         var s = Rules.jsTrim(v)
         while s.hasSuffix("/") { s.removeLast() }
-        guard s.range(of: "^https?://", options: .regularExpression) != nil else {
+        // 암호화 안 된 http 는 이 폰 시험 서버(localhost·127.0.0.1)만 (안드로이드와 같게)
+        guard s.range(of: "^(https://|http://(localhost|127\\.0\\.0\\.1)(:|/|$))", options: [.regularExpression, .caseInsensitive]) != nil,
+              let newHost = URL(string: s)?.host?.lowercased() else {
             show("주소는 https:// 로 시작해야 해요", 4000)
             return
         }
+        let oldHost: String = API.base.host?.lowercased() ?? ""
         defaults.set(s, forKey: "server")
         server = s
-        show("서버 주소를 바꿨어요", 4000)
+        if newHost != oldHost {   // 보안: 다른 서버로 옮기면 예전 서버의 로그인 쿠키·인스타 토큰을 보내지 않게 지운다 (같은 호스트면 그대로)
+            Keychain.write("session", nil)
+            Keychain.write("igToken", nil)
+            ["igUser", "igAt"].forEach { defaults.removeObject(forKey: $0) }
+            igUser = ""
+            show("서버가 바뀌어서 다시 로그인해야 해요. 인스타도 다시 연결해 주세요", 6000)
+        } else {
+            show("서버 주소를 바꿨어요", 4000)
+        }
         Task { await self.checkMe() }
     }
 

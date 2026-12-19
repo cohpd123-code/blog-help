@@ -25,7 +25,7 @@ private enum JobOut {
 }
 
 extension Store {
-    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p)) }
+    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p), mine: myStyle) }
 
     func wake() {   // 잠든 서버를 미리 깨운다. 결과 무시
         Task { _ = try? await API.get("/api/me", as: Me.self) }
@@ -33,7 +33,14 @@ extension Store {
 
     func pollAll() { for p in posts where p.job != nil { poll(p.id) } }
 
-    func onActive() { pollAll() }
+    /// 앱이 다시 앞으로 올 때: 진행 중 작업 확인 · 서버가 끊겨 있었으면 다시 연결 · 서명 만료·업데이트 확인
+    func onActive() {
+        bgEnd("poll")
+        pollAll()
+        if serverDown { reconnect() }
+        refreshExpire()
+        checkUpdate(manual: false)
+    }
 
     // ---------- 시작 ----------
     func boot() {
@@ -45,12 +52,19 @@ extension Store {
         #if DEBUG
         if shot() { return }
         #endif
+        let s = self
+        Notify.onOpen = { id in s.openFromNotice(id) }
+        if let id = Notify.pending { Notify.pending = nil; openFromNotice(id) }
+        startNetWatch()
+        refreshExpire()
+        checkUpdate(manual: false)
+        scheduleDue()
         Task { await self.checkMe() }
     }
 
     #if DEBUG
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
-    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft. 서버에는 묻지 않는다.
+    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -61,14 +75,32 @@ extension Store {
         if let id = env["SHOT_OPEN"] { open(id) }
         if env["SHOT_TAB"] == "info" { tab = .info }
         if env["SHOT_SHIP"] != nil { ship() }
+        if let k = env["SHOT_PIECE"], let id = curID {   // 올리기 창 [한 조각씩 붙이기] 화면, 값 = 조각 번호(0부터)
+            edit(id) { $0.piece = Int(k) ?? 0 }
+            shipOpen = true
+            pieceOpen = true
+        }
+        if env["SHOT_SET"] != nil, curID != nil {   // 정보 탭 '올릴 곳·글 종류·세부 칸' 펼치고 그리로 스크롤 (화면이 뜬 뒤라야 스크롤됨)
+            Task { try? await Task.sleep(nanoseconds: 800_000_000); self.openSet() }
+        }   // 정보 탭 '올릴 곳·글 종류·세부 칸' 펼침
+        if env["SHOT_UPDATE"] != nil {   // 업데이트 카드 견본
+            update = AppUpdate(build: 99, name: "3.5", notes: ["글을 지워도 8초 안에 되돌릴 수 있어요", "초안이 다 되면 알림으로 알려 드려요", "서버 연결 안내를 쉽게 바꿨어요"])
+        }
+        if env["SHOT_EXPIRE"] != nil { expireDays = 2 }   // 서명 만료 카드 견본
+        if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
+            myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"
+            myStyleOpen = true
+        }
         return true
     }
     #endif
 
-    func checkMe() async {   // /api/me: 로그인 확인 + 서버 깨우기
+    /// /api/me: 로그인 확인 + 서버 깨우기. quiet 면 '깨우는 중'·'연결 못함' 토스트를 띄우지 않는다
+    /// (목록 카드가 '연결하는 중…'·'서버에 연결하지 못했어요'를 이미 보여 줄 때 같은 말이 겹치지 않게)
+    func checkMe(quiet: Bool = false) async {
         let slow = Task {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if !Task.isCancelled { self.show("서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요", 60000) }
+            if !Task.isCancelled && !quiet { self.show("서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요", 60000) }
         }
         do {
             let me = try await API.get("/api/me", as: Me.self)
@@ -82,13 +114,14 @@ extension Store {
                 toast = nil
             }
             pollAll()
+            flushReports()
         } catch {
             slow.cancel()
             if toast?.text.hasPrefix("서버를") == true { toast = nil }   // '깨우는 중' 안내가 실패 뒤에 남지 않게
             serverDown = (error as? API.Fail)?.status != 401
             if let f = error as? API.Fail, f.status == 401 {
                 needLogin = true
-            } else if curID != nil {   // 목록에는 맨 위 안내 줄이 같은 말을 하므로 글 화면에서만 (중복·겹침 방지)
+            } else if curID != nil && !quiet {   // 목록에는 맨 위 안내 카드가 같은 말을 하므로 글 화면에서만 (중복·겹침 방지)
                 show("서버에 연결하지 못했어요. 인터넷과 목록 오른쪽 위 ⋯ 메뉴의 [서버 주소]를 확인해 주세요", 8000)
             }
         }
@@ -112,6 +145,7 @@ extension Store {
         coachNext("draft")
         if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
         guard let id = curID, !preparing.contains(id) else { return }
+        askNotify()   // 처음 한 번만 알림 권한을 묻는다
         Task { await self.makeDraft(id) }
     }
 
@@ -141,17 +175,23 @@ extension Store {
 
     // ---------- 작업 시작·폴링 ----------
     func startJob<B: Encodable>(_ id: String, _ kind: String, _ path: String, _ body: B) async {
-        edit(id) { $0.error = "" }
         let enc = JSONEncoder()
         enc.outputFormatting = .withoutEscapingSlashes
+        await startData(id, kind, path, (try? enc.encode(body)) ?? Data())
+    }
+
+    /// 인코딩한 본문으로 작업 시작. 실패하면 같은 본문으로 [다시 시도]할 수 있게 again 에 남긴다
+    func startData(_ id: String, _ kind: String, _ path: String, _ data: Data) async {
+        again[id] = nil
+        edit(id) { $0.error = "" }
         do {
-            let data = try enc.encode(body)
             let r = try await API.postData(path, data, as: JobStart.self)
             let job = Job(id: r.job, kind: kind, at: nowMs, msg: "")
             edit(id) { $0.job = job }
             reqs[id] = (path: path, body: data, tried: false)
         } catch {
             let m = failMsg(error)
+            again[id] = { await self.startData(id, kind, path, data) }
             edit(id) { $0.error = m }
         }
         poll(id)
@@ -163,6 +203,7 @@ extension Store {
         Task {
             await self.pollLoop(id)
             self.polling.remove(id)
+            if !self.posts.contains(where: { $0.job != nil }) { self.bgEnd("poll") }   // 뒤에서 기다리던 작업이 다 끝남
         }
     }
 
@@ -176,9 +217,9 @@ extension Store {
             } catch {
                 let f = error as? API.Fail
                 let status = f?.status ?? 0
-                if status == 401 { needLogin = true; return }   // 로그인 뒤 다시 poll
+                if status == 401 { if !shooting { needLogin = true }; return }   // 로그인 뒤 다시 poll
                 if status == 200 {   // 응답은 왔는데 모양이 다름 → 15분 기다리지 않고 바로 알림 (웹과 같음)
-                    out = .fail("서버 응답을 읽지 못했어요. 다시 눌러 주세요.")
+                    out = .fail(f?.message ?? API.statusMessage(200))
                 } else if status == 404, let rq = reqs[id], !rq.tried {   // 서버가 다시 켜져 작업이 사라짐 → 한 번만 다시 요청
                     reqs[id] = (path: rq.path, body: rq.body, tried: true)
                     do {
@@ -201,9 +242,11 @@ extension Store {
                 if m != job.msg { edit(id) { $0.job?.msg = m } }
                 continue
             }
+            let last = reqs[id]
             reqs[id] = nil
             switch out {
             case .fail(let e):
+                if let rq = last { again[id] = { await self.startData(id, job.kind, rq.path, rq.body) } }
                 edit(id) { q in q.job = nil; q.error = e }
             case .guide(let r):
                 var n = 0
@@ -219,17 +262,17 @@ extension Store {
 
     private func fetchJob(_ job: Job) async throws -> JobOut {
         let path = "/api/job/" + job.id
-        let bad = "서버 오류(200)예요. 잠시 뒤 다시 눌러 주세요."
+        let bad = API.statusMessage(200)
         if job.kind == "guide" {   // 결과는 16개 문자열 키 (Info 가 문자열만 골라 읽음)
             let r = try await API.get(path, as: JobResp<Info>.self)
             if r.status == "run" { return .run(r.msg ?? "") }
-            if r.status == "error" { return .fail(r.error ?? "") }
+            if r.status == "error" { return .fail((r.error ?? "").isEmpty ? bad : r.error ?? bad) }
             guard let g = r.result else { return .fail(bad) }
             return .guide(g.s)
         }
         let r = try await API.get(path, as: JobResp<DraftResult>.self)
         if r.status == "run" { return .run(r.msg ?? "") }
-        if r.status == "error" { return .fail(r.error ?? "") }
+        if r.status == "error" { return .fail((r.error ?? "").isEmpty ? bad : r.error ?? bad) }
         guard let d = r.result else { return .fail(bad) }
         return .draft(d)
     }
@@ -262,6 +305,9 @@ extension Store {
         sel = nil
         if job.kind == "draft" && curID == id { tab = .draft }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if job.kind == "draft" && UIApplication.shared.applicationState != .active, let p = post(id) {   // 다른 앱을 보는 중이면 폰 알림
+            Notify.now("draft-\(id)", title: "초안이 다 됐어요", body: "「\(nameOf(p))」 · 눌러서 확인해 보세요", post: id)
+        }
         let auto = res.auto ?? 0
         show((job.kind == "revise" ? "고쳤어요 · 마음에 안 들면 되돌리기"
              : auto > 0 ? "초안이 나왔어요 · 고칠 것 \(auto)건은 자동으로 고쳤어요 (처음 초안은 되돌리기)" : "초안이 나왔어요")
@@ -287,6 +333,7 @@ extension Store {
             return true
         } catch {
             let m = failMsg(error)
+            again[id] = { _ = await self.recheck(id) }
             edit(id) { $0.error = m }
             return false
         }

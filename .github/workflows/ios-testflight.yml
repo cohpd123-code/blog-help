@@ -1,0 +1,70 @@
+# 아이폰 앱을 TestFlight 로 올리기 (애플 개발자 프로그램 가입 뒤에만 씀, 직접 실행만)
+# 필요한 GitHub 비밀값 (저장소 Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID        애플 개발자 팀 ID (10글자)
+#   ASC_KEY_ID           App Store Connect API 키 ID
+#   ASC_ISSUER_ID        App Store Connect Issuer ID
+#   ASC_KEY_P8           API 키 파일(.p8) 내용 전체
+# 서명 인증서·프로필은 API 키로 애플이 자동으로 만든다 (-allowProvisioningUpdates). 안내: 스토어등록준비_V01.md
+name: 아이폰 TestFlight 올리기
+on:
+  workflow_dispatch:
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 비밀값 확인
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for v in TEAM KID ISS P8; do
+            if [ -z "${!v}" ]; then echo "::error::비밀값이 없어요 ($v). 스토어등록준비_V01.md 의 '애플 비밀값 넣기'를 먼저 해 주세요."; exit 1; fi
+          done
+
+      - name: 1) 규칙 점검
+        run: |
+          set -o pipefail
+          swiftc -swift-version 5 -O -target "$(uname -m)-apple-macos13" -o "$RUNNER_TEMP/check" ios/BlogDoumi/Core/*.swift ios/Checks/main.swift
+          "$RUNNER_TEMP/check"
+
+      - run: brew install xcodegen
+
+      - name: 2) 보관본 만들고 TestFlight 로 보내기
+        working-directory: ios
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -o pipefail
+          KEY="$RUNNER_TEMP/AuthKey_$KID.p8"
+          printf '%s' "$P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS")
+          xcodegen
+          # 빌드 번호는 실행 번호로 (TestFlight 는 같은 번호를 두 번 받지 않음)
+          xcodebuild -project BlogDoumi.xcodeproj -scheme BlogDoumi -configuration Release -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/BlogDoumi.xcarchive" DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" "${AUTH[@]}" archive
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/BlogDoumi.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/out" "${AUTH[@]}"
+          rm -f "$KEY"
+          echo "올렸어요. App Store Connect → TestFlight 에서 처리(10~30분)가 끝나면 폰의 TestFlight 앱에 나타나요." >> "$GITHUB_STEP_SUMMARY"

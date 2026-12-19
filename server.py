@@ -51,10 +51,11 @@ if ON_RENDER and len(PASSWORD) < 8:  # 공개 주소에 잠금 없이(또는 쉬
     sys.exit("APP_PASSWORD 환경변수에 8자 이상 비밀번호를 넣어 주세요 (Render → Environment).")
 if ON_RENDER and not os.environ.get("SECRET_KEY"):  # 없으면 서버가 깰 때마다 로그인이 풀린다
     sys.exit("SECRET_KEY 환경변수가 없어요. Render → Environment 에서 Generate 로 만들어 주세요.")
-TAG = hashlib.sha256(PASSWORD.encode()).hexdigest()[:16]  # 비밀번호를 바꾸면 모든 기기가 다시 로그인
-
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+# 로그인 표식. 비밀번호를 바꾸면 모든 기기가 다시 로그인. 쿠키는 서명만 되고 암호화되지 않아서
+# 비밀번호 해시를 그대로 넣지 않고 SECRET_KEY 로 감싼다 (쿠키를 훔쳐도 비밀번호를 거꾸로 풀 수 없게)
+TAG = hmac.new(app.secret_key.encode(), PASSWORD.encode(), hashlib.sha256).hexdigest()[:32]
 app.config.update(
     MAX_CONTENT_LENGTH=80_000_000,   # 릴스 영상(30초 약 25MB)까지
     PERMANENT_SESSION_LIFETIME=timedelta(days=365),  # 한 번 들어오면 그 기기는 1년 기억
@@ -90,10 +91,15 @@ class JobOut:
 sys.stdout = JobOut(sys.stdout)
 
 
-def start(fn, *args):
+def sweep():   # 끝난 작업 결과는 1시간 뒤 지운다 (개인정보 처리방침과 같게)
     now = time.time()
     for k in [k for k, j in list(jobs.items()) if now - j["t"] > 3600]:
         jobs.pop(k, None)
+
+
+def start(fn, *args):
+    sweep()
+    now = time.time()
     jid = uuid.uuid4().hex
     job = jobs[jid] = {"status": "run", "msg": "", "t": now}
 
@@ -330,7 +336,8 @@ def to_reel_mp4(src, dst):
             raise RuntimeError("서버에 영상 변환 도구가 없어 이 영상(webm)은 못 올려요. 영상을 저장해 인스타 앱에서 올려 주세요.")
         os.replace(src, dst)
         return
-    cmd = [exe, "-y", "-loglevel", "error", "-i", src, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+    # 형식을 내용이 아니라 확장자로 못 박고 파일만 읽게 한다 (재생목록 파일로 다른 주소·파일을 읽게 하는 것 막기)
+    cmd = [exe, "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-f", "matroska" if src.endswith(".webm") else "mov", "-i", src, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
            "-map", "0:v:0", "-map", "1:a:0", "-shortest", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
            "-pix_fmt", "yuv420p", "-g", "60", "-vf", "scale='min(1080,iw)':-2", "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", dst]
@@ -399,6 +406,16 @@ def do_ig_reel(token, path, caption):
 def gate():
     if PASSWORD and request.path.startswith("/api/") and request.path != "/api/login" and session.get("ok") != TAG:
         return jsonify(error="login"), 401
+
+
+@app.after_request
+def safe_headers(r):   # 다른 사이트 안에 끼워 넣기·형식 바꿔치기 막기, Render(https)에서는 https 만 쓰게
+    r.headers.setdefault("X-Content-Type-Options", "nosniff")
+    r.headers.setdefault("X-Frame-Options", "DENY")
+    r.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    if ON_RENDER:
+        r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return r
 
 
 @app.errorhandler(413)
@@ -491,6 +508,31 @@ def api_guide():
     return start(do_guide, text)
 
 
+def do_mystyle(text):
+    """내 예전 블로그 글에서 문장 말투만 뽑는다 (내용·사실은 버림). 결과는 기기에 저장돼 초안 때 '내글말투'로 온다."""
+    need_key()
+    prompt = f"""아래는 한 블로거가 직접 쓴 예전 블로그 글들이다. 이 사람의 '문장 말투'만 뽑아 JSON 하나로만 답하라.
+{{"말투": "아래 항목을 각각 짧게, ' / '로 구분해 300자 안으로: 어미(글에 실제로 쓴 것 3~4개, 철자 그대로. 예: '~하더라구요') / 문장 끝 버릇·글자 웃음·문장부호(실제로 나온 것만 2~4개, 따옴표로. 예: 'ㅎㅎ', '~', '!!') / 독자를 부르는 말(독자만. 가족·지인 호칭은 넣지 않는다) / 글을 끝맺는 버릇"}}
+가게·메뉴·가격·장소 같은 내용이나 사실은 넣지 않는다. 글 구조·문단 길이·문장 길이·소제목·이모지(이모티콘)·감정의 세기, 예전 글에 나온 사람·상황은 넣지 않는다 (ㅎㅎ·ㅋㅋ 같은 글자 웃음은 넣어도 된다). 글에 없는 버릇을 지어내지 않는다.
+
+[예전 글]
+{text[:12000]}"""
+    ai = ask_ai([{"text": prompt}], TEXT_MODELS, timeout=40, budget=60)
+    return re.sub(r"\s+", " ", str(ai.get("말투") or "")).strip()[:400]
+
+
+@app.post("/api/mystyle")
+def api_mystyle():
+    text = str((request.get_json() or {}).get("text", "")).strip()
+    if len(text) < 300:
+        return jsonify(error="예전 글을 300자 넘게 붙여넣어 주세요 (글 2~3개면 더 정확해요)"), 400
+    try:
+        style = do_mystyle(text)
+    except (RuntimeError, ValueError) as e:  # ask_ai 가 고르는 안내 문구(한도·붐빔)를 그대로 보여 준다 (start 와 같게)
+        return jsonify(error=str(e)), 503
+    return jsonify(style=style) if style else (jsonify(error="말투를 찾지 못했어요. 다른 글로 다시 해 주세요"), 502)
+
+
 @app.post("/api/check")
 def api_check():
     """정보를 고쳤거나 문단·사진을 직접 뺐을 때: 표시 문구·링크·해시태그를 다시 맞추고 다시 검사 (AI 안 씀)."""
@@ -537,8 +579,23 @@ def ig_video(name):   # 인스타 서버가 가져가는 주소. 로그인 없�
     return send_from_directory(IG_DIR, name, mimetype="video/mp4", max_age=0)
 
 
+REPORT_WHY = {"불쾌하거나 위험한 내용", "사실과 다른 내용", "그 밖"}
+
+
+@app.post("/api/report")
+def api_report():   # 앱의 [AI 글 신고] (스토어 'AI 생성 콘텐츠' 정책). 서버 기록에만 남긴다 — 무료 서버는 디스크가 사라져서.
+    d = request.get_json(silent=True) or {}
+    why, kind = str(d.get("reason", "")), str(d.get("kind", ""))
+    if why not in REPORT_WHY or kind not in ("blog", "reels"):
+        return jsonify(error="신고 이유를 골라 주세요"), 400
+    note, text = str(d.get("note", ""))[:1000], str(d.get("excerpt", ""))[:500]
+    print(f"[AI 글 신고] {why} · {kind} · 메모: {note[:200]!r} · 본문 앞: {text[:200]!r}", file=sys.__stdout__, flush=True)
+    return jsonify(ok=True)
+
+
 @app.get("/api/job/<jid>")
 def api_job(jid):
+    sweep()
     job = jobs.get(jid)
     if not job:
         return jsonify(status="error", error="작업을 찾지 못했어요 (서버가 다시 켜졌을 수 있어요). 다시 눌러 주세요."), 404
