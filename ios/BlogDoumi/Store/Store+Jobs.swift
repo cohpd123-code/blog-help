@@ -55,6 +55,7 @@ extension Store {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
         coachOff = env["SHOT_COACH"] == nil
+        dark = env["SHOT_DARK"] != nil   // 다크모드는 앱 안 설정이라 촬영도 환경값으로
         if let f = env["SHOT_BACKUP"] { restore(URL(fileURLWithPath: f)) }
         toast = nil
         if let id = env["SHOT_OPEN"] { open(id) }

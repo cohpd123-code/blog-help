@@ -22,7 +22,11 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var toast: ToastMsg? = nil
     @Published var confirm: ConfirmMsg? = nil          // 글 지우기 (RootView 의 confirmationDialog)
     @Published var naverFill = false                   // /api/me naver: 주소 칸이 비면 서버가 네이버에서 찾아 넣음
-    @Published var serverDown = false                  // /api/me 연결 실패(401 아님) → 목록 맨 위 안내 줄
+    @Published var serverDown = false
+    /// 다크모드: 기본은 웹처럼 밝은 화면. ⋯ 메뉴 [다크모드] 로만 켠다 (폰 설정을 따르지 않음, 사용자 요청 2026-12-19)
+    @Published var dark = UserDefaults.standard.bool(forKey: "dark") {
+        didSet { UserDefaults.standard.set(dark, forKey: "dark") }
+    }                  // /api/me 연결 실패(401 아님) → 목록 맨 위 안내 줄
     @Published var copyConfirm = false                 // 표시 문구 없이 복사 (ShipSheet 안의 .alert)
     @Published var askText = ""
     @Published var askFocus = 0

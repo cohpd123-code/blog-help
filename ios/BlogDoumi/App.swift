@@ -10,6 +10,7 @@ import SwiftUI
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                .preferredColorScheme(store.dark ? .dark : .light)   // 폰 설정과 상관없이 기본 밝게
                 .task { store.boot() }   // boot 는 동기 함수 (await 를 붙이면 경고)
                 .onChange(of: phase) { _, p in
                     if p == .active {

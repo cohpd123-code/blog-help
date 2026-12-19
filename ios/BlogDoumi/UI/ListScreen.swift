@@ -70,6 +70,7 @@ import UniformTypeIdentifiers
                     .disabled(store.posts.isEmpty)
                 Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
                 Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
+                Toggle(isOn: $store.dark) { Label("다크모드", systemImage: "moon") }
                 Button { igSetup = true } label: {
                     Label(store.igOn ? "인스타 @\(store.igUser)" : "인스타 연결", systemImage: "play.rectangle")
                 }
