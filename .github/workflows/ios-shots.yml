@@ -1,16 +1,26 @@
 # 아이폰 앱 화면 자동 촬영. 윈도우 PC 에서는 아이폰 가상 폰을 못 띄우므로
 # GitHub 의 맥 서버에서 가상 아이폰을 켜고 견본 글로 화면을 찍어 'iphone-shots' 로 올린다.
-# 직접 돌릴 때만 돈다: Actions → '아이폰 화면 찍기' → [Run workflow] (맥 사용 시간을 아끼려고 자동 실행 안 함)
+# 언제 도나: '아이폰 앱 만들기' 가 성공하면 자동으로(같은 커밋을 찍음, F-04), 또는 Actions → '아이폰 화면 찍기' → [Run workflow].
+#   workflow_run 은 main 에 있는 이 파일 기준으로 돈다(review 브랜치 빌드여도 그 커밋을 받아 찍음).
 # 견본 데이터 = ios/Checks/golden/web_backup.json. 앱의 촬영 모드는 Store+Jobs.swift 의 shot() (Debug 빌드에만 있음)
 name: 아이폰 화면 찍기
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["아이폰 앱 만들기"]
+    types: [completed]
+concurrency:
+  group: ios-shots
+  cancel-in-progress: true
 jobs:
   shots:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: brew install xcodegen
 
       - name: 가상 아이폰용으로 앱 만들기
@@ -52,6 +62,11 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1; snap 06_옮기기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_TAB=info SIMCTL_CHILD_SHOT_SET=1; snap 04b_정보_세부칸펼침
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_MYSTYLE=1; snap 27_내말투배우기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_ATTACH="지도, 배너" SIMCTL_CHILD_SHOT_PUBLISHED=8 SIMCTL_CHILD_SHOT_SHIP=1; snap 28_올리기_첨부_조회수
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_PUBLISHED=8; snap 29_목록_리듬보드_조회수적기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_HOOKS=1; snap 30_릴스_훅고르기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_PUBLISHED=8 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_MONTH=1; snap 31_월간돌아보기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OLD=1; snap 32_업데이트카드
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1 SIMCTL_CHILD_SHOT_PIECE=0; snap 06b_한조각씩_제목
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1 SIMCTL_CHILD_SHOT_PIECE=1; snap 06c_한조각씩_사진문단
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_SHIP=1; snap 06d_인스타에올리기

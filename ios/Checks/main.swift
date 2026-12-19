@@ -103,6 +103,72 @@ for w in inputs.wraps {
     same(Rules.wrapText(w.text, max: w.max, measure: fakeWidth), want, "실패: wrapText '\(w.name)'")
 }
 
+// ---------- 8.5 묶음 golden: attachList · rhythm · monthly · portfolio · resultReport ----------
+struct GAttach: Decodable { let name: String; let info: Info }
+struct GRhythmIn: Decodable { let name: String; let now: Int }
+struct GMonthIn: Decodable { let name: String; let ym: String; let extra: [String: String]? }
+struct GPerfs: Decodable { let posts: [Post]; let rhythm: [GRhythmIn]; let monthly: [GMonthIn] }
+struct PerfInputs: Decodable { let attaches: [GAttach]; let perfs: GPerfs }
+let expTop: [String: Any] = (json(expectedData) as? [String: Any]) ?? [:]
+func intOrNil(_ v: Any?) -> Int? { (v as? NSNumber).map { $0.intValue } }
+if let pin = try? JSONDecoder().decode(PerfInputs.self, from: inputsData) {
+    let wantA = (expTop["attachList"] as? [String: [String]]) ?? [:]
+    check(!wantA.isEmpty, "실패: expected.json 에 attachList 가 없어요 (tools\\golden.bat 다시 실행)")
+    for g in pin.attaches { same(Rules.attachList(g.info), wantA[g.name] ?? ["(정답 없음)"], "실패: attachList '\(g.name)'") }
+
+    let posts = pin.perfs.posts
+    check(posts.count >= 5, "실패: perfs 견본 글을 다 읽지 못했어요 (\(posts.count)개)")
+    let wantR = (expTop["rhythm"] as? [String: [String: Any]]) ?? [:]
+    check(!wantR.isEmpty, "실패: expected.json 에 rhythm 이 없어요")
+    for g in pin.perfs.rhythm {
+        let r = Rules.rhythm(posts, now: g.now), w = wantR[g.name] ?? [:]
+        same(r.week, intOrNil(w["week"]) ?? -1, "실패: rhythm '\(g.name)' week")
+        same(r.last, (w["last"] as? [String: String]) ?? [:], "실패: rhythm '\(g.name)' last")
+        same(r.gap, intOrNil(w["gap"]), "실패: rhythm '\(g.name)' gap")
+        same(r.warn, (w["warn"] as? Bool) ?? !r.warn, "실패: rhythm '\(g.name)' warn")
+    }
+    let wantM = (expTop["monthly"] as? [String: [String: Any]]) ?? [:]
+    check(!wantM.isEmpty, "실패: expected.json 에 monthly 가 없어요")
+    for g in pin.perfs.monthly {
+        let m = Rules.monthly(posts, extra: g.extra, ym: g.ym), w = wantM[g.name] ?? [:]
+        var rows: [String: [Int]] = [:]
+        for r in m.rows { rows[r.area] = [r.n, r.views] }
+        var wrows: [String: [Int]] = [:]
+        for (a, v) in (w["rows"] as? [String: [String: Any]]) ?? [:] { wrows[a] = [intOrNil(v["n"]) ?? -1, intOrNil(v["views"]) ?? -1] }
+        same(rows, wrows, "실패: monthly '\(g.name)' rows")
+        same([m.n, m.views, m.coupang, m.apply, m.picked], ["n", "views", "coupang", "apply", "picked"].map { intOrNil(w[$0]) ?? -1 }, "실패: monthly '\(g.name)' 합계")
+        same(m.rate, intOrNil(w["rate"]), "실패: monthly '\(g.name)' rate")
+        same(m.focus, (w["focus"] as? String) ?? "", "실패: monthly '\(g.name)' focus")
+    }
+    same(Rules.portfolio(posts), ((expTop["portfolio"] as? [String: String]) ?? [:])["all"] ?? "", "실패: portfolio")
+    let wantRep = (expTop["resultReport"] as? [String: String]) ?? [:]
+    check(!wantRep.isEmpty, "실패: expected.json 에 resultReport 가 없어요")
+    for (id, want) in wantRep.sorted(by: { $0.key < $1.key }) {
+        guard let p = posts.first(where: { $0.id == id }) else { fails.append("실패: resultReport 견본 '\(id)' 이 perfs 에 없어요"); continue }
+        same(Rules.resultReport(p), want, "실패: resultReport '\(id)'")
+    }
+} else {
+    fails.append("실패: inputs.json 에 attaches·perfs 가 없거나 모양이 달라요 (tools\\golden.bat 다시 실행)")
+}
+var nv = Post(id: "nv", created: 0, updated: 0)
+nv.url = "https://blog.naver.com/s/9"; nv.doneAt = 1_000
+same(Rules.needViews(nv, now: 1_000 + 8 * 86_400_000), true, "실패: needViews 발행 8일째 조회수 없음")
+nv.stats = Stats(views: 10)
+same(Rules.needViews(nv, now: 1_000 + 8 * 86_400_000), false, "실패: needViews 조회수 적음")
+var hk = Draft(title: "t")
+hk.hooks = ["훅 하나"]; hk.blocks = [Block(media: 1, text: "a", sec: 2, start: 3)]
+let hkBack = (try? JSONEncoder().encode(hk)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
+same(hkBack?.hooks, ["훅 하나"], "실패: draft hooks 저장·읽기 (R-01)")
+same(hkBack?.blocks.first?.start, 3, "실패: block start 저장·읽기 (R-03)")
+same(Rules.CARD_SEC, 2.2, "실패: CARD_SEC 2.2 (R-03, 웹과 같게)")
+// 릴스화면개선안_V01: 전체 보기 판단과 자막 높이 (웹 wideOf·fitSub 값, 2% 이내)
+same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 꽉 채우기 (wideOf)")
+same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 꽉 채우기")
+same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각 사진은 전체 보기")
+check(abs(Rules.fitSub(sw: 2100, sh: 900) - 0.28138) < 0.28138 * 0.02, "실패: 가로 21:9 사진 자막 높이 (웹 0.2814)")
+check(abs(Rules.fitSub(sw: 4000, sh: 3000) - 0.245) < 0.245 * 0.02, "실패: 가로 4:3 사진 자막 높이는 24.5% 아래로 (웹 0.245)")
+check(abs(Rules.fitSub(sw: 2000, sh: 1000) - 0.25828) < 0.25828 * 0.02, "실패: 가로 2:1 사진 자막 높이 (웹 0.2583)")
+
 // 한 조각씩 붙이기 (P1-4): 웹 pieces → {name, photos:[n], cap, text}
 struct GPiece: Decodable, Equatable { let name: String; let photos: [Int]; let cap: String; let text: String }
 struct PiecesWant: Decodable { let pieces: [String: [GPiece]] }
@@ -136,7 +202,7 @@ for g in inputs.drafts {
 // ---------- 2) 웹 백업 읽기 → 다시 쓰기 → 다시 읽기 ----------
 let POST_KEYS: Set<String> = ["id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job",
                               "error", "url", "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty",
-                              "mediaChanged", "openFields", "piece"]
+                              "mediaChanged", "openFields", "piece", "attached", "stats", "after", "igPosted"]
 
 func nullBlocks(_ d: Any?) -> Int {   // 블록 media 가 null 인 수
     guard let o = d as? [String: Any], let bs = o["blocks"] as? [[String: Any]] else { return 0 }
@@ -355,6 +421,16 @@ let sent = Rules.infoFor(fp, style: ["더 짧게 줄여 줘", "더 담백하게"
 same(sent["한줄평"] + "|" + sent["말투"], "맛있었어요. 가성비 좋아요. 파스타 18000원|더 짧게 줄여 줘, 더 담백하게", "실패: infoFor")
 same(sent.s["내글말투"], "", "실패: infoFor 내글말투 없으면 빈 글자 (웹 localStorage.myStyle || '')")
 same(Rules.infoFor(fp, style: [], mine: "~더라구요").s["내글말투"], "~더라구요", "실패: infoFor 내글말투")
+var vp = fp
+vp.media = [MediaItem(id: "a", name: "a.jpg", kind: "사진", t: "2026:11:03 12:00:00", file: "media/a.jpg", thumb: nil),
+            MediaItem(id: "b", name: "b.jpg", kind: "사진", t: "", file: "media/b.jpg", thumb: nil),
+            MediaItem(id: "c", name: "c.jpg", kind: "사진", t: "2026:10:30 19:00:00", file: "media/c.jpg", thumb: nil)]
+same(Rules.infoFor(vp, style: []).s["방문일"], "2026:10:30 19:00:00", "실패: infoFor 방문일 = 가장 이른 사진 시각 (B-03)")
+same(sent.s["방문일"], "", "실패: infoFor 사진 시각이 없으면 방문일 빈 글자")
+same(Rules.infoFor(fp, style: [], insta: "@my_food").s["내인스타"], "@my_food", "실패: infoFor 내인스타 (G-04)")
+same(sent.s["내인스타"], "", "실패: infoFor 내인스타 꺼 두면 빈 글자")
+same(Rules.SHOW.first { $0.type == "쿠팡" }?.keys ?? [], ["쿠팡링크", "사용기간", "제공받은것"], "실패: 쿠팡 칸 (웹 SHOW)")
+check(Rules.FIELDS.contains { $0.key == "필수첨부" } && (Rules.SHOW.first { $0.type == "체험단" }?.keys.contains("필수첨부") ?? false), "실패: 필수첨부 칸 (웹 FIELDS·SHOW)")
 
 same(Rules.saveName(3, "IMG_1.HEIC", jpeg: true), "03_IMG_1.jpg", "실패: saveName 사진")
 same(Rules.saveName(12, "a.b.mov", jpeg: false), "12_a.b.mov", "실패: saveName 원본")
@@ -365,7 +441,7 @@ same([Rules.isNaverURL("https://m.blog.naver.com/a/1"), Rules.isNaverURL("https:
       Rules.isNaverURL("https://blog.naver.com.evil.com/"), Rules.isInstaURL("https://www.instagram.com/reel/x"),
       Rules.isInstaURL("instagram.com/x")], [true, true, false, true, false], "실패: 주소 검사")
 same(Rules.wrapText("가나 다", max: 80, measure: fakeWidth), ["가나", "다"], "실패: wrapText 새 줄 앞 공백")
-same(Rules.showOf(post("sh", ["유형": "쿠팡", "채널": "인스타"])), ["쿠팡링크", "제공받은것"], "실패: showOf 쿠팡 릴스")
+same(Rules.showOf(post("sh", ["유형": "쿠팡", "채널": "인스타"])), ["쿠팡링크", "사용기간", "제공받은것"], "실패: showOf 쿠팡 릴스")
 same(Rules.showOf(post("sh2", ["유형": "내돈내산", "채널": "둘다"])).last, "계정태그", "실패: showOf 둘다 계정태그")
 same(Rules.showOf(post("sh3", ["유형": "제품리뷰", "분야": "맛집", "채널": "블로그"])).last, "지도", "실패: showOf 제품리뷰+맛집 지도 칸")
 same(Rules.showOf(post("sh4", ["유형": "쿠팡", "분야": "맛집", "채널": "블로그"])).contains("지도"), false, "실패: showOf 쿠팡 맛집에 지도 칸")
@@ -389,6 +465,22 @@ check((try? JSONDecoder().decode(Post.self, from: Data("{\"id\":\"x\",\"info\":n
 
 // ---------- 릴스 디벨롭 (릴스디벨롭안_V01): 숫자 강조 조각 · 정보 카드 길이 · pin/card 보존 · 촬영 팁 ----------
 func hiParts(_ l: String) -> [String] { Rules.numParts(l).filter { $0.1 }.map { $0.0 } }
+// 숫자 강조 golden (웹 numParts → expected.json numParts: [[조각, 노랑]])
+if let top = json(expectedData) as? [String: Any], let np = top["numParts"] as? [String: [[Any]]], !np.isEmpty {
+    for (l, want) in np.sorted(by: { $0.key < $1.key }) {
+        let w: [String] = want.map { (row: [Any]) -> String in "\((row.first as? String) ?? "")|\((row.last as? Bool) == true)" }
+        same(Rules.numParts(l).map { (part: (String, Bool)) -> String in "\(part.0)|\(part.1)" }, w, "실패: numParts '\(l)' (golden)")
+    }
+} else {
+    fails.append("실패: expected.json 에 numParts 가 없어요 (tools\\golden.bat 다시 실행)")
+}
+// W-03 소제목 줄 (웹 isHead·headOf)
+same(Rules.isHead("📍 판교역 3번 출구"), true, "실패: isHead 그림 글자")
+same(Rules.isHead("✔ 체크"), false, "실패: isHead ✔ 는 소제목 아님")
+same(Rules.isHead("2인 세트"), false, "실패: isHead 숫자는 소제목 아님")
+same(Rules.headOf("🍽️ 메뉴\n크림파스타 18,000원").0, "🍽️ 메뉴", "실패: headOf 소제목")
+same(Rules.headOf("🍽️ 메뉴\n크림파스타 18,000원").1, "크림파스타 18,000원", "실패: headOf 나머지")
+same(Rules.headOf("그냥 문단\n둘째 줄").0, "", "실패: headOf 소제목 없음")
 same(hiParts("5단계라 맵다"), ["5단계"], "실패: numParts '5단계라' 는 조사 빼고 '5단계' 만 노랑")
 same(Rules.numParts("5단계라 맵다").map { $0.0 }.joined(), "5단계라 맵다", "실패: numParts 조각을 이으면 원래 글")
 same(hiParts("18,000원에 먹었어요"), ["18,000원"], "실패: numParts '18,000원에' → '18,000원'")
@@ -401,7 +493,7 @@ same(hiParts("3개가"), ["3개"], "실패: numParts '3개가' → '3개'")
 same(hiParts("1가"), ["1가"], "실패: numParts 한글이 한 글자면 빼지 않음 (웹과 같음)")
 same(hiParts("숫자 없음"), [], "실패: numParts 숫자 없음")
 same(Rules.numParts("A 1B").map { $0.0 }, ["A ", "1", "B"], "실패: numParts 영문은 단위가 아님")
-same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0), Block(media: 2, text: "", sec: 2.0)], card: [["메뉴", "돈코츠 980엔"]])), 6, "실패: secs 정보 카드 +1.5초 (5.5 → 6)")
+same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0), Block(media: 2, text: "", sec: 2.0)], card: [["메뉴", "돈코츠 980엔"]])), 6, "실패: secs 정보 카드 +2.2초 (6.2 → 6)")
 same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0)], card: [])), 2, "실패: secs 빈 정보 카드는 더하지 않음")
 same(Rules.SHOTS["맛집"]?[5], "영상 3초: 면을 젓가락으로 들어 올리기·국물 뜨기 (릴스 첫 장면에 가장 좋아요)", "실패: 맛집 촬영 팁 (웹 SHOTS 와 같아야 함)")
 same(Rules.SHOTS["맛집"]?.count, 8, "실패: 맛집 촬영 팁 8줄")
@@ -447,6 +539,31 @@ pc.updated = 5
 pc.piece = 3
 let pbk = (try? Backup.make([pc])).flatMap { try? Backup.merge($0, into: []) }
 same(pbk?.posts.first?.piece, 3, "실패: 백업 왕복 piece")
+// 8.5 묶음: 성과·첨부 체크·게시 뒤 체크·인스타 id·훅·장면 시작 지점이 백업을 오가도 그대로 (웹과 같은 키)
+var perf = post("perf-bk")
+perf.updated = 6
+perf.url = "https://blog.naver.com/s/1"; perf.doneAt = 1_766_275_200_000
+perf.stats = Stats(views: 320, at: 1_766_361_600_000, reach: 900, saved: 12, shares: 3, watch: 4.5)
+perf.attached = ["지도", "배너"]
+perf.after = ["label": true]
+perf.igPosted = "1789"
+var pd = Draft(kind: "reels", title: "t")
+pd.hooks = ["훅 하나", "훅 둘"]
+pd.blocks = [Block(media: 1, text: "훅 하나", sec: 2, start: 3), Block(media: nil, text: "b")]
+perf.draft = pd
+let perfBk = (try? Backup.make([perf])).flatMap { try? Backup.merge($0, into: []) }?.posts.first
+same(perfBk?.stats, perf.stats, "실패: 백업 왕복 stats")
+same(perfBk?.attached, ["지도", "배너"], "실패: 백업 왕복 attached")
+same(perfBk?.after, ["label": true], "실패: 백업 왕복 after")
+same(perfBk?.igPosted, "1789", "실패: 백업 왕복 igPosted")
+same(perfBk?.draft, pd, "실패: 백업 왕복 hooks·blocks[].start")
+let perfRow = encoded(perf)
+check(perfRow["stats"] is [String: Any] && perfRow["attached"] is [Any] && perfRow["after"] is [String: Any], "실패: stats·attached·after 키 모양 (웹 p.stats·p.attached·p.after)")
+check(encoded(post("np2"))["stats"] == nil && encoded(post("np2"))["attached"] == nil, "실패: 성과가 없는데 stats·attached 키가 써졌어요")
+if let row = webByID["mk3i8j9k0l"], let od = row["draft"] as? [String: Any],
+   let back = (try? Backup.merge(webData, into: []))?.posts.first(where: { $0.id == "mk3i8j9k0l" })?.draft {
+    same(back.hooks ?? [], (od["hooks"] as? [String]) ?? ["(없음)"], "실패: 웹 백업 릴스 hooks 그대로")
+}
 check(encoded(post("np"))["piece"] == nil, "실패: piece 가 없는데 써졌어요 (웹은 조각 붙이기 전엔 키 없음)")
 // 3.5 한 번만: 예전 판의 openFields=false 를 기본(nil = 펼침)으로, true 는 그대로
 var olds = [post("o1"), post("o2"), post("o3")]
@@ -460,6 +577,15 @@ var ofp = post("of-bk")
 ofp.updated = 5
 ofp.openFields = false
 same((try? Backup.make([ofp])).flatMap { try? Backup.merge($0, into: []) }?.posts.first?.openFields, false, "실패: 백업 왕복 openFields 접음")
+// 3.6 S-02 주 1회 자동 백업
+let DAY_MS = 86_400_000
+same(Rules.autoBackupDue(last: nil, now: 1_000), true, "실패: 자동 백업 처음")
+same(Rules.autoBackupDue(last: 10 * DAY_MS, now: 16 * DAY_MS), false, "실패: 자동 백업 6일째엔 안 함")
+same(Rules.autoBackupDue(last: 10 * DAY_MS, now: 17 * DAY_MS), true, "실패: 자동 백업 7일째")
+same(Rules.autoBackupDue(last: 10 * DAY_MS, now: 9 * DAY_MS), true, "실패: 자동 백업 시계가 뒤로 감")
+same(Rules.oldBackups(["블로그도우미_백업_20261201.json", "메모.txt", "블로그도우미_백업_20261219.json", "블로그도우미_백업_20261208.json",
+                       "블로그도우미_백업_20261124.json", "블로그도우미_백업_20261117.json"]),
+     ["블로그도우미_백업_20261117.json"], "실패: 자동 백업 옛 파일 정리 (최근 4개만, 다른 파일은 그대로)")
 var st2: [String: [String: String]] = [:]
 same(Rules.learnStyle(&st2, key: "reels", q: "첫 장면을 더 강하게"), true, "실패: learnStyle 첫 장면")
 same(st2["reels"]?["첫장면"], "첫 장면을 더 강하게", "실패: 말투 키 '첫장면' (웹 STYLE 과 같게)")

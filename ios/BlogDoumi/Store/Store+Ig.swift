@@ -75,6 +75,59 @@ extension Store {
         }
     }
 
+    /// [올라갔는지 확인] (B-05): 올리기가 끊겼을 때 최근 게시물 캡션과 대조
+    func igCheck() {
+        guard let p = cur, let d = p.draft, let token = Keychain.read("igToken") else { return }
+        let id = p.id
+        Task {
+            do {
+                let r = try await API.json("/api/ig/check", ["token": token, "caption": Rules.exportCaption(d)])
+                guard let f = r["found"] as? [String: Any] else {
+                    self.show("최근 게시물에 이 릴스가 없어요. 아직 처리 중이면 1~2분 뒤 다시 확인해 주세요", 6000)
+                    return
+                }
+                let url = f["url"] as? String ?? "", mid = f["id"] as? String ?? "", now = self.nowMs
+                self.edit(id) { q in
+                    if !url.isEmpty { q.url = url }
+                    if !mid.isEmpty { q.igPosted = mid }
+                    if q.doneAt == nil { q.doneAt = now }
+                }
+                self.scheduleDue()
+                self.igReviewOpen = false
+                self.show("올라가 있어요 · 게시 완료로 표시했어요", 5000)
+            } catch {
+                self.show((error as? API.Fail)?.message ?? "확인하지 못했어요", 6000)
+            }
+        }
+    }
+
+    /// [인스타 성과 불러오기] (R-04): 조회·도달·저장·보내기·평균 시청
+    func igStats() {
+        guard let p = cur, let mid = p.igPosted, let token = Keychain.read("igToken") else { return }
+        let id = p.id
+        Task {
+            do {
+                let r = try await API.json("/api/ig/insights", ["token": token, "ids": [mid]])
+                let m = (r["insights"] as? [String: Any])?[mid] as? [String: Any] ?? [:]
+                if let e = m["error"] as? String { throw API.Fail(status: 400, message: e + " (토큰을 만들 때 인사이트 권한도 체크해야 해요)") }
+                func n(_ k: String) -> Int? { (m[k] as? NSNumber)?.intValue }
+                let watch: Double? = (m["ig_reels_avg_watch_time"] as? NSNumber).map { ($0.doubleValue / 100).rounded() / 10 }
+                let now = self.nowMs
+                self.edit(id) { q in
+                    var s = q.stats ?? Stats()
+                    s.views = n("views") ?? s.views
+                    s.reach = n("reach"); s.saved = n("saved"); s.shares = n("shares")
+                    s.watch = (watch ?? 0) > 0 ? watch : nil
+                    s.at = now
+                    q.stats = s
+                }
+                self.show("인스타 성과를 불러왔어요")
+            } catch {
+                self.show((error as? API.Fail)?.message ?? "불러오지 못했어요", 7000)
+            }
+        }
+    }
+
     /// 확인 창의 [인스타에 올리기] (켬 표시를 확인한 뒤에만 불림)
     func igPost() {
         guard let p = cur, let d = p.draft, let f = igVideo, igMsg == nil else { return }
@@ -85,8 +138,9 @@ extension Store {
         let paid = !d.notice.isEmpty && p.info["유형"] != "쿠팡"
         Task {
             do {
+                let thumb: Int = Int((Reel.secOf(d.blocks.first ?? Block()) * 500).rounded())   // 표지 = 첫 장면 가운데 (ms)
                 let fields = ["token": token, "caption": Rules.exportCaption(d),
-                              "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0"]
+                              "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb)]
                 let r = try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")
                 let jid = r["job"] as? String ?? ""
                 let t0 = Date()
@@ -102,13 +156,22 @@ extension Store {
                     if st == "error" { throw API.Fail(status: 400, message: s["error"] as? String ?? "올리지 못했어요") }
                     let res = s["result"] as? [String: Any] ?? [:]
                     let url = res["url"] as? String ?? ""
+                    let mid = res["id"] as? String ?? ""
                     let now = self.nowMs
-                    self.edit(id) { q in if !url.isEmpty { q.url = url }; q.doneAt = now }
+                    self.edit(id) { q in
+                        if !url.isEmpty { q.url = url }
+                        if q.doneAt == nil { q.doneAt = now }
+                        if !mid.isEmpty { q.igPosted = mid }
+                    }
                     self.scheduleDue()
                     self.igMsg = nil
                     self.igReviewOpen = false
                     self.igVideo = nil
                     try? FileManager.default.removeItem(at: f)
+                    if res["already"] as? Bool == true {   // 같은 캡션이 이미 올라가 있으면 서버가 다시 올리지 않음
+                        self.show("이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요", 6000)
+                        return
+                    }
                     let who = res["username"] as? String ?? ""
                     self.show("@\(who)에 릴스를 올렸어요\(paid ? " · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요" : "")", 8000)
                     return

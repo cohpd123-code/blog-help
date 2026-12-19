@@ -50,6 +50,11 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var coachOff = false
     @Published var server = ""
     @Published var lastBackup: Int? = nil
+    @Published var myInsta = UserDefaults.standard.string(forKey: "myInsta") ?? ""   // G-04 블로그 글 끝 인스타 안내 계정 ('@id', 빈칸 = 끔)
+    @Published var myInstaOpen = false
+    @Published var monthOpen: String? = nil            // G-05 월간 돌아보기 창 ('YYYY-MM')
+    @Published var minIOS: Int? = nil                  // F-02 /api/me minApp.ios (이 앱 빌드가 더 낮으면 재서명·업데이트 카드)
+    @Published var lastAutoBackup: Int? = UserDefaults.standard.string(forKey: "lastAutoBackup").flatMap { Int($0) }   // 3.6 S-02 주 1회 자동 백업
     // 인스타 바로 올리기 (Store+Ig.swift)
     @Published var igUser = UserDefaults.standard.string(forKey: "igUser") ?? ""
     @Published var igReviewOpen = false
@@ -549,7 +554,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let now = nowMs
         edit(p.id) { q in q.url = t; q.doneAt = now }
         scheduleDue()
-        show("발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요", 4000)
+        let miss = Rules.attachList(p.info).filter { !(p.attached ?? []).contains($0) }   // B-04 가이드 필수 첨부 빠짐
+        show(miss.isEmpty ? "발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요"
+                          : "발행 완료로 표시했어요 · 가이드 필수 첨부(\(miss.joined(separator: ", ")))를 넣었는지 확인해 주세요", miss.isEmpty ? 4000 : 7000)
     }
 
     func copyUrl() {

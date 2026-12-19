@@ -13,11 +13,18 @@ targets:
     scheme: {}                    # TestFlight 올리기(archive)에 필요한 공유 scheme
     sources: [BlogDoumi]          # 하위 폴더(Core, Store, Services, UI) 전부 포함. ios/Checks 는 앱에 안 들어감
                                   # PrivacyInfo.xcprivacy(개인정보 매니페스트)도 여기서 리소스로 들어간다
+    info:                         # 3.6 자동 백업: '파일' 앱 › 나의 iPhone › 먹놀키 에 Documents 가 보이게.
+      path: Support/Info.plist    # XcodeGen 이 이 파일을 만들고 INFOPLIST_FILE 로 연결 → Xcode 가 아래 INFOPLIST_KEY_* 로 만든 값과 합친다
+      properties:                 # (UIFileSharingEnabled 는 INFOPLIST_KEY_ 로 넣으면 빠짐 — 3.6 review 빌드에서 확인)
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleShortVersionString: $(MARKETING_VERSION)        # XcodeGen 기본값 1.0 / 1 이 들어가지 않게 (앱 안 업데이트·SideStore 가 이 값을 봄)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.blogdoumi.app   # 바꾸지 말 것: 7일 재서명 때 같은 ID 여야 글·사진이 남는다
-        MARKETING_VERSION: "3.5"         # SideStore 는 이 값(semver)이 커져야 업데이트로 본다 → 배포마다 올릴 것
-        CURRENT_PROJECT_VERSION: "3"     # 앱 안 업데이트 확인(app/version.json 의 ios.build)과 비교
+        MARKETING_VERSION: "3.6"         # SideStore 는 이 값(semver)이 커져야 업데이트로 본다 → 배포마다 올릴 것
+        CURRENT_PROJECT_VERSION: "4"     # 앱 안 업데이트 확인(app/version.json 의 ios.build)과 비교
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal

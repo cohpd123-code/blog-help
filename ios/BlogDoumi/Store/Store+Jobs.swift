@@ -15,7 +15,8 @@ private struct JobStart: Decodable { let job: String }
 private struct JobResp<R: Decodable>: Decodable { let status: String?; let msg: String?; let error: String?; let result: R? }
 private struct DraftResult: Decodable { let draft: Draft; let warns: [String]?; let first: Draft?; let auto: Int?; let filled: String? }
 private struct CheckResult: Decodable { let draft: Draft; let warns: [String]? }
-private struct Me: Decodable { let ok: Bool?; let key: Bool?; let naver: Bool? }
+private struct MinApp: Decodable { let ios: Int? }
+private struct Me: Decodable { let ok: Bool?; let key: Bool?; let naver: Bool?; let minApp: MinApp? }
 
 private enum JobOut {
     case run(String)
@@ -25,7 +26,7 @@ private enum JobOut {
 }
 
 extension Store {
-    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p), mine: myStyle) }
+    func infoFor(_ p: Post) -> Info { Rules.infoFor(p, style: styleOf(p), mine: myStyle, insta: myInsta) }
 
     func wake() {   // 잠든 서버를 미리 깨운다. 결과 무시
         Task { _ = try? await API.get("/api/me", as: Me.self) }
@@ -80,6 +81,21 @@ extension Store {
         if let f = env["SHOT_BACKUP"] { restore(URL(fileURLWithPath: f)) }
         toast = nil
         if let id = env["SHOT_OPEN"] { open(id) }
+        if let id = curID {   // 8.5 묶음 견본 (열린 글에만, 촬영용 시뮬레이터 데이터라 저장돼도 됨)
+            let now = nowMs
+            if let a = env["SHOT_ATTACH"] {   // 가이드 필수 첨부 칸 + 첫 항목만 체크 (올리기 창 B-04)
+                edit(id) { q in q.info["필수첨부"] = a; q.attached = Array(Rules.attachList(q.info).prefix(1)) }
+            }
+            if let d = env["SHOT_PUBLISHED"] {   // N일 전에 발행한 글로 (8 이상이면 '조회수 적기' 배지·안내, 올리기 창 조회수 칸)
+                edit(id) { q in
+                    if q.url.isEmpty { q.url = Rules.isReels(q) ? "https://www.instagram.com/reel/SHOTsample/" : "https://blog.naver.com/sample/223000000000" }
+                    q.doneAt = now - (Int(d) ?? 8) * 86_400_000
+                }
+            }
+            if env["SHOT_HOOKS"] != nil {   // 첫 장면 훅 후보 (R-01)
+                edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
+            }
+        }
         if env["SHOT_TAB"] == "info" { tab = .info }
         if env["SHOT_SHIP"] != nil { ship() }
         if let k = env["SHOT_PIECE"], let id = curID {   // 올리기 창 [한 조각씩 붙이기] 화면, 값 = 조각 번호(0부터)
@@ -94,6 +110,8 @@ extension Store {
             update = AppUpdate(build: 99, name: "3.5", notes: ["글을 지워도 8초 안에 되돌릴 수 있어요", "초안이 다 되면 알림으로 알려 드려요", "서버 연결 안내를 쉽게 바꿨어요"])
         }
         if env["SHOT_EXPIRE"] != nil { expireDays = 2 }   // 서명 만료 카드 견본
+        if env["SHOT_OLD"] != nil { minIOS = AppInfo.build + 1 }   // F-02 '앱을 업데이트해 주세요' 카드 견본
+        if env["SHOT_MONTH"] != nil { monthOpen = String(Rules.kst(nowMs).prefix(7)) }   // 월간 돌아보기 창
         if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
             myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"
             myStyleOpen = true
@@ -114,6 +132,8 @@ extension Store {
             slow.cancel()
             serverDown = false
             naverFill = me.naver == true
+            minIOS = me.minApp?.ios   // F-02: 앱 빌드가 이보다 낮으면 목록 맨 위 카드 (ai 칸은 안드로이드처럼 쓰지 않음)
+            if tooOld && AppInfo.sideloaded { checkUpdate(manual: false) }
             igRefresh()
             if me.key != true {
                 show("서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요", 8000)

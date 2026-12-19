@@ -53,8 +53,9 @@ struct Block: Codable, Equatable {
     var text: String = ""
     var sec: Double?          // 릴스만, 없으면 2 로 봄
     var cap: String?          // 블로그 사진 설명 (사진 있는 블록만, 없으면 키를 쓰지 않음)
+    var start: Double?        // 릴스 영상 장면을 몇 초부터 쓸지 (R-03, 0 이면 키 없음)
 
-    enum CodingKeys: String, CodingKey { case media, text, sec, cap }
+    enum CodingKeys: String, CodingKey { case media, text, sec, cap, start }
 }
 
 struct Draft: Codable, Equatable {
@@ -71,6 +72,7 @@ struct Draft: Codable, Equatable {
     var mapName: String?      // "네이버 지도" 또는 해외 주소면 "구글 지도" (없으면 네이버 지도)
     var pin: String?          // 릴스 둘째 장면 📍 위치 칩 (릴스디벨롭안_V01)
     var card: [[String]]?     // 릴스 마지막 정보 카드 [이름, 값] 줄
+    var hooks: [String]?      // 릴스 첫 장면 훅 후보 (R-01). 고르면 첫 블록 text 가 된다
     var hashtags: [String] = []
     var media: [DraftMedia] = []
     var made: String?
@@ -79,7 +81,7 @@ struct Draft: Codable, Equatable {
     var isReels: Bool { kind == "reels" }
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, hashtags, media, made, revision, auto
+        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, hooks, hashtags, media, made, revision, auto
     }
 }
 
@@ -101,11 +103,28 @@ struct Post: Codable, Equatable, Identifiable {
     var dirty = false, mediaChanged = false
     var openFields: Bool?     // 세부 칸 펼침 (웹 p.openFields ?? true: 키가 없으면 펼침, 접으면 false 로 기억)
     var piece: Int?           // [한 조각씩 붙이기] 다음에 복사할 조각 번호 (웹 p.piece, 붙이기 전엔 키 없음)
+    var attached: [String]?   // 가이드 필수 첨부 중 넣었다고 체크한 것 (B-04, 웹 p.attached)
+    var stats: Stats?         // 조회수 등 성과 (G-01·R-04, 웹 p.stats)
+    var after: [String: Bool]?   // 게시 뒤 할 일 체크 (R-05, 웹 p.after: label = 유료 파트너십 레이블)
+    var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
 
     enum CodingKeys: String, CodingKey {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
+        case attached, stats, after, igPosted
     }
+}
+
+/// 성과 (웹 p.stats). views 는 숫자 문자열("150")도 숫자로 읽는다 (웹 +views)
+struct Stats: Codable, Equatable {
+    var views: Int?
+    var at: Int?
+    var reach: Int?
+    var saved: Int?
+    var shares: Int?
+    var watch: Double?        // 평균 시청 초
+
+    enum CodingKeys: String, CodingKey { case views, at, reach, saved, shares, watch }
 }
 
 // ---------- 너그러운 읽기 도우미 (형이 다르거나 null 이면 nil) ----------
@@ -189,6 +208,7 @@ extension Block {
         text = c.soft(String.self, .text) ?? ""
         sec = c.soft(Double.self, .sec)
         cap = c.soft(String.self, .cap)
+        start = c.soft(Double.self, .start)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -201,6 +221,7 @@ extension Block {
         try c.encode(text, forKey: .text)
         try c.encodeIfPresent(sec, forKey: .sec)
         try c.encodeIfPresent(cap, forKey: .cap)
+        try c.encodeIfPresent(start, forKey: .start)
     }
 }
 
@@ -221,6 +242,7 @@ extension Draft {
         mapName = c.soft(String.self, .mapName)
         pin = c.soft(String.self, .pin)
         card = c.soft([[String]].self, .card)
+        hooks = c.soft([String].self, .hooks)
         hashtags = c.soft([String].self, .hashtags) ?? []
         media = c.soft([DraftMedia].self, .media) ?? []
         made = c.soft(String.self, .made)
@@ -257,5 +279,26 @@ extension Post {
         mediaChanged = c.soft(Bool.self, .mediaChanged) ?? false
         openFields = c.soft(Bool.self, .openFields)
         piece = c.softInt(.piece)
+        attached = c.soft([String].self, .attached)
+        stats = c.soft(Stats.self, .stats)
+        after = c.soft([String: Bool].self, .after)
+        igPosted = c.soft(String.self, .igPosted)
+    }
+}
+
+extension Stats {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func n(_ k: CodingKeys) -> Int? {   // 숫자 또는 숫자 문자열 ('1,200' 같은 건 nil = 웹 NaN)
+            if let v = c.softInt(k) { return v }
+            if let s = c.soft(String.self, k) { return Int(s.trimmingCharacters(in: .whitespaces)) }
+            return nil
+        }
+        views = n(.views)
+        at = n(.at)
+        reach = n(.reach)
+        saved = n(.saved)
+        shares = n(.shares)
+        watch = c.soft(Double.self, .watch)
     }
 }

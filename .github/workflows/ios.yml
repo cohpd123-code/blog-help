@@ -2,6 +2,8 @@
 # ios 폴더가 바뀌어 올라오면 자동으로, 또는 Actions 화면의 [Run workflow] 로 직접 돌린다.
 # 서명은 하지 않는다 → 받은 .ipa 를 Sideloadly 가 내 애플 계정으로 서명해서 아이폰에 넣는다.
 # 실패하면: 실행 화면 맨 아래 'Summary' 에 컴파일 오류·규칙 점검 실패만 모여 있고, build-log 파일에 전체 기록이 있다.
+# 안전망(F-04): 실패하면 GitHub 이슈 '아이폰 빌드 실패' 를 열거나 댓글을 달아 알림(GitHub 앱·메일로 옴), 다시 성공하면 그 이슈를 닫는다.
+#   성공하면 '아이폰 화면 찍기' 가 이어서 자동으로 돈다(ios-shots.yml 의 workflow_run). 공개 저장소라 맥 사용 시간은 무료.
 name: 아이폰 앱 만들기
 on:
   workflow_dispatch:
@@ -10,6 +12,9 @@ on:
 concurrency:
   group: ios
   cancel-in-progress: true
+permissions:
+  contents: read
+  issues: write                # 실패 알림 이슈만 쓴다
 jobs:
   build:
     runs-on: macos-15            # 고정 (macos-latest 는 Xcode 가 예고 없이 바뀜). 이 이미지가 없어지면 macos-26 으로
@@ -49,6 +54,26 @@ jobs:
             cat check.log ios/build.log 2>/dev/null | grep -E "(error|실패|정답 파일 없음|Assertion failed|Fatal error)" | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -80
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 실패 알림 (이슈)
+        if: failure() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="아이폰 빌드 실패"
+          MSG="브랜치 \`${GITHUB_REF_NAME}\` 커밋 ${GITHUB_SHA::7} 에서 실패했어요. 오류 모음: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          N=$(gh issue list -R "$GITHUB_REPOSITORY" -s open --search "\"$T\" in:title" --json number -q '.[0].number')
+          if [ -n "$N" ]; then gh issue comment "$N" -R "$GITHUB_REPOSITORY" -b "$MSG"; else gh issue create -R "$GITHUB_REPOSITORY" -t "$T" -b "$MSG"; fi
+
+      - name: 다시 성공하면 실패 알림 닫기
+        if: success() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="아이폰 빌드 실패"
+          for N in $(gh issue list -R "$GITHUB_REPOSITORY" -s open --search "\"$T\" in:title" --json number -q '.[].number'); do
+            gh issue close "$N" -R "$GITHUB_REPOSITORY" -c "브랜치 \`${GITHUB_REF_NAME}\` 커밋 ${GITHUB_SHA::7} 에서 다시 성공했어요."
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()

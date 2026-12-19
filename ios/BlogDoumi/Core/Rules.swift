@@ -47,12 +47,14 @@ enum Rules {
         ("제목키워드", "제목에 꼭 넣을 키워드", "쉼표로 구분"),
         ("영상필수", "영상 필수", "필수면 예"),
         ("금지사항", "가이드 금지 사항", "예) 다른 업체 언급 금지"),
-        ("계정태그", "인스타 계정 태그", "예) @pangyo_pasta (가이드에 있으면 채워져요)")]
+        ("계정태그", "인스타 계정 태그", "예) @pangyo_pasta (가이드에 있으면 채워져요)"),
+        ("필수첨부", "가이드 필수 첨부", "예) 지도, 배너 (올리기 창에서 넣었는지 체크해요)"),
+        ("사용기간", "써 본 기간", "예) 3개월 (알면 제목·소제목에 들어가요)")]
     static let BLOG_ONLY = ["최소글자수", "키워드횟수", "제목키워드"]
     static let SHOW: [(type: String, keys: [String])] = [
-        ("체험단", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "지도", "금지사항"]),
-        ("제품리뷰", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "금지사항"]),
-        ("쿠팡", ["쿠팡링크", "제공받은것"]),
+        ("체험단", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "필수첨부", "지도", "금지사항"]),
+        ("제품리뷰", ["소개", "마감일", "제공받은것", "필수키워드", "키워드횟수", "제목키워드", "필수해시태그", "최소사진수", "최소글자수", "영상필수", "필수첨부", "금지사항"]),
+        ("쿠팡", ["쿠팡링크", "사용기간", "제공받은것"]),
         ("내돈내산", ["지도", "필수키워드", "필수해시태그", "제공받은것"])]
     /// 분야 = 블로그 카테고리 (웹 AREAS·ALIAS·FOOD·PLACES, 카테고리안_V01.md)
     static let AREAS = ["맛집", "카페·디저트", "아기랑 맛집", "아이랑 갈 곳", "육아템", "육아 일상", "제품", "뷰티", "다이빙", "골프"]
@@ -182,6 +184,17 @@ enum Rules {
     // ---------- 글 상태 ----------
     static func isReels(_ p: Post) -> Bool { p.info["채널"] == "인스타" }
     static func both(_ p: Post) -> Bool { p.info["채널"] == "둘다" }
+    /// 3.6 S-02 주 1회 자동 백업 ('파일' 앱 › 나의 iPhone › 먹놀키 › 자동백업). 한 번도 안 했거나 7일 지났으면(시계가 뒤로 갔어도) 할 때
+    static let AUTO_BACKUP_DAYS = 7
+    static func autoBackupDue(last: Int?, now: Int) -> Bool {
+        guard let l = last, l > 0 else { return true }
+        return now - l >= AUTO_BACKUP_DAYS * 86_400_000 || now < l
+    }
+    /// 자동백업 폴더에서 지울 옛 파일 (이름에 날짜가 있어 이름순 = 날짜순). 최근 4개(약 한 달)만 남김. 다른 파일은 건드리지 않음
+    static func oldBackups(_ names: [String], keep: Int = 4) -> [String] {
+        let mine: [String] = names.filter { $0.hasPrefix("블로그도우미_백업_") && $0.hasSuffix(".json") }.sorted()
+        return Array(mine.dropLast(keep))
+    }
     /// 세부 칸 기본 펼침으로 바꾸기 (3.5, 한 번만): 예전 앱이 저장한 openFields=false 는 사용자가 고른 값이 아니라서
     /// 기본(nil = 펼침, 웹 openFields ?? true)으로 되돌린다. 바꾼 글 id 를 돌려준다 (updated 는 건드리지 않음)
     static func openFieldsDefault(_ posts: inout [Post]) -> [String] {
@@ -247,7 +260,17 @@ enum Rules {
         return Int(total.rounded(.toNearestOrAwayFromZero))
     }
 
-    static let CARD_SEC = 1.5   // 마지막 정보 카드 (릴스디벨롭안_V01, 웹 CARD_SEC)
+    // 전체 보기 사진 (릴스화면개선안_V01, 웹 wideOf·fitSub·FIT_Y·FIT_ZOOM). 720×1280 기준
+    static let FIT_Y = 0.47, FIT_ZOOM = 1.15   // 사진 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
+    /// 세로 3:4 보다 넓은 사진·영상(가로÷세로 > 0.8)은 꽉 채우면 절반 넘게 잘려서 전체 보기
+    static func wideOf(sw: Double, sh: Double) -> Bool { sw > 0 && sh > 0 && sw / sh > 0.8 }
+    /// 전체 보기 사진의 자막 높이(화면 비율): 사진 윗변 바로 위, 단 [광고] 표시 아래(24.5%)보다 위로는 안 올림
+    static func fitSub(sw: Double, sh: Double, w: Double = 720, h: Double = 1280) -> Double {
+        let top = FIT_Y - sh * w * FIT_ZOOM / sw / h / 2
+        return max(0.245, top - 0.05)
+    }
+
+    static let CARD_SEC = 2.2   // 마지막 정보 카드 (R-03: 1.5초는 다 읽기 전에 지나가서 2.2초, 웹 CARD_SEC)
 
     // 숫자 강조 조각 (웹 numParts): 숫자(5, 18,000, 7:30) + 단위 2글자까지. 끝 두 글자가 한글이고 마지막이 조사면 뺀다
     // → '5단계라' 는 '5단계' 만 노랑. (조각, 노랑?) 목록
@@ -286,7 +309,8 @@ enum Rules {
         return (done, now)
     }
 
-    static func trackNote(_ p: Post) -> String {   // 굵게 = **…**
+    static func trackNote(_ p: Post, now ms: Int = Int(Date().timeIntervalSince1970 * 1000)) -> String {   // 굵게 = **…**
+        if needViews(p, now: ms) { return "발행 7일이 지났어요 — [\(upTo(p))에 올리기] 창 맨 아래에 **조회수**를 적어 주세요" }   // G-01
         if let j = p.job {
             return "**\(JOB[j.kind] ?? "")**" + (j.msg.isEmpty ? "" : " — " + cutNote(j.msg))
         }
@@ -377,6 +401,31 @@ enum Rules {
         return "네이버 지도"
     }
 
+    static let BUY = "👉 가격 확인하기: "   // 쿠팡 링크 문구 (웹 BUY·서버 blog_draft.BUY 와 같게, W-05). 릴스 캡션은 '구매 링크' 그대로
+
+    /// 그림 글자(웹 \p{Extended_Pictographic})로 시작하는 소제목 줄인가. ✔ 로 시작하면 아님 (웹 isHead).
+    /// 안드로이드 Rules.kt isHead 와 같은 범위 (golden 으로 검사)
+    static func isHead(_ s: String) -> Bool {
+        guard let c = s.unicodeScalars.first, !s.hasPrefix("✔") else { return false }
+        let cp: UInt32 = c.value
+        let ranges: [ClosedRange<UInt32>] = [0x1F000...0x1FAFF, 0x2600...0x27BF, 0x23E9...0x23F3, 0x23F8...0x23FA,
+                                             0x2194...0x2199, 0x21A9...0x21AA, 0x2B05...0x2B07, 0x2B1B...0x2B1C, 0x25FB...0x25FE,
+                                             0x2934...0x2935, 0x231A...0x231B]
+        let singles: Set<UInt32> = [0xA9, 0xAE, 0x203C, 0x2049, 0x2122, 0x2139, 0x2328, 0x2388, 0x23CF, 0x24C2, 0x25AA, 0x25AB,
+                                    0x25B6, 0x25C0, 0x2B50, 0x2B55, 0x3030, 0x303D, 0x3297, 0x3299]
+        return singles.contains(cp) || ranges.contains { $0.contains(cp) }
+    }
+
+    /// 문단 첫 줄이 소제목이면 (소제목, 나머지) — 소제목은 사진 위 (웹 headOf, W-03)
+    static func headOf(_ t: String) -> (String, String) {
+        let u = t.unicodeScalars   // 글자(Character) 대신 코드포인트로 나눔: "\r\n" 도 웹 split('\n') 과 같게
+        let nl: String.UnicodeScalarView.Index? = u.firstIndex(of: "\n")
+        let f: String = jsTrim(String(String.UnicodeScalarView(u[..<(nl ?? u.endIndex)])))
+        guard isHead(f) else { return ("", t) }
+        let r: String = nl.map { String(String.UnicodeScalarView(u[u.index(after: $0)...])) } ?? ""
+        return (f, jsTrim(r))
+    }
+
     static func exportText(_ d: Draft) -> String {   // 표시 문구가 본문 첫 줄. 제목은 따로 복사
         var out: [String] = d.notice.isEmpty ? [] : d.notice + [""]
         var run: [(n: Int, kind: String)] = []
@@ -395,13 +444,17 @@ enum Rules {
                 run.append((n: n, kind: (m >= 1 && m <= d.media.count) ? d.media[m - 1].kind : "사진"))
             }
             if !b.text.isEmpty {
+                let has: Bool = (b.media ?? 0) != 0
+                let (hd, rest) = has ? headOf(b.text) : ("", b.text)
+                if !hd.isEmpty { out.append(hd); out.append("") }   // 소제목은 사진 위 (W-03)
                 flush()
-                if (b.media ?? 0) != 0, let c = b.cap, !c.isEmpty { out.append("▲ " + c) }   // 사진 설명은 사진 자리 바로 아래
-                out.append(b.text); out.append("")
+                if has, let c = b.cap, !c.isEmpty { out.append("▲ " + c) }   // 사진 설명은 사진 자리 바로 아래
+                if !rest.isEmpty { out.append(rest); out.append("") }
+                if let l = d.link, !l.isEmpty, b.text.hasPrefix("✅") { out.append(BUY + l); out.append("") }   // 쿠팡 링크: 한눈에 정리 아래 + 글 끝 (W-05)
             }
         }
         flush()
-        if let l = d.link, !l.isEmpty { out.append("구매 링크: " + l); out.append("") }
+        if let l = d.link, !l.isEmpty { out.append(BUY + l); out.append("") }
         if let p = d.place, !p.isEmpty { out.append("📍 위치: " + p); out.append("") }
         if let m = d.map, !m.isEmpty { out.append("🗺️ " + mapLabel(d) + ": " + m); out.append("") }
         out.append(d.hashtags.joined(separator: " "))
@@ -417,7 +470,7 @@ enum Rules {
         var end = false
     }
 
-    /// P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(구매 링크·위치·지도·해시태그). 내용은 exportText 와 같다
+    /// P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(가격 확인하기·위치·지도·해시태그). 내용은 exportText 와 같다
     static func pieces(_ d: Draft) -> [Piece] {
         var out: [Piece] = [Piece(text: d.title, title: true)]
         var run: [Int] = []
@@ -430,12 +483,19 @@ enum Rules {
                 run.append(n)
             }
             if !b.text.isEmpty {
-                out.append(Piece(photos: run, cap: m != 0 ? (b.cap ?? "") : "", text: head + b.text))
+                let (hd, rest) = m != 0 ? headOf(b.text) : ("", b.text)
+                if !hd.isEmpty, let li = out.indices.last, !out[li].title {
+                    out[li].text += "\n\n" + hd   // 소제목은 사진 위: 앞 조각 끝에 붙여 사진보다 먼저 붙여넣게 (W-03)
+                } else if !hd.isEmpty {
+                    out.append(Piece(text: head + hd)); head = ""
+                }
+                out.append(Piece(photos: run, cap: m != 0 ? (b.cap ?? "") : "", text: head + rest))
                 run = []; head = ""
+                if let l = d.link, !l.isEmpty, b.text.hasPrefix("✅"), let li = out.indices.last { out[li].text += "\n\n" + BUY + l }
             }
         }
         var tail: [String] = []
-        if let l = d.link, !l.isEmpty { tail.append("구매 링크: " + l) }
+        if let l = d.link, !l.isEmpty { tail.append(BUY + l) }
         if let pl = d.place, !pl.isEmpty { tail.append("📍 위치: " + pl) }
         if let m = d.map, !m.isEmpty { tail.append("🗺️ " + mapLabel(d) + ": " + m) }
         let tags: String = d.hashtags.joined(separator: " ")
@@ -453,8 +513,19 @@ enum Rules {
     }
 
     static func exportCaption(_ d: Draft) -> String {   // 표시 문구가 캡션 첫 줄 ('더 보기' 전)
-        var lines = d.notice
-        if let c = d.caption { lines.append(c) }
+        // 표시 문구가 한 줄이고 캡션 첫 줄이 있으면 '[광고] … · 핵심 한 줄' 로 합침 (60자 이하일 때만, 웹 T4·R-01)
+        let cu = (d.caption ?? "").unicodeScalars
+        let nl: String.UnicodeScalarView.Index? = cu.firstIndex(of: "\n")
+        let first: String = jsTrim(String(String.UnicodeScalarView(cu[..<(nl ?? cu.endIndex)])))
+        let rest: String = nl.map { String(String.UnicodeScalarView(cu[cu.index(after: $0)...])) } ?? ""
+        let lead: String = d.notice.count == 1 && !first.isEmpty ? d.notice[0] + " · " + first : ""
+        var lines: [String]
+        if !lead.isEmpty && lead.utf16.count <= 60 {
+            lines = [lead, rest]
+        } else {
+            lines = d.notice
+            if let c = d.caption { lines.append(c) }
+        }
         lines.append("")
         if let a = d.account { lines.append(a) }
         if let p = d.place { lines.append(p.isEmpty ? "" : "📍 위치: " + p) }
@@ -573,12 +644,136 @@ enum Rules {
     }
 
     /// 서버로 보내는 info (저장 안 함). mine = 내 예전 글에서 배운 말투 (웹 내글말투, 서버가 블로그에만 씀)
-    static func infoFor(_ p: Post, style: [String], mine: String = "") -> Info {
+    static func infoFor(_ p: Post, style: [String], mine: String = "", insta: String = "") -> Info {
         var i = p.info
         i["한줄평"] = feeling(p)
         i["말투"] = style.joined(separator: ", ")
         i["내글말투"] = mine
+        i["방문일"] = p.media.map { $0.t }.filter { !$0.isEmpty }.sorted().first ?? ""   // 가장 이른 사진 촬영 시각 → '…방문 기준' (B-03)
+        i["내인스타"] = insta   // 블로그 글 끝 인스타 안내 줄 (G-04, 꺼 두면 빈칸)
         return i
+    }
+
+    // ---------- 8.5 묶음: 필수 첨부·발행 리듬·월간 돌아보기·포트폴리오·결과 보고 (웹 app.js 와 글자까지 같게, golden 으로 검사) ----------
+    /// 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이, 웹 kst)
+    static func kst(_ ms: Int) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date(timeIntervalSince1970: Double(ms + 32_400_000) / 1000))
+    }
+
+    /// 가이드 칸 값이 '예'인가 (웹 yesOf: 빈칸·아니오·없음·해당 없음·-·x 는 아님)
+    static func yesOf(_ v: String) -> Bool {
+        let t = jsTrim(v)
+        return !t.isEmpty && t.range(of: "^(아니|없|해당\\s*없|-|x$)", options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
+    /// 가이드 필수 첨부 (B-04): '필수첨부' 칸을 , ， 、 · / 와 '및' 으로 나누고 영상 필수면 '영상'. 겹치면 하나만
+    static func attachList(_ i: Info) -> [String] {
+        let src: String = i["필수첨부"]
+        var parts: [String] = []
+        if let re = try? NSRegularExpression(pattern: "\\s*[,，、·/]\\s*|\\s+및\\s+") {
+            let ns = src as NSString
+            var last = 0
+            for m in re.matches(in: src, range: NSRange(location: 0, length: ns.length)) {
+                parts.append(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+                last = m.range.location + m.range.length
+            }
+            parts.append(ns.substring(from: last))
+        }
+        var out: [String] = []
+        for x in parts.map(jsTrim) + (yesOf(i["영상필수"]) ? ["영상"] : []) where !x.isEmpty && !out.contains(x) { out.append(x) }
+        return out
+    }
+
+    static func published(_ p: Post) -> Bool { !p.url.isEmpty && (p.doneAt ?? 0) != 0 }
+    private static func kstDay(_ ms: Int) -> Int { Int((Double(ms + 32_400_000) / 86_400_000).rounded(.down)) }
+
+    struct Rhythm: Equatable {
+        var week: Int                 // 이번 주(월요일부터, 한국 날짜) 발행 수
+        var last: [String: String]    // 분야 → 마지막 발행일
+        var gap: Int?                 // 마지막 발행 뒤 지난 날 (발행 글이 없으면 nil)
+        var warn: Bool                // 14일 이상 비었음
+    }
+    /// G-02 발행 리듬 (웹 rhythm)
+    static func rhythm(_ list: [Post], now: Int) -> Rhythm {
+        let today = kstDay(now), monday = today - (today + 3) % 7
+        let pub = list.filter(published)
+        var last: [String: Int] = [:]
+        for p in pub {
+            let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info), t = p.doneAt ?? 0
+            if t > (last[a] ?? 0) { last[a] = t }
+        }
+        let latest: Int = pub.map { $0.doneAt ?? 0 }.max() ?? 0
+        let gap: Int? = latest != 0 ? today - kstDay(latest) : nil
+        return Rhythm(week: pub.filter { kstDay($0.doneAt ?? 0) >= monday }.count,
+                      last: last.mapValues(kst), gap: gap, warn: (gap ?? 0) >= 14)
+    }
+
+    struct MonthRow: Equatable { var area: String; var n: Int; var views: Int }
+    struct Monthly: Equatable {
+        var rows: [MonthRow]          // 그달 처음 나온 분야 순서
+        var n: Int, views: Int, coupang: Int, apply: Int, picked: Int
+        var rate: Int?                // 선정률 % (신청이 0 이면 nil)
+        var focus: String             // 다음 달 집중 분야 한 줄
+    }
+    private static func jsNum(_ s: String?) -> Int {   // 웹 +v || 0
+        guard let s = s, let d = Double(jsTrim(s)), d.isFinite else { return 0 }
+        return Int(d)
+    }
+    /// G-05 월간 돌아보기 (웹 monthly). extra = 직접 적은 {coupang, apply, picked}, ym = 'YYYY-MM'
+    static func monthly(_ list: [Post], extra: [String: String]?, ym: String) -> Monthly {
+        var rows: [MonthRow] = []
+        for p in list where published(p) && kst(p.doneAt ?? 0).hasPrefix(ym + "-") {
+            let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info), v = p.stats?.views ?? 0
+            if let k = rows.firstIndex(where: { $0.area == a }) { rows[k].n += 1; rows[k].views += v }
+            else { rows.append(MonthRow(area: a, n: 1, views: v)) }
+        }
+        var best: MonthRow? = nil   // 글당 조회수가 가장 높은 분야 (같으면 먼저 나온 것)
+        for r in rows where r.views != 0 {
+            if let b = best, Double(r.views) / Double(r.n) <= Double(b.views) / Double(b.n) { continue }
+            best = r
+        }
+        let n = rows.reduce(0) { $0 + $1.n }, views = rows.reduce(0) { $0 + $1.views }
+        let apply = jsNum(extra?["apply"]), picked = jsNum(extra?["picked"])
+        let focus: String = best.map { "다음 달은 글당 조회수가 가장 높은 '\($0.area)' 분야를 한 편 더 써 보세요" }
+            ?? (n > 0 ? "발행 7일 뒤 조회수를 적으면 잘 되는 분야를 골라 드려요" : "이번 달 발행한 글이 아직 없어요")
+        return Monthly(rows: rows, n: n, views: views, coupang: jsNum(extra?["coupang"]), apply: apply, picked: picked,
+                       rate: apply != 0 ? Int((Double(picked) / Double(apply) * 100).rounded()) : nil, focus: focus)
+    }
+
+    /// G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개, 웹 portfolio)
+    static func portfolio(_ list: [Post]) -> String {
+        let pub = list.enumerated().filter { !$0.element.url.isEmpty }
+            .sorted { ($0.element.doneAt ?? 0) != ($1.element.doneAt ?? 0) ? ($0.element.doneAt ?? 0) > ($1.element.doneAt ?? 0) : $0.offset < $1.offset }
+            .prefix(10).map { $0.element }
+        let rows: [String] = pub.map { (p: Post) -> String in
+            let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info)
+            let t: String = !(p.draft?.title ?? "").isEmpty ? (p.draft?.title ?? "") : p.info["대상"]
+            let v: String = (p.stats?.views ?? 0) != 0 ? " (조회 \(p.stats?.views ?? 0))" : ""
+            return "- \(a) · \(t)\(v)\n  \(p.url)"
+        }
+        return (["[최근 리뷰]"] + rows).joined(separator: "\n")
+    }
+
+    /// G-03 업체에 보내는 결과 보고 문구 (보내기는 직접, 웹 resultReport)
+    static func resultReport(_ p: Post) -> String {
+        let plat: String = p.info["플랫폼"]
+        var lines: [String] = ["안녕하세요. \(plat.isEmpty ? "" : plat + " ")체험단으로 \(p.info["대상"]) 리뷰를 발행했어요.", "글 주소: \(p.url)"]
+        if let t = p.doneAt, t != 0 { lines.append("발행일: " + kst(t)) }
+        if let v = p.stats?.views, v != 0 {
+            lines.append("조회수: \(v)" + ((p.stats?.at ?? 0) != 0 ? " (\(kst(p.stats?.at ?? 0)) 기준)" : ""))
+        }
+        lines.append("좋은 기회 주셔서 감사합니다.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// 발행 7일이 지났는데 조회수를 안 적은 글 (G-01, 웹 needViews)
+    static func needViews(_ p: Post, now: Int) -> Bool {
+        published(p) && now - (p.doneAt ?? 0) > 7 * 86_400_000 && (p.stats?.views ?? 0) == 0
     }
 
     // ---------- 가이드 결과로 칸 채우기 (화면명세 4장 finish guide) ----------
