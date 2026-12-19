@@ -1,0 +1,34 @@
+{
+ "name": "먹놀키",
+ "identifier": "com.blogdoumi.source",
+ "subtitle": "먹놀키 업데이트",
+ "sourceURL": "https://raw.githubusercontent.com/cohpd123-code/blog-help/main/app/sidestore.json",
+ "iconURL": "https://raw.githubusercontent.com/cohpd123-code/blog-help/main/ios/BlogDoumi/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+ "apps": [
+  {
+   "name": "먹놀키",
+   "bundleIdentifier": "com.blogdoumi.app",
+   "developerName": "먹놀키",
+   "subtitle": "블로그·릴스 초안 도우미",
+   "localizedDescription": "사진과 체험단 가이드로 네이버 블로그·인스타 릴스 초안을 만드는 개인용 앱",
+   "iconURL": "https://raw.githubusercontent.com/cohpd123-code/blog-help/main/ios/BlogDoumi/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+   "tintColor": "1d1f1c",
+   "versions": [
+    {
+     "version": "3.4",
+     "buildVersion": "2",
+     "date": "2026-12-19T16:43:31+09:00",
+     "localizedDescription": "앱 안에서 바로 업데이트 (안드로이드 [업데이트], 아이폰 SideStore)\n[한 조각씩 붙이기]로 사진·문단을 차례로 네이버에 붙여넣기\n[모두 고치기] 한 번으로 고칠 것 정리\n내 말투 배우기: 예전 블로그 글로 내 말투를 배워 초안에 반영\n초안 완료·마감 알림, 지운 글 8초 안에 되돌리기\n보안 강화 (로그인 정보 암호화 저장)",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.4/BlogDoumi.ipa",
+     "size": 1328352,
+     "minOSVersion": "17.0"
+    }
+   ],
+   "appPermissions": {
+    "entitlements": [],
+    "privacy": {}
+   }
+  }
+ ],
+ "news": []
+}

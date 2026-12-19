@@ -465,7 +465,7 @@ const JOB = { draft: '초안 쓰는 중', revise: '고치는 중', guide: '가�
 const DATA_NOTE = '무료 제미나이로 보내는 사진과 글(느낀 점, 붙여넣은 가이드)은 구글이 서비스 개선에 쓰고 사람이 볼 수도 있어요. 얼굴·영수증·집 안 사진, 연락처·주소 같은 개인정보는 빼 주세요.';
 const MAX_B64 = 15_000_000;
 const BUSY_OK = new Set(['open', 'back', 'new', 'tab', 'ship', 'copyText', 'copyTitle', 'piece', 'pieceGo', 'savePhotos', 'blk', 'pick', 'msel', 'delete',
-  'pasteUrl', 'saveUrl', 'copyUrl', 'backup', 'restore']);
+  'pasteUrl', 'saveUrl', 'copyUrl', 'backup', 'restore', 'myStyle', 'myStyleSave', 'myStyleOff']);
 const NAVER_URL = /^https?:\/\/((m\.)?blog\.naver\.com|naver\.me)\//;
 const INSTA_URL = /^https?:\/\/(www\.)?instagram\.com\//;
 
@@ -575,7 +575,7 @@ function learnStyle(p, q) {
   if (!g) return;
   const all = styles(); (all[styleKey(p)] ||= {})[g] = q; localStorage.style = JSON.stringify(all);
 }
-const infoFor = p => ({ ...p.info, 한줄평: feeling(p), 말투: styleOf(p).join(', ') });
+const infoFor = p => ({ ...p.info, 한줄평: feeling(p), 말투: styleOf(p).join(', '), 내글말투: localStorage.myStyle || '' });   // 내글말투: 내 예전 블로그 글에서 배운 문장 말투 (서버가 블로그에만 씀)
 const titleOf = p => p.draft?.title || p.info.대상 || '이름 없는 글';
 const upTo = p => (p.draft?.kind || (isReels(p) ? 'reels' : 'blog')) === 'reels' ? '인스타' : '네이버';   // 올리기 버튼·창 이름 (P1-5: '옮기기' 대신)
 const needPhotos = p => Math.max(0, num(p.info.최소사진수) - p.media.length);
@@ -591,11 +591,12 @@ function track(p) {
   return `<ol class="track ${p.job ? 'running' : ''} t-${TC[p.info.유형] || 'exp'}" aria-label="진행 상황">${STEPS.map((s, i) =>
     `<li class="${i === now ? 'now' : done[i] ? 'done' : ''}"${i === now ? ' aria-current="step"' : ''}><i></i>${s}</li>`).join('')}</ol>`;
 }
+const fixable = w => w.map(s => (s.match(/'([^']+)'라고 요청/) || [])[1]).filter(Boolean);   // [모두 고치기]로 AI 가 고칠 수 있는 요청
 function trackNote(p) {
   if (p.job) return `<b>${JOB[p.job.kind]}</b>${p.job.msg ? ' — ' + h(p.job.msg.replace(/\s*—.*$/, '')) : ''}`;
-  const { now } = steps(p), w = (p.warns || []).length;
+  const { now } = steps(p), w = (p.warns || []).length, r = fixable(p.warns || []).length;
   return ['느낀 점을 체크해 주세요', '사진을 골라 주세요', '초안을 만들 차례예요',
-    `고칠 것 <b>${w}건</b> — [모두 고치기] 한 번이면 돼요`, `오른쪽 위 [${upTo(p)}에 올리기]를 누를 차례예요`,
+    `고칠 것 <b>${w}건</b> — ` + (r === w ? '[모두 고치기] 한 번이면 돼요' : r ? `${r}건은 [모두 고치기], ${w - r}건은 직접` : '항목 옆 버튼으로 직접 해 주세요'), `오른쪽 위 [${upTo(p)}에 올리기]를 누를 차례예요`,
     p.draft?.kind === 'reels' ? '게시했으면 [인스타에 올리기] → <b>⑤ 릴스 주소</b>에 넣어 주세요' : '발행했으면 [네이버에 올리기] → <b>④ 글 주소</b>에 넣어 주세요'][now] ?? (GUIDE.has(p.info.유형) ? '<b>발행 완료</b> — 체험단 사이트에 글 주소를 제출하세요' : '<b>발행 완료</b>');
 }
 function progress(p) {   // 목록 카드: "4/6 검사" 글자 + 막대 하나 (P1-6, 색만으로 알리지 않게). 마감은 위 띠의 배지로만
@@ -634,7 +635,8 @@ function renderSide() {
     <div class="backup">
       <div class="row"><button class="btn small" data-act="backup" ${posts.length ? '' : 'disabled'}>${ic('down')}백업 받기</button>
         <button class="btn small" data-act="restore">불러오기</button>
-        <button class="btn small" data-act="igSetup">${localStorage.igUser ? '인스타 @' + h(localStorage.igUser) : '인스타 연결'}</button></div>
+        <button class="btn small" data-act="igSetup">${localStorage.igUser ? '인스타 @' + h(localStorage.igUser) : '인스타 연결'}</button>
+        <button class="btn small" data-act="myStyle">${localStorage.myStyle ? '내 말투 ✓' : '내 말투 배우기'}</button></div>
       <p class="hint">글은 이 기기 브라우저에만 있어요. 가끔 백업 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.
       ${ios && !navigator.standalone ? '<br><b>아이폰은 꼭 [공유 → 홈 화면에 추가]로 쓰세요.</b> 안 하면 오래 안 쓸 때 글이 지워질 수 있어요.' : ''}</p>
     </div>
@@ -715,6 +717,7 @@ ${W ? '</div><div class="col">' : ''}
       <p class="hint">아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.</p>
       ${questions(p).map(([q, ex], k) => `<div class="field"><label for="qa${k}">${h(q)}</label><input id="qa${k}" data-q="${h(q)}" value="${h((p.info.답 || {})[q])}" placeholder="${h(ex)}" enterkeyhint="next"></div>`).join('')}
     </div>
+    ${localStorage.myStyle && !isReels(p) ? `<p class="hint">내 예전 글에서 배운 말투로 써요. <button class="btn text" data-act="myStyle">보기·바꾸기</button></p>` : ''}
     ${styleOf(p).length ? `<p class="hint">기억한 내 말투: <b>${h(styleOf(p).join(' · '))}</b> — 초안을 처음부터 이렇게 써요. <button class="btn text" data-act="forgetStyle">잊기</button></p>` : ''}
   </div></section>
 
@@ -744,7 +747,7 @@ ${W ? '</div><div class="col">' : ''}
 function draftPane(p) {
   const d = p.draft, w = p.warns || [], reel = d.kind === 'reels';
   const swap = reel !== isReels(p) ? `<div class="notebox">올릴 곳을 ${isReels(p) ? '인스타' : '블로그'}로 바꾸셨어요. 지금 초안은 ${reel ? '인스타 릴스예요' : '블로그 글이에요'}.<button class="btn small" data-act="redraft">${isReels(p) ? '릴스로' : '블로그 글로'} 다시 만들기</button></div>` : '';
-  const reqs = w.map(s => (s.match(/'([^']+)'라고 요청/) || [])[1]).filter(Boolean);
+  const reqs = fixable(w);
   const asks = [...new Set([...(d.title + ' ' + (d.caption || '') + ' ' + d.blocks.map(b => b.text).join(' ')).matchAll(/\[확인 필요:?\s*([^\]]*)\]/g)].map(m => m[1].trim()))];
   // P1-2 고치는 길 하나로: AI 가 고칠 수 있는 경고는 맨 위 [모두 고치기] 하나로 (경고마다 요청 버튼 없음). 직접 할 일(질문 답·사진·칸)만 경고 옆에
   const warnBox = w.length ? `<section class="sheet warns" role="alert"><div class="band t-warn">올리기 전에 고칠 것 ${w.length}건</div>${reqs.length ? `<div class="all"><button class="btn primary wide" data-act="ask" data-q="${h(reqs.join(' / '))}">${ic('check')}모두 고치기${reqs.length > 1 ? ` (${reqs.length}건)` : ''}</button></div>` : ''}<ul>${w.map(s => {
@@ -1157,6 +1160,28 @@ async function igRefresh() {
   if (!localStorage.igToken || Date.now() - (+localStorage.igAt || 0) < 7 * 864e5) return;
   try { const r = await api('/api/ig/me', { token: localStorage.igToken, refresh: true }); if (r.token) { localStorage.igToken = r.token; localStorage.igAt = Date.now(); } localStorage.igUser = r.username; } catch {}
 }
+// 내 예전 블로그 글로 말투 배우기: 글을 붙여넣으면 서버가 문장 말투(어미·문장 길이·말버릇)만 뽑아 이 기기에 저장 → 블로그 초안마다 '내글말투'로 보냄
+function myStyle() {
+  const on = localStorage.myStyle || '';
+  $('#ig').innerHTML = `<form method="dialog"><div class="band">내 말투 배우기</div><div class="ig-body">
+    <p>내 네이버 블로그 글을 2~3개 붙여넣으면 어미·문장 길이·자주 쓰는 말을 배워, 블로그 초안을 처음부터 내 말투로 써요. 글 내용은 가져오지 않고 말투만 배워요.</p>
+    <div class="mini"><p>네이버 블로그 앱에서 내 글을 열고 본문을 길게 눌러 <b>전체 선택 → 복사</b></p><p>아래 칸에 붙여넣기. 다른 글도 이어서 붙여넣으면 더 정확해요</p></div>
+    ${on ? `<p class="filled">지금 배운 말투: ${h(on)}</p>` : ''}
+    <div class="field"><label for="myIn">내 예전 글</label><textarea id="myIn" rows="6" placeholder="여기에 길게 눌러 붙여넣기"></textarea></div>
+    <p class="hint">무료 제미나이로 한 번 읽어요 (5~20초). 얼굴·연락처 같은 개인정보가 든 글은 빼 주세요.</p></div>
+    <div class="dlg-foot">${on ? '<button type="button" class="btn text" data-act="myStyleOff">잊기</button>' : ''}<button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="myStyleSave">말투 배우기</button></div></form>`;
+  $('#ig').showModal();
+}
+async function myStyleSave(el) {
+  const text = $('#myIn').value.trim();
+  if (text.length < 300) return toast('글을 300자 넘게 붙여넣어 주세요 (글 2~3개면 더 정확해요)', 4000);
+  el.disabled = true; el.textContent = '배우는 중…';
+  try {
+    const r = await api('/api/mystyle', { text });
+    localStorage.myStyle = r.style; $('#ig').close(); render();
+    toast('내 말투를 배웠어요 · 다음 블로그 초안부터 이렇게 써요', 5000);
+  } catch (e) { toast(e.message, 6000); el.disabled = false; el.textContent = '말투 배우기'; }
+}
 function igSetup() {
   const on = !!localStorage.igToken;
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">인스타 연결</div><div class="ig-body">
@@ -1517,6 +1542,9 @@ document.addEventListener('click', async e => {
   else if (act === 'submit') { await copy(p.url); toast('글 주소를 복사했어요 · 체험단 사이트에서 [리뷰 등록]에 붙여넣으세요', 6000); }
   else if (act === 'igSetup') igSetup();
   else if (act === 'igSave') await igSave(el);
+  else if (act === 'myStyle') myStyle();
+  else if (act === 'myStyleSave') await myStyleSave(el);
+  else if (act === 'myStyleOff') { localStorage.removeItem('myStyle'); $('#ig').close(); render(); toast('배운 말투를 지웠어요'); }
   else if (act === 'igOff') { ['igToken', 'igUser', 'igAt'].forEach(k => localStorage.removeItem(k)); $('#ig').close(); renderSide(); p && $('#ship').open && shipDialog(p); toast('인스타 연결을 끊었어요'); }
   else if (act === 'igReview') await igReview(p, el);
   else if (act === 'igPost') await igPost(p, el);
