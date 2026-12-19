@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "3.4",
-     "buildVersion": "2",
-     "date": "2026-12-19T16:43:31+09:00",
-     "localizedDescription": "앱 안에서 바로 업데이트 (안드로이드 [업데이트], 아이폰 SideStore)\n[한 조각씩 붙이기]로 사진·문단을 차례로 네이버에 붙여넣기\n[모두 고치기] 한 번으로 고칠 것 정리\n내 말투 배우기: 예전 블로그 글로 내 말투를 배워 초안에 반영\n초안 완료·마감 알림, 지운 글 8초 안에 되돌리기\n보안 강화 (로그인 정보 암호화 저장)",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.4/BlogDoumi.ipa",
-     "size": 1328352,
+     "version": "3.5",
+     "buildVersion": "3",
+     "date": "2026-12-19T17:17:58+09:00",
+     "localizedDescription": "[새 글 쓰기]: 글을 먼저 열고 사진 칸의 '사진·영상 고르기'로 사진 고르기\n정보 탭 정리: 올릴 곳·글 종류 칸이 맨 위(기본 펼침), 사진과 가게·가이드를 한 카드로\n'질문에 답하면 글이 길어져요' 카드를 따로",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.5/BlogDoumi.ipa",
+     "size": 1341763,
      "minOSVersion": "17.0"
     }
    ],
