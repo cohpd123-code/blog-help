@@ -71,8 +71,8 @@ const QUICK = ['더 길게 써 줘', '더 짧게 줄여 줘', '말투를 더 친
 const JOB = { draft: '초안 쓰는 중', revise: '고치는 중', guide: '가이드 읽는 중' };
 const DATA_NOTE = '무료 제미나이로 보내는 사진과 글(느낀 점, 붙여넣은 가이드)은 구글이 서비스 개선에 쓰고 사람이 볼 수도 있어요. 얼굴·영수증·집 안 사진, 연락처·주소 같은 개인정보는 빼 주세요.';
 const MAX_B64 = 15_000_000;
-const BUSY_OK = new Set(['open', 'back', 'new', 'tab', 'ship', 'copyText', 'copyTitle', 'piece', 'pieceGo', 'savePhotos', 'blk', 'pick', 'msel', 'delete',
-  'pasteUrl', 'saveUrl', 'copyUrl', 'backup', 'restore', 'myStyle', 'myStyleSave', 'myStyleOff']);
+const BUSY_OK = new Set(['open', 'back', 'new', 'tab', 'ship', 'copyText', 'copyTitle', 'piece', 'pieceGo', 'savePhotos', 'blk', 'pick', 'msel', 'delete', 'pickMode', 'pickOne', 'pickAll', 'pickTrash', 'untrash', 'purge', 'purgeAll',
+  'pasteUrl', 'saveUrl', 'copyUrl', 'backup', 'restore', 'myStyle', 'myStyleSave', 'myStyleOff', 'acct', 'acctMode', 'acctClose', 'acctRe', 'logout', 'syncNow', 'admin']);
 const NAVER_URL = /^https?:\/\/((m\.)?blog\.naver\.com|naver\.me)\//;
 const INSTA_URL = /^https?:\/\/(www\.)?instagram\.com\//;
 
@@ -125,6 +125,7 @@ const dbPut = p => store('readwrite', s => s.put(p));
 const dbDel = id => store('readwrite', s => s.delete(id));
 async function save(p) {
   p.updated = Date.now();
+  syncMark(p);   // 기기 간 동기화: 내용이 바뀌었으면 3초 뒤 내 계정으로 보낸다 (sync.js)
   const { _t, _reel, _reelOf, _igw, ...rec } = p;   // 타이머 번호·만든 영상은 저장하지 않음
   try { await dbPut(rec); } catch (e) { toast('기기 저장 공간이 부족해요. 끝난 글을 지워 주세요', 5000); }
 }
@@ -133,10 +134,15 @@ const saveSoon = p => { clearTimeout(p._t); p._t = setTimeout(() => save(p), 400
 // ---------- 서버 ----------
 async function api(url, body) {
   let r;
-  try { r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+  const hd = auth ? { Authorization: 'Bearer ' + await sbTok() } : {};   // 수파베이스 로그인(승인 회원)이면 서버 비밀번호 없이 통과 (설계 결정 5)
+  try { r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', ...hd }, body: JSON.stringify(body) } : { headers: hd }); }
   catch { throw Object.assign(new Error('인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.'), { status: 0 }); }
   let j = {}; try { j = await r.json(); } catch {}
-  if (r.status === 401 && j.error === 'login') { showLogin(); throw Object.assign(new Error('비밀번호를 넣어 주세요'), { status: 401 }); }
+  if (r.status === 401 && j.error === 'login') {
+    if (j.sync) SB = j.sync;
+    showLogin(j.reason === 'pending' ? 'wait' : null);
+    throw Object.assign(new Error(j.reason === 'pending' ? '관리자가 가입을 승인하면 쓸 수 있어요' : '로그인해 주세요'), { status: 401 });
+  }
   if (!r.ok) throw Object.assign(new Error(j.error || `서버 오류(${r.status})예요. 잠시 뒤 다시 눌러 주세요.`), { status: r.status });
   return j;
 }
@@ -157,6 +163,7 @@ function draw(src, w, hgt, side, q) {
 }
 const timeout = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error('timeout'); })]);
 async function still(m, side, q) {
+  if (!m.blob && m.thumb) { const b = await bitmap(await (await fetch(m.thumb)).blob()); return draw(b, b.width, b.height, side, q); }   // 다른 기기 사진이 지워졌으면 썸네일로
   if (m.kind === '사진') { const b = await bitmap(m.blob); return draw(b, b.width, b.height, side, q); }
   const v = document.createElement('video'), url = URL.createObjectURL(m.blob);
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
@@ -180,10 +187,12 @@ async function shotTime(f) {
   return `${d.getFullYear()}:${pad(d.getMonth() + 1)}:${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 const urls = new Map();
-const urlOf = m => { if (!urls.has(m.id)) urls.set(m.id, URL.createObjectURL(m.blob)); return urls.get(m.id); };
+const urlOf = m => { if (!m.blob) return ''; if (!urls.has(m.id)) urls.set(m.id, URL.createObjectURL(m.blob)); return urls.get(m.id); };
 
 // ---------- 상태 ----------
 let posts = [], cur = null, tab = 'info', sel = null, mSel = null, view = null, perfYm = null;   // view 'perf' = 성과 페이지
+let trash = [], picking = false, picked = new Set();   // 휴지통 (2일 뒤 자동 삭제) · 목록에서 골라 지우기
+const TRASH_MS = 2 * 864e5;
 // 내 말투: 고치기에서 쓴 방향 버튼(길이·말투·자막·첫 장면)을 채널별로 기억해 다음 초안부터 처음부터 반영
 const STYLE = { 길이: ['더 길게 써 줘', '더 짧게 줄여 줘'], 말투: ['말투를 더 친근하게', '더 담백하게'], 자막: ['자막을 더 짧게'], 첫장면: ['첫 장면을 더 강하게'] };
 const styleKey = p => isReels(p) ? 'reels' : 'blog';
@@ -237,31 +246,33 @@ function byDeadline(a, b) {   // 마감 가까운 순, 마감일 없는 글은 �
 
 // ---------- 그리기 ----------
 function render() {
-  document.body.classList.toggle('in-post', !!cur || view === 'perf');
+  document.body.classList.toggle('in-post', !!cur || view === 'perf' || view === 'admin');
   renderSide(); renderMain();
 }
 function renderSide() {
   $('#side').innerHTML = `
-  <header class="bar"><span class="brand">블로그도우미<small>리뷰 초안</small></span><button class="help" data-act="tour">따라하기</button><a class="help" href="/guide">사용법</a></header>
+  <header class="bar"><span class="brand">먹놀키 헬퍼<small>리뷰 초안</small></span><button class="help" data-act="tour">따라하기</button><a class="help" href="/guide">사용법</a></header>
   <div class="side-body">
+    ${syncLineHtml()}
     <button class="btn primary wide" data-act="new">${ic('plus')}새 글 쓰기</button>
     ${rhythmHtml()}
-    ${posts.length ? listHtml() : `
+    ${posts.length ? listHtml() + pickBar() : `
     <div class="waybill sample" aria-label="견본">
       <span class="band t-sample"><span>견본</span></span>
       <span class="cells"><span class="cell"><span class="k">가게·제품</span><span class="v">사진을 고르면 시작돼요</span></span>
       <span class="cell"><span class="k">사진</span><span class="v">0장</span></span></span>
       <span class="prog" aria-hidden="true"><span>1/${STEPS.length} ${STEPS[0]}</span><i><b style="width:0"></b></i></span>
-      <p class="sample-how">사진 고르기 → 느낀 점 체크 → 초안 만들기. 글은 이 기기에만 보관돼요.</p>
+      <p class="sample-how">사진 고르기 → 느낀 점 체크 → 초안 만들기. ${canSync() ? '글은 내 계정에 보관돼 다른 기기에서도 보여요.' : '글은 이 기기에만 보관돼요.'}</p>
     </div>`}
+    ${trashHtml()}
     <div class="backup">
       <div class="row"><button class="btn small" data-act="backup" ${posts.length ? '' : 'disabled'}>${ic('down')}백업 받기</button>
         <button class="btn small" data-act="restore">불러오기</button>
         <button class="btn small" data-act="perf">성과 보기</button>
         <button class="btn small" data-act="igSetup">${localStorage.igUser ? '인스타 @' + h(localStorage.igUser) : '인스타 연결'}</button>
         <button class="btn small" data-act="myStyle">${localStorage.myStyle ? '내 말투 ✓' : '내 말투 배우기'}</button>
-        <button class="btn small" data-act="myInsta">${localStorage.myInsta ? '글 끝 ' + h(localStorage.myInsta) : '글 끝 인스타 안내'}</button></div>
-      <p class="hint">글은 이 기기 브라우저에만 있어요. 가끔 백업 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.
+        <button class="btn small" data-act="myInsta">${localStorage.myInsta ? '글 끝 ' + h(localStorage.myInsta) : '글 끝 인스타 안내'}</button>${acctBtns()}</div>
+      <p class="hint">${storeHint()}
       ${ios && !navigator.standalone ? '<br><b>아이폰은 꼭 [공유 → 홈 화면에 추가]로 쓰세요.</b> 안 하면 오래 안 쓸 때 글이 지워질 수 있어요.' : ''}</p>
     </div>
   </div>`;
@@ -275,12 +286,43 @@ function rhythmHtml() {   // G-02: 발행한 글이 있을 때만
 }
 function listHtml() {
   const doing = posts.filter(p => !p.url).sort(byDeadline), done = posts.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  return `${doing.length ? `<p class="sec"><span>진행 중</span><span>${doing.length}</span></p><ul class="list">${doing.map(card).join('')}</ul>` : ''}
-    ${done.length ? `<details ${doing.length ? '' : 'open'}><summary class="sec">발행 완료 ${done.length}</summary><ul class="list" style="margin-top:10px">${done.map(card).join('')}</ul></details>` : ''}`;
+  const scope = doing.length ? doing : done, allOn = scope.length && scope.every(x => picked.has(x.id));
+  const pickBtn = picking ? `<button class="btn small" data-act="pickAll">${allOn ? '모두 해제' : '모두 선택'}</button>`
+    : `<button class="btn small" data-act="pickMode">선택</button>`;
+  return `${doing.length ? `<p class="sec"><span>진행 중 ${doing.length}</span>${pickBtn}</p><ul class="list">${doing.map(card).join('')}</ul>` : ''}
+    ${done.length ? `<details ${doing.length && !picking ? '' : 'open'}><summary class="sec">발행 완료 ${done.length}</summary>${doing.length ? '' : `<p class="sec" style="margin:8px 0 0"><span></span>${pickBtn}</p>`}<ul class="list" style="margin-top:10px">${done.map(card).join('')}</ul></details>` : ''}`;
+}
+function pickBar() {   // 디자인 검토 반영: [취소] · 상태 · [휴지통으로] 셋만 (모두 선택은 목록 머리)
+  if (!picking) return '';
+  const n = picked.size;
+  return `<div class="pickbar" role="group" aria-label="고른 글">
+    <button class="btn text" data-act="pickMode">취소</button>
+    <span class="pb-n">${n ? `<b>${n}개</b> 골랐어요` : '글을 눌러 고르세요'}</span>
+    <button class="btn primary" data-act="pickTrash" ${n ? '' : 'disabled'}>휴지통으로</button></div>`;
+}
+function trashHtml() {
+  if (!trash.length) return '';
+  const left = p => { const hr = Math.max(1, Math.ceil((p.trashed + TRASH_MS - Date.now()) / 36e5)); return hr > 24 ? `${Math.ceil(hr / 24)}일 뒤` : `${hr}시간 뒤`; };
+  return `<details class="trash"><summary class="sec">휴지통 ${trash.length}</summary><div class="tbox">
+    <p class="hint">지운 글은 2일 뒤 저절로 사라져요. 그 전엔 되살릴 수 있어요.</p>
+    <ul class="tlist">${[...trash].sort((a, b) => b.trashed - a.trashed).map(p => { const t = left(p), name = h(titleOf(p)); return `<li>
+      <span class="tt"><b>${name}</b><small class="${t.includes('시간') ? 'soon' : ''}">${h(p.info.유형)} · ${t} 자동 삭제</small></span>
+      <button class="btn small danger" data-act="purge" data-id="${p.id}" aria-label="${name} 지금 지우기">지금 지우기</button>
+      <button class="btn small" data-act="untrash" data-id="${p.id}" aria-label="${name} 되살리기">되살리기</button></li>`; }).join('')}</ul>
+    <div class="tfoot"><button class="btn small danger" data-act="purgeAll">${ic('trash')}휴지통 비우기</button></div></div></details>`;
+}
+async function toTrash(list) {   // 휴지통으로 (기기에서는 2일 뒤 boot 때 지움)
+  const t = Date.now();
+  for (const p of list) { clearTimeout(p._t); p.trashed = t; await save(p); }
+  posts = posts.filter(x => !list.includes(x)); trash.push(...list);
+  if (list.includes(cur)) { cur = null; history.replaceState({ id: null }, ''); }
+  toast(`${list.length}개를 휴지통으로 옮겼어요 · 2일 뒤 자동으로 지워져요`, 4000);
 }
 function card(p) {
   const tc = TC[p.info.유형] || 'exp';
-  return `<li><button class="waybill ${p === cur ? 'sel' : ''}" data-act="open" data-id="${p.id}">
+  const pick = picking ? `role="checkbox" aria-checked="${picked.has(p.id)}" aria-label="${h(titleOf(p))} · ${h(p.info.유형)}"` : '';
+  return `<li><button class="waybill ${p === cur && !picking ? 'sel' : ''}" data-act="${picking ? 'pickOne' : 'open'}" data-id="${p.id}" ${pick}>
+    ${picking ? `<span class="pickbox" aria-hidden="true">${ic('check')}</span>` : ''}
     <span class="band t-${tc}"><span>${isReels(p) ? '인스타 · ' : ''}${h(p.info.유형)}${p.info.유형 === '체험단' && p.info.플랫폼 ? ' · ' + h(p.info.플랫폼) : ''}${p.url ? ' · 발행 완료' : ''}</span>${ddayTag(dday(p))}${needViews(p) ? '<span class="dday">조회수 적기</span>' : p.stats?.views ? `<span class="dday" style="background:transparent;color:inherit">조회 ${h(p.stats.views)}</span>` : ''}</span>
     <span class="cells"><span class="cell"><span class="k">가게·제품</span><span class="v">${h(titleOf(p))}</span></span>
     <span class="cell"><span class="k">사진</span><span class="v">${p.media.length}장</span></span></span>
@@ -289,6 +331,7 @@ function card(p) {
 function renderMain() {
   const p = cur;
   if (view === 'perf') return perfPage();
+  if (view === 'admin') return adminPage();
   if (!p) { $('#main').innerHTML = `<div class="welcome"><h2>왼쪽에서 글을 고르거나 새 글을 시작하세요</h2>사진을 고르고, 느낀 점을 체크하고, [초안 만들기]만 누르면 돼요. 처음이면 <a href="/guide">사용법</a>을 먼저 보세요.</div>`; return; }
   if (tab === 'draft' && !p.draft) tab = 'info';
   const tc = TC[p.info.유형] || 'exp';
@@ -374,7 +417,7 @@ function infoPane(p) {
     ${styleOf(p).length ? `<p class="hint">기억한 내 말투: <b>${h(styleOf(p).join(' · '))}</b> — 초안을 처음부터 이렇게 써요. <button class="btn text" data-act="forgetStyle">잊기</button></p>` : ''}
   </div></section>
 `;
-  const del = `<div style="text-align:center"><button class="btn text" data-act="delete">이 글 지우기</button></div>`;
+  const del = `<div style="text-align:center"><button class="btn text" data-act="delete">이 글 휴지통으로</button></div>`;
   return W ? `<div class="col">${setSec}${feelSec}</div><div class="col">${photoSec}${qaSec}</div>${del}` : setSec + photoSec + feelSec + qaSec + del;
 }
 function draftPane(p) {
@@ -399,7 +442,7 @@ function draftPane(p) {
   if (reel) return swap + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
-    const fig = b.media ? `<figure><span class="lbl">${kind} ${b.media}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` :
+    const fig = b.media ? `<figure><span class="lbl">${kind} ${b.media}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` : !m.blob ? goneBox(m) :
       m.kind === '영상' ? `<video src="${urlOf(m)}" controls preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`}${b.cap ? `<figcaption>▲ ${h(b.cap)}</figcaption>` : ''}</figure>` : '';
     const [hd, rest] = b.media ? headOf(b.text) : ['', b.text];   // 소제목은 사진 위 (W-03, 복사도 이 순서)
     const txt = (rest ? `<span class="lbl">문단 ${i + 1}</span><p>${h(rest).replace(/\n/g, '<br>').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p>` : '') +
@@ -443,7 +486,7 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
   queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
   const scenes = d.blocks.map((b, i) => {
     const on = sel === i, m = media[b.media - 1], kind = h(d.media[b.media - 1]?.kind || '');
-    const fig = !m ? `<div class="gone">지워진 사진</div>` : m.kind === '영상' ? `<video src="${urlOf(m)}" muted preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`;
+    const fig = !m ? `<div class="gone">지워진 사진</div>` : !m.blob ? goneBox(m) : m.kind === '영상' ? `<video src="${urlOf(m)}" muted preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`;
     const tools = on ? `<div class="blk-tools">
       <button class="btn small" data-act="ask" data-q="장면 ${i + 1} 자막 더 짧게">자막 짧게</button>
       <button class="btn small" data-act="ask" data-q="장면 ${i + 1} 자막 다른 표현으로">다르게 쓰기</button>
@@ -479,7 +522,8 @@ async function reelSources(p) {
   const d = p.draft;
   return Promise.all(d.blocks.map(async b => {
     const m = p.media.find(x => x.id === d.media[b.media - 1]?.file);
-    if (!m) return null;
+    if (!m || (!m.blob && !m.thumb)) return null;
+    if (!m.blob) return bitmap(await (await fetch(m.thumb)).blob()).catch(() => null);   // 다른 기기에서만 있는 사진은 썸네일로
     if (m.kind === '사진') return bitmap(m.blob).catch(() => null);
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = urlOf(m);
     await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000).catch(() => {});
@@ -1120,13 +1164,14 @@ function newPost() {
 }
 const isEmpty = p => !p.media.length && !p.draft && !p.info.대상 && !feeling(p);
 function open(p, push = true) {
-  if (cur && cur !== p && isEmpty(cur) && !cur.job) { posts = posts.filter(x => x !== cur); dbDel(cur.id); }
+  if (cur && cur !== p && isEmpty(cur) && !cur.job) { posts = posts.filter(x => x !== cur); dbDel(cur.id); syncDrop(cur); }
   cur = p; sel = null; mSel = null; view = null; tab = p?.draft ? 'draft' : 'info';
   if (push) history.pushState({ id: p?.id }, '');
   render(); scrollTo(0, 0);
+  fetchMedia(p);   // 다른 기기에서 넣은 사진은 글을 열 때 받는다 (sync.js)
   if (p?.draft && p.dirty) recheck(p).then(() => { save(p); if (cur === p) render(); });
 }
-addEventListener('popstate', e => { open(posts.find(p => p.id === e.state?.id) || null, false); if (e.state?.perf) { view = 'perf'; render(); } });
+addEventListener('popstate', e => { open(posts.find(p => p.id === e.state?.id) || null, false); if (e.state?.perf || e.state?.admin) { view = e.state.perf ? 'perf' : 'admin'; render(); } });
 
 async function addFiles(p, files) {
   if (!files.length || !p) return;
@@ -1248,9 +1293,25 @@ document.addEventListener('click', async e => {
   if (act === 'new') open(newPost());   // 파일 창은 사진 칸의 [사진·영상 고르기]나 끌어다 놓기로 (사용자 요청 2026-12-19)
   else if (act === 'open') open(posts.find(x => x.id === el.dataset.id));
   else if (act === 'back') history.back();
-  else if (act === 'delete') {
-    if (!confirm(`'${titleOf(p)}' 글을 이 기기에서 지울까요? 되살릴 수 없어요.`)) return;
-    posts = posts.filter(x => x !== p); await dbDel(p.id); cur = null; history.replaceState({ id: null }, ''); render();
+  else if (act === 'delete') { await toTrash([p]); render(); }
+  else if (act === 'pickMode') { picking = !picking; picked.clear(); render(); }
+  else if (act === 'pickOne') { const id = el.dataset.id; picked.has(id) ? picked.delete(id) : picked.add(id); renderSide(); $(`[data-act=pickOne][data-id="${id}"]`)?.focus({ preventScroll: true }); }
+  else if (act === 'pickAll') { const d = posts.filter(x => !x.url), s = d.length ? d : posts, all = s.every(x => picked.has(x.id)); s.forEach(x => all ? picked.delete(x.id) : picked.add(x.id)); renderSide(); $('[data-act=pickAll]')?.focus({ preventScroll: true }); }
+  else if (act === 'pickTrash') {
+    const list = posts.filter(x => picked.has(x.id));
+    if (!list.length || list.some(x => x.job) && !confirm('초안을 만드는 중인 글이 있어요. 그래도 휴지통으로 옮길까요?')) return;
+    await toTrash(list); picking = false; picked.clear(); render();
+  }
+  else if (act === 'untrash') {
+    const q = trash.find(x => x.id === el.dataset.id); if (!q) return;
+    delete q.trashed; await save(q); trash = trash.filter(x => x !== q); posts.push(q); posts.sort((a, b) => b.created - a.created);
+    toast('되살렸어요'); render();
+  }
+  else if (act === 'purge' || act === 'purgeAll') {
+    const list = act === 'purge' ? trash.filter(x => x.id === el.dataset.id) : trash;
+    if (!list.length || !confirm(act === 'purge' ? `'${titleOf(list[0])}' 글을 지금 지울까요? 되살릴 수 없어요.` : `휴지통의 글 ${list.length}개를 모두 지울까요? 되살릴 수 없어요.`)) return;
+    for (const q of list) { await dbDel(q.id); syncDrop(q); }   // 다른 기기에서도 지워지게 (sync.js)
+    trash = trash.filter(x => !list.includes(x)); render();
   }
   else if (act === 'tab') {
     tab = el.dataset.v; sel = null;
@@ -1396,14 +1457,7 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'saveUrl') await saveUrl(p);
   else if (act === 'copyUrl') toast(await copy(p.url) ? '글 주소를 복사했어요' : '복사가 막혔어요. 다시 눌러 주세요', 4000);
-  else if (act === 'backup') {
-    const data = posts.map(({ _t, job, media, ...x }) => ({ ...x, media: [] }));
-    const d = new Date(), a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'blogdoumi', v: 1, posts: data })], { type: 'application/json' }));
-    a.download = `블로그도우미_백업_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast(`글 ${data.length}개를 백업 파일로 받았어요`, 4000);
-  }
+  else if (act === 'backup') backupFile();
   else if (act === 'restore') $('#restore').click();
   else if (act === 'savePhotos') {
     toast('사진 위치정보를 지우는 중…', 20000);
@@ -1411,7 +1465,7 @@ document.addEventListener('click', async e => {
     const files = [];
     for (const [k, mm] of usedMedia(p.draft).entries()) {
       const m = p.media.find(x => x.id === mm.file);
-      if (!m) continue;
+      if (!m?.blob) { kept++; continue; }   // 다른 기기에만 있는 사진
       const base = `${pad(k + 1)}_${m.name.replace(/\.[^.]+$/, '')}`;
       if (m.kind === '사진') {
         try {   // 다시 그려 저장하면 위치정보(EXIF)가 빠진다. 4096px 넘는 사진만 살짝 줄어듦
@@ -1446,6 +1500,7 @@ async function copyBody(p, again) {
 }
 document.addEventListener('toggle', e => { if (cur && e.target.parentElement?.id === 'settings') cur.openFields = e.target.open; }, true);   // 다시 그려도 펼친 채로
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && picking && !document.querySelector('dialog[open]')) { picking = false; picked.clear(); render(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.blk[role=button]')) { e.preventDefault(); e.target.click(); }
 });
 document.addEventListener('submit', e => {
@@ -1498,12 +1553,12 @@ $('#restore').addEventListener('change', async e => {
       if (!x?.id || !x.info) continue;
       const old = posts.find(q => q.id === x.id);
       if (old && (old.updated || 0) >= (x.updated || 0)) continue;   // 이 기기 것이 더 새것이면 그대로
-      const rec = { ...x, media: old?.media || [], job: null };       // 이 기기에 있던 사진은 지키기
+      const rec = { ...x, media: old?.media || [], job: null, syncRev: old?.syncRev || 0, syncDirty: true };   // 이 기기에 있던 사진은 지키기, 내 계정에도 다시 보낸다
       await dbPut(rec); posts = posts.filter(q => q.id !== x.id); posts.push(rec); n++;
     }
-    posts.sort((a, b) => b.created - a.created); render();
+    posts.sort((a, b) => b.created - a.created); render(); if (n) sync();
     toast(n ? `글 ${n}개를 불러왔어요. 사진은 다시 골라 주세요` : '새로 불러올 글이 없었어요 (이미 같은 글이 있음)', 5000);
-  } catch { toast('블로그도우미 백업 파일이 아니에요', 5000); }
+  } catch { toast('먹놀키 헬퍼 백업 파일이 아니에요', 5000); }
 });
 // 사진 끌어다 놓기 (PC): 파일을 끌고 들어오면 사진 칸을 강조, 놓으면 지금 글(목록이면 새 글)에 넣는다
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1584,14 +1639,17 @@ document.addEventListener('click', e => {
 }, true);
 
 // ---------- 로그인·시작 ----------
-function showLogin() { $('#login').hidden = false; $('#pw').focus(); }
-$('#loginForm').addEventListener('submit', async e => {
-  e.preventDefault(); $('#loginErr').textContent = '';
-  try { await api('/api/login', { password: $('#pw').value }); $('#login').hidden = true; posts.forEach(poll); }
-  catch (err) { $('#loginErr').textContent = err.message; }
-});
+// 로그인 창(서버 비밀번호·수파베이스 로그인·가입)은 sync.js 의 showLogin·acctView
+function backupFile() {   // 백업 파일: 글마다 기기 전용 칸(진행 중 표시·동기화 표시)은 빼고, 사진은 넣지 않는다
+  const data = posts.map(p => ({ ...syncData(p), media: [] }));
+  const d = new Date(), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'blogdoumi', v: 1, posts: data })], { type: 'application/json' }));
+  a.download = `블로그도우미_백업_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`글 ${data.length}개를 백업 파일로 받았어요`, 4000);
+}
 async function takeShared(n) {   // 갤러리 [공유] → 블로그도우미 (sw.js 가 받아 둔 파일)
-  if (n === 'nosw') return toast('처음 한 번은 블로그도우미를 연 뒤에 공유해 주세요. 이제 다시 공유하면 돼요', 8000);
+  if (n === 'nosw') return toast('처음 한 번은 먹놀키 헬퍼를 연 뒤에 공유해 주세요. 이제 다시 공유하면 돼요', 8000);
   if (!('caches' in window)) return;
   const c = await caches.open('share'), files = [];
   for (const k of await c.keys()) {
@@ -1603,8 +1661,11 @@ async function takeShared(n) {   // 갤러리 [공유] → 블로그도우미 (s
   const p = newPost(); open(p); addFiles(p, files);
 }
 async function boot() {
-  posts = (await dbAll()).sort((a, b) => b.created - a.created);
+  const all = (await dbAll()).sort((a, b) => b.created - a.created), now = Date.now();
+  for (const p of all.filter(p => p.trashed && now - p.trashed > TRASH_MS)) { await dbDel(p.id).catch(() => {}); await syncDrop(p).catch(() => {}); }   // 2일 지난 휴지통 글 지우기
+  posts = all.filter(p => !p.trashed); trash = all.filter(p => p.trashed && now - p.trashed <= TRASH_MS);
   await igLoad().catch(() => {});
+  await syncBoot();
   const shared = new URLSearchParams(location.search).get('share');
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
   if (/[?&]tour/.test(location.search)) { localStorage.removeItem('coachDone'); localStorage.removeItem('coach'); coachDone.clear(); }
@@ -1614,6 +1675,7 @@ async function boot() {
   const slow = setTimeout(() => toast('서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요', 60000), 2500);
   try {
     const r = await api('/api/me');
+    SB = r.sync || null; syncStart();   // 수파베이스 주소·공개 키 (없으면 동기화·회원 기능 꺼짐)
     if (r.naver) FIELDS.지도[1] += '. 비워 두면 초안 만들 때 가게 이름으로 네이버에서 찾아 넣어요';
     if (!r.key) toast('서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요', 8000);
     else if ($('#toast').textContent.startsWith('서버를')) $('#toast').classList.remove('on');
@@ -1625,7 +1687,7 @@ async function boot() {
 // 같은 기기에서 탭을 두 개 열면 서로 덮어써 글이 지워질 수 있어 하나만 쓴다
 if (navigator.locks) {   // 다른 탭이 쓰는 중이면 기다렸다가, 그 탭을 닫는 순간 여기서 열린다
   let wait = setTimeout(() => { const m = document.createElement('p'); m.className = 'locked'; m.id = 'locked';
-    m.textContent = '블로그도우미가 다른 탭에서 열려 있어요. 그 탭에서 계속 쓰거나, 그 탭을 닫으면 여기서 바로 열려요.'; document.body.append(m); document.body.classList.add('waiting'); }, 300);
+    m.textContent = '먹놀키 헬퍼가 다른 탭에서 열려 있어요. 그 탭에서 계속 쓰거나, 그 탭을 닫으면 여기서 바로 열려요.'; document.body.append(m); document.body.classList.add('waiting'); }, 300);
   navigator.locks.request('blogdoumi', () => { clearTimeout(wait); $('#locked')?.remove(); document.body.classList.remove('waiting'); boot(); return new Promise(() => {}); });
 }
 else boot();

@@ -21,8 +21,9 @@ body{background-image:var(--grid);background-size:16px 16px}
 /* 머리줄: 검은 띠 → 밝은 바탕 */
 .bar{background:rgba(243,244,241,.96);color:var(--ink);border-bottom:1px solid var(--rule)}
 .brand{display:inline-flex;align-items:center;gap:8px}
-.brand::before{content:"";width:28px;height:28px;border-radius:8px;flex:none;background:#B8441F url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M12 27V14l8 8 8-8v13' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% no-repeat}
+.brand::before{content:"";width:28px;height:28px;border-radius:8px;flex:none;background:url("/static/icon-192.png") center/cover}
 .brand small,.bar-title small{color:var(--ink-3)}
+.brand,.bar .help{white-space:nowrap}.brand{min-width:0;overflow:hidden}.brand small{overflow:hidden;text-overflow:ellipsis}
 .icon:hover{background:rgba(22,24,27,.06)}
 .bar .help{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:var(--r)}
 .bar .help:hover{background:var(--paper-2)}
@@ -56,6 +57,8 @@ dialog .band{font-size:16px;padding:5px 14px 6px;margin:18px 16px 6px}
 .cell .v{font-size:16px}
 .cell+.cell{border-left:0}
 .waybill .track{padding:6px 14px 14px}
+.waybill .cell{padding:8px 14px}
+.waybill .prog{padding:4px 14px 14px}
 .dday{background:none;color:var(--warn);font-size:13px;padding:0}
 .dday.late{background:var(--warn);color:#fff;outline:0;padding:1px 8px;border-radius:6px}
 .sample{opacity:1}

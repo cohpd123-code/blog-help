@@ -1,8 +1,11 @@
 """블로그도우미 웹 버전. 화면은 static/index.html, 글쓰기 규칙·검사는 blog_draft.py 를 그대로 쓴다.
 
-글·사진은 서버에 저장하지 않는다 (쓰는 기기의 브라우저에 보관). 서버는 제미나이 심부름만 한다.
+이 서버는 글·사진을 저장하지 않고 제미나이 심부름만 한다. 글은 쓰는 기기에 보관되고, 로그인하면 기기가
+사용자의 수파베이스(글 + 줄인 사진, 동기화설계안_V01.md)와 직접 주고받는다 — 이 서버를 거치지 않는다.
+이 서버는 수파베이스 주소·공개 키를 화면에 알려 주고, AI 요청 때 수파베이스 로그인(승인된 회원)을 확인할 뿐이다.
 내 PC 에서:  py server.py  → http://localhost:8000
-Render 에서: render.yaml 참고 (환경변수 GEMINI_API_KEY, APP_PASSWORD, 선택: NAVER_CLIENT_ID·NAVER_CLIENT_SECRET)
+Render 에서: render.yaml 참고 (환경변수 GEMINI_API_KEY, APP_PASSWORD, 선택: NAVER_CLIENT_ID·NAVER_CLIENT_SECRET,
+             SUPABASE_URL·SUPABASE_PUBLISHABLE_KEY — 없으면 동기화·회원 기능만 꺼진다)
 """
 import hashlib
 import hmac
@@ -33,6 +36,10 @@ KEY = os.environ.get("GEMINI_API_KEY") or _key
 NAVER_ID = os.environ.get("NAVER_CLIENT_ID") or bd.settings().get("NAVER_CLIENT_ID", "")
 NAVER_SECRET = os.environ.get("NAVER_CLIENT_SECRET") or bd.settings().get("NAVER_CLIENT_SECRET", "")
 MODEL = os.environ.get("GEMINI_MODEL") or _model
+# 기기 간 동기화 (수파베이스). 공개 키(sb_publishable_)만 둔다 — 비밀 키는 GitHub 비밀값(봇)에만.
+SB_URL = (os.environ.get("SUPABASE_URL") or bd.settings().get("SUPABASE_URL", "")).rstrip("/")
+SB_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY") or bd.settings().get("SUPABASE_PUBLISHABLE_KEY", "")
+SYNC = {"url": SB_URL, "key": SB_KEY} if SB_URL.startswith("https://") and SB_KEY.startswith("sb_publishable_") else None
 # ---------- AI 라우터 ----------
 # 무료 한도는 '프로젝트(키) × 모델'마다 따로라(모델당 하루 약 20번), 한 키로 여러 모델을 차례로 쓴다.
 # 빠르고 글이 좋은 순서 (2026-12-18 측정: 3-flash-preview 생각 낮게 13.6초. 3.6·3.7-flash 는 240초 넘게 무응답이라 2026-12-19 목록에서 뺌).
@@ -461,15 +468,48 @@ def do_ig_reel(token, path, caption, thumb=1000):
 
 # ---------- 주소 ----------
 
+members = {}   # 로그인 표 해시 → (승인 여부, 기억 끝 시각). 매 요청마다 수파베이스에 묻지 않게 1분 기억
+
+
+def member_ok(token):
+    """기기가 보낸 수파베이스 로그인 표가 '승인된 회원'이면 True, 대기·정지면 'pending', 아니면 False (동기화설계안 결정 5)."""
+    if not (SYNC and token and token.startswith("eyJ") and token.count(".") == 2 and len(token) < 4096):
+        return False   # 로그인 표(JWT) 모양이 아니면 수파베이스에 묻지도 않음
+    k, now = hashlib.sha256(token.encode()).hexdigest(), time.time()
+    if k in members and members[k][1] > now:
+        return members[k][0]
+    def get(path):
+        r = urllib.request.Request(SB_URL + path, headers={"apikey": SB_KEY, "Authorization": "Bearer " + token})
+        with urllib.request.urlopen(r, timeout=8) as f:
+            return json.loads(f.read())
+    try:
+        uid = get("/auth/v1/user")["id"]
+        rows = get(f"/rest/v1/profiles?select=status&id=eq.{urllib.parse.quote(uid)}")
+        ok = True if rows and rows[0]["status"] == "approved" else "pending" if rows and rows[0]["status"] == "pending" else False
+    except urllib.error.HTTPError as e:
+        ok = False
+        if e.code >= 500:
+            return False   # 수파베이스가 잠깐 안 될 때는 기억하지 않음 (5분 동안 막히지 않게)
+    except Exception:
+        return False
+    if len(members) > 500:
+        members.clear()
+    members[k] = (ok, now + 60)   # 1분: 정지가 곧 먹게
+    return ok
+
+
 @app.before_request
 def gate():
     if PASSWORD and request.path.startswith("/api/") and request.path != "/api/login" and session.get("ok") != TAG:
-        return jsonify(error="login"), 401
+        auth = request.headers.get("Authorization", "")
+        ok = member_ok(auth[7:]) if auth.startswith("Bearer ") else False
+        if ok is not True:   # 화면이 로그인 창을 띄울 때 수파베이스 주소도 알아야 해서 같이 보낸다
+            return jsonify(error="login", sync=SYNC, **({"reason": "pending"} if ok == "pending" else {})), 401
 
 
 # 화면 스크립트는 이 서버의 파일(/static/app.js)만 실행 (S-01: 글·캡션에 끼어든 스크립트가 토큰을 못 읽게). 글꼴만 jsdelivr
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; "
-       "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; "
+       "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:" + (" " + SB_URL if SYNC else "") + "; worker-src 'self'; manifest-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
@@ -550,7 +590,7 @@ def me():
     # minApp: 이 서버와 맞는 가장 낮은 앱 버전 (안드로이드 versionCode·아이폰 build). 낮으면 앱이 업데이트 카드를 띄운다 (PRD F-02)
     # ai: 지금 쓸 수 있는 모델 수 / 전체 (한도가 찬 모델은 풀릴 때까지 빠짐)
     return jsonify(ok=True, key=bool(KEY), naver=bool(NAVER_ID and NAVER_SECRET), minApp=MIN_APP,
-                   ai={"live": len(live_models()), "total": len(MODELS)})
+                   ai={"live": len(live_models()), "total": len(MODELS)}, sync=SYNC)
 
 
 @app.post("/api/draft")
