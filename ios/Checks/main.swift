@@ -434,7 +434,7 @@ same([Rules.isNaverURL("https://m.blog.naver.com/a/1"), Rules.isNaverURL("https:
       Rules.isNaverURL("https://blog.naver.com.evil.com/"), Rules.isInstaURL("https://www.instagram.com/reel/x"),
       Rules.isInstaURL("instagram.com/x")], [true, true, false, true, false], "실패: 주소 검사")
 same(Rules.wrapText("가나 다", max: 80, measure: fakeWidth), ["가나", "다"], "실패: wrapText 새 줄 앞 공백")
-same(Rules.showOf(post("sh", ["유형": "쿠팡", "채널": "인스타"])), ["쿠팡링크", "제공받은것"], "실패: showOf 쿠팡 릴스")
+same(Rules.showOf(post("sh", ["유형": "쿠팡", "채널": "인스타"])), ["쿠팡링크", "사용기간", "제공받은것"], "실패: showOf 쿠팡 릴스")
 same(Rules.showOf(post("sh2", ["유형": "내돈내산", "채널": "둘다"])).last, "계정태그", "실패: showOf 둘다 계정태그")
 same(Rules.showOf(post("sh3", ["유형": "제품리뷰", "분야": "맛집", "채널": "블로그"])).last, "지도", "실패: showOf 제품리뷰+맛집 지도 칸")
 same(Rules.showOf(post("sh4", ["유형": "쿠팡", "분야": "맛집", "채널": "블로그"])).contains("지도"), false, "실패: showOf 쿠팡 맛집에 지도 칸")
