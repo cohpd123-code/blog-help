@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "3.5",
-     "buildVersion": "3",
-     "date": "2026-12-19T17:17:58+09:00",
-     "localizedDescription": "[새 글 쓰기]: 글을 먼저 열고 사진 칸의 '사진·영상 고르기'로 사진 고르기\n정보 탭 정리: 올릴 곳·글 종류 칸이 맨 위(기본 펼침), 사진과 가게·가이드를 한 카드로\n'질문에 답하면 글이 길어져요' 카드를 따로",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.5/BlogDoumi.ipa",
-     "size": 1341763,
+     "version": "3.6",
+     "buildVersion": "4",
+     "date": "2026-12-19T21:04:47+09:00",
+     "localizedDescription": "주 1회 자동 백업 (안드로이드: 다운로드 폴더, 아이폰: 파일 앱)\n릴스 영상 30fps·현장음·첫 장면 훅 고르기·영상 시작 지점 조절\n가로 사진은 잘리지 않게 전체 보기, 첫 자막 크게\n올리기 창에 필수 첨부 체크·조회수·업체 결과 보고 문구\n목록 위 발행 리듬 보드와 월간 돌아보기·포트폴리오 복사",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.6/BlogDoumi.ipa",
+     "size": 1510157,
      "minOSVersion": "17.0"
     }
    ],

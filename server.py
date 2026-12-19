@@ -35,16 +35,17 @@ NAVER_SECRET = os.environ.get("NAVER_CLIENT_SECRET") or bd.settings().get("NAVER
 MODEL = os.environ.get("GEMINI_MODEL") or _model
 # ---------- AI 라우터 ----------
 # 무료 한도는 '프로젝트(키) × 모델'마다 따로라(모델당 하루 약 20번), 한 키로 여러 모델을 차례로 쓴다.
-# 빠르고 글이 좋은 순서 (2026-12-18 측정: 3-flash-preview 생각 낮게 13.6초, 3.6·3.7-flash 는 240초 넘게 무응답).
+# 빠르고 글이 좋은 순서 (2026-12-18 측정: 3-flash-preview 생각 낮게 13.6초. 3.6·3.7-flash 는 240초 넘게 무응답이라 2026-12-19 목록에서 뺌).
 # 바꾸려면 Render 환경변수 GEMINI_MODELS 에 쉼표로 적는다.
 MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-preview,gemini-3.5-flash,gemini-flash-latest,"
-          "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
+          "gemini-3.8-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
 MODELS += [MODEL] if MODEL not in MODELS else []
 LITE = [m for m in MODELS if "lite" in m]
 TEXT_MODELS = LITE + [m for m in MODELS if m not in LITE]   # 가이드 읽기·릴스는 가벼운 모델로 충분(3~7초)하고 블로그 초안용 한도를 아낀다
 # 릴스(장면 자막·짧은 캡션)는 가벼운 모델 먼저: 2026-12-19 이치란 4장 실측 3~7초, 경고 0 (블로그 모델은 15~40초+자동 고치기로 폰에서 1분 넘음)
 models_for = lambda kind: TEXT_MODELS if kind == "reels" else MODELS
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
+MIN_APP = {"android": 10, "ios": 3}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (3.5 = 안드로이드 10·아이폰 3)
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 ON_RENDER = bool(os.environ.get("RENDER"))
 if ON_RENDER and len(PASSWORD) < 8:  # 공개 주소에 잠금 없이(또는 쉬운 비밀번호로) 뜨는 일은 막는다
@@ -229,11 +230,20 @@ AUTO_FIX_WITHIN = 60   # 첫 초안이 이보다 오래 걸렸으면 자동 고�
 NO_AUTO = ("더 길게",)   # 길이는 작성자가 내용을 더 줘야 한다 (AI 가 채우면 지어내게 됨)
 
 
+def live_models(models=MODELS):
+    now = time.time()
+    return [m for m in models if parked.get(m, 0) <= now]
+
+
 def auto_fix(info, draft, warns):
     """경고 중 버튼으로 고칠 수 있는 것(키워드·자막·표현)을 AI 가 한 번 자동으로 고친다. 나아졌을 때만 쓴다."""
     reqs = [m.group(1) for w in warns if (m := ASK.search(w)) and not any(x in m.group(1) for x in NO_AUTO)]
     if not reqs:
         return None
+    if len(live_models(models_for(draft.get("kind")))) <= 2:   # 무료 한도가 거의 찼으면 다음 초안 몫을 남긴다 (PRD F-03)
+        print("남은 무료 한도가 적어 자동 고치기는 건너뛰었어요")
+        return None
+    reqs.append(bd.NO_MADEUP)   # 고치는 김에 근거 없는 문장도 뺀다 (AI 호출은 그대로 1번, 토론 T2)
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
         ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], models_for(draft.get("kind")), budget=60)
@@ -254,7 +264,7 @@ def do_revise(info, draft, req):
 
 
 GUIDE_KEYS = ["플랫폼", "분야", "대상", "소개", "제공받은것", "필수키워드", "필수해시태그", "최소사진수", "최소글자수", "지도",
-              "마감일", "키워드횟수", "제목키워드", "영상필수", "금지사항", "계정태그"]
+              "마감일", "키워드횟수", "제목키워드", "영상필수", "금지사항", "계정태그", "필수첨부"]
 
 
 def do_guide(text):
@@ -267,7 +277,7 @@ def do_guide(text):
 "필수해시태그": "#을 붙여 공백으로 구분", "최소사진수": "숫자만", "최소글자수": "숫자만", "지도": "가게 주소",
 "마감일": "리뷰 등록 마감일, YYYY-MM-DD (연도가 없으면 {time.strftime('%Y')}년, 이미 지난 날이면 다음 해)",
 "키워드횟수": "본문에 키워드를 최소 몇 번 넣으라는 조건이 있으면 숫자만", "제목키워드": "제목에 꼭 넣으라는 키워드, 쉼표로 구분",
-"영상필수": "동영상 첨부가 필수면 '예', 아니면 빈 문자열", "금지사항": "쓰지 말라는 표현·내용·주의사항을 한 줄로 요약", "계정태그": "인스타에 태그하라는 업체 계정, @로 시작, 공백으로 구분"}}
+"영상필수": "동영상 첨부가 필수면 '예', 아니면 빈 문자열", "필수첨부": "글에 꼭 넣으라는 첨부물(지도·배너·업체 링크·동영상·GIF 등)을 짧은 이름으로 쉼표로 구분 (예: 지도, 배너). 없으면 빈 문자열", "금지사항": "쓰지 말라는 표현·내용·주의사항을 한 줄로 요약", "계정태그": "인스타에 태그하라는 업체 계정, @로 시작, 공백으로 구분"}}
 
 [가이드]
 {text[:15000]}"""
@@ -326,8 +336,8 @@ def ig_me(token, refresh=False):
 
 
 def to_reel_mp4(src, dst):
-    """브라우저가 녹화한 영상(mp4·webm, 프레임 들쭉날쭉, 소리 없음)을 인스타 규격으로 바꾼다:
-    H.264·30fps·4:2:0·AAC(무음 트랙)·moov 앞쪽. ffmpeg 가 없으면 그대로 둔다(mp4 일 때만)."""
+    """브라우저가 녹화한 영상(mp4·webm, 프레임 들쭉날쭉, 현장음이 있거나 없음)을 인스타 규격으로 바꾼다:
+    H.264·30fps·4:2:0·AAC(소리가 없으면 무음 트랙)·moov 앞쪽. ffmpeg 가 없으면 그대로 둔다(mp4 일 때만)."""
     try:
         import imageio_ffmpeg
         exe = imageio_ffmpeg.get_ffmpeg_exe()
@@ -337,8 +347,11 @@ def to_reel_mp4(src, dst):
         os.replace(src, dst)
         return
     # 형식을 내용이 아니라 확장자로 못 박고 파일만 읽게 한다 (재생목록 파일로 다른 주소·파일을 읽게 하는 것 막기)
-    cmd = [exe, "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-f", "matroska" if src.endswith(".webm") else "mov", "-i", src, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-           "-map", "0:v:0", "-map", "1:a:0", "-shortest", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+    fmt = ["-protocol_whitelist", "file", "-f", "matroska" if src.endswith(".webm") else "mov", "-i", src]
+    probe = subprocess.run([exe, "-hide_banner", *fmt], capture_output=True, timeout=60)
+    sound = b"Audio:" in probe.stderr   # 현장음(영상 클립 원래 소리)이 있으면 살리고, 없을 때만 무음 트랙 (R-02)
+    cmd = [exe, "-y", "-loglevel", "error", *fmt, *([] if sound else ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]),
+           "-map", "0:v:0", "-map", "0:a:0" if sound else "1:a:0", "-shortest", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
            "-pix_fmt", "yuv420p", "-g", "60", "-vf", "scale='min(1080,iw)':-2", "-c:a", "aac", "-b:a", "128k",
            "-movflags", "+faststart", dst]
     r = subprocess.run(cmd, capture_output=True, timeout=600)
@@ -360,19 +373,49 @@ def check_caption(caption, ad):
     return caption
 
 
-def do_ig_reel(token, path, caption):
+def ig_state(caption, **v):
+    """같은 캡션 릴스의 올리기 상태 파일 (중복 게시 방지, B-05). v 를 주면 쓰고, 안 주면 읽는다.
+    ponytail: 무료 서버는 다시 켜지면 임시 폴더가 비어서, 그때는 ig_find(최근 게시물 대조)가 막는다."""
+    path = os.path.join(IG_DIR, "state_" + hashlib.sha256(caption.encode()).hexdigest()[:24] + ".json")
+    if v:
+        os.makedirs(IG_DIR, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(v | {"t": time.time()}, f)
+        return v
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def ig_find(token, caption, uid=None):
+    """최근 게시물 10개 중 캡션이 같은 릴스 {id, url}. 없으면 None. (B-05: 서버가 중간에 다시 켜져도 두 번 올리지 않게)"""
+    uid = uid or ig_me(token)["id"]
+    key = re.sub(r"\s", "", caption)[:300]
+    for m in graph("GET", f"{IG}/{uid}/media", fields="id,caption,permalink,timestamp", limit="10", access_token=token).get("data", []):
+        if re.sub(r"\s", "", m.get("caption") or "")[:300] == key:
+            return {"id": m["id"], "url": m.get("permalink", "")}
+    return None
+
+
+def do_ig_reel(token, path, caption, thumb=1000):
     os.makedirs(IG_DIR, exist_ok=True)
     name = secrets.token_hex(16) + ".mp4"   # 추측할 수 없는 이름 (인스타가 가져갈 동안만 열림)
     out = os.path.join(IG_DIR, name)
     try:
-        print("영상을 인스타 규격으로 바꾸는 중이에요")
-        to_reel_mp4(path, out)
         me = ig_me(token)
         if me["type"] and me["type"].upper() not in ("BUSINESS", "MEDIA_CREATOR", "CREATOR"):
             raise RuntimeError("개인 계정은 자동으로 올릴 수 없어요. 인스타 설정에서 '프로페셔널 계정(크리에이터)'으로 바꿔 주세요.")
+        if dup := ig_find(token, caption, me["id"]):   # 이미 올라가 있으면 다시 올리지 않는다
+            ig_state(caption, status="done", result=dup | {"username": me["username"]})
+            return dup | {"username": me["username"], "already": True}
+        ig_state(caption, status="run")
+        print("영상을 인스타 규격으로 바꾸는 중이에요")
+        to_reel_mp4(path, out)
         print("인스타로 영상을 보내는 중이에요")
         box = graph("POST", f"{IG}/{me['id']}/media", media_type="REELS", video_url=f"{PUBLIC_URL}/ig-video/{name}",
-                    caption=caption, share_to_feed="true", thumb_offset="0", access_token=token)["id"]
+                    caption=caption, share_to_feed="true", thumb_offset=str(thumb), access_token=token)["id"]   # 표지 = 첫 장면 가운데 (B-01)
         t0 = time.time()
         while True:
             st = graph("GET", f"{IG}/{box}", fields="status_code,status", access_token=token)
@@ -391,7 +434,12 @@ def do_ig_reel(token, path, caption):
             link = graph("GET", f"{IG}/{mid}", fields="permalink", access_token=token).get("permalink", "")
         except RuntimeError:
             link = ""
+        ig_state(caption, status="done", result={"id": mid, "url": link, "username": me["username"]})
         return {"id": mid, "url": link, "username": me["username"]}
+    except Exception:
+        if ig_state(caption).get("status") == "run":
+            ig_state(caption, status="error")   # 다시 누르면 최근 게시물과 대조한 뒤 올린다
+        raise
     finally:
         for f in (path, out):
             try:
@@ -408,11 +456,17 @@ def gate():
         return jsonify(error="login"), 401
 
 
+# 화면 스크립트는 이 서버의 파일(/static/app.js)만 실행 (S-01: 글·캡션에 끼어든 스크립트가 토큰을 못 읽게). 글꼴만 jsdelivr
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; "
+       "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; "
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.after_request
 def safe_headers(r):   # 다른 사이트 안에 끼워 넣기·형식 바꿔치기 막기, Render(https)에서는 https 만 쓰게
     r.headers.setdefault("X-Content-Type-Options", "nosniff")
     r.headers.setdefault("X-Frame-Options", "DENY")
-    r.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    r.headers.setdefault("Content-Security-Policy", CSP)
     if ON_RENDER:
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
@@ -482,7 +536,10 @@ def login():
 
 @app.get("/api/me")
 def me():
-    return jsonify(ok=True, key=bool(KEY), naver=bool(NAVER_ID and NAVER_SECRET))
+    # minApp: 이 서버와 맞는 가장 낮은 앱 버전 (안드로이드 versionCode·아이폰 build). 낮으면 앱이 업데이트 카드를 띄운다 (PRD F-02)
+    # ai: 지금 쓸 수 있는 모델 수 / 전체 (한도가 찬 모델은 풀릴 때까지 빠짐)
+    return jsonify(ok=True, key=bool(KEY), naver=bool(NAVER_ID and NAVER_SECRET), minApp=MIN_APP,
+                   ai={"live": len(live_models()), "total": len(MODELS)})
 
 
 @app.post("/api/draft")
@@ -566,10 +623,53 @@ def api_ig_reel():
         caption = check_caption(request.form.get("caption", ""), request.form.get("ad") == "1")
     except ValueError as e:
         return jsonify(error=str(e)), 400
+    st = ig_state(caption)
+    if st.get("status") == "run" and time.time() - st["t"] < IG_WAIT + 300:
+        return jsonify(error="이 릴스는 지금 올리는 중이에요. 1~3분 뒤 [올라갔는지 확인]을 눌러 주세요."), 409
+    if st.get("status") == "done":   # 두 번 눌러도 한 번만 올라간다
+        return start(lambda: st["result"] | {"already": True})
+    try:
+        thumb = max(0, min(60000, int(request.form.get("thumb") or 1000)))
+    except ValueError:
+        thumb = 1000
     os.makedirs(IG_DIR, exist_ok=True)
     src = os.path.join(IG_DIR, "in_" + secrets.token_hex(8) + (".webm" if "webm" in (f.mimetype or f.filename or "") else ".mp4"))
     f.save(src)
-    return start(do_ig_reel, token, src, caption)
+    return start(do_ig_reel, token, src, caption, thumb)
+
+
+@app.post("/api/ig/check")
+def api_ig_check():
+    """[올라갔는지 확인]: 최근 게시물 중 같은 캡션이 있으면 그 주소 (B-05)."""
+    j = request.get_json() or {}
+    token, caption = str(j.get("token", "")).strip(), str(j.get("caption", "")).strip()
+    if len(token) < 20 or not caption:
+        return jsonify(error="인스타 연결과 캡션이 필요해요"), 400
+    try:
+        me = ig_me(token)
+        return jsonify(found=ig_find(token, caption, me["id"]), username=me["username"])
+    except RuntimeError as e:
+        return jsonify(error=str(e)), 400
+
+
+INSIGHTS = ("views", "reach", "saved", "shares", "ig_reels_avg_watch_time")   # 조회·도달·저장·보내기·평균 시청(ms)
+
+
+@app.post("/api/ig/insights")
+def api_ig_insights():
+    """올린 릴스 성과 (R-04). 토큰을 만들 때 인사이트 권한(instagram_business_manage_insights)을 체크해야 나온다."""
+    j = request.get_json() or {}
+    token, ids = str(j.get("token", "")).strip(), [str(x) for x in (j.get("ids") or [])][:20]
+    if len(token) < 20 or not all(re.fullmatch(r"\d{1,30}|[A-Za-z0-9_]{1,40}", x) for x in ids):
+        return jsonify(error="인스타 연결이 필요해요"), 400
+    out = {}
+    for mid in ids:
+        try:
+            data = graph("GET", f"{IG}/{mid}/insights", metric=",".join(INSIGHTS), access_token=token).get("data", [])
+            out[mid] = {d["name"]: (d.get("values") or [{}])[0].get("value", d.get("total_value", {}).get("value")) for d in data}
+        except RuntimeError as e:
+            out[mid] = {"error": str(e)}
+    return jsonify(insights=out)
 
 
 @app.get("/ig-video/<name>")
