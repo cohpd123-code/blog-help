@@ -34,6 +34,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var preparing: Set<String> = []         // 사진을 줄이는 중인 글
     @Published var reelProgress: Double? = nil
     @Published var playKey = 0
+    @Published var musicFocus = 0   // 바뀌면 릴스 초안이 '배경 음악' 카드로 스크롤 (촬영용)
     @Published var feelFocus = 0
     @Published var qaFocus = 0   // 바뀌면 정보 탭이 인터뷰 질문으로 스크롤
     @Published var settingsFocus = 0   // 바뀌면 정보 탭이 '올릴 곳·글 종류·세부 칸'으로 스크롤 (P1-1 [고치기])
@@ -437,6 +438,11 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func reelPlay() {
         if blocked() { return }
         playKey += 1
+        if let p = cur, let d = p.draft {   // 고른 배경 음악을 미리보기 동안 반복 재생, 끝나면 끔 (웹 reelPlay → musicPlay)
+            var total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
+            if !(d.card ?? []).isEmpty { total += Rules.CARD_SEC }
+            Music.play(Music.of(p), sec: total)
+        }
     }
 
     // ---------- 올리기 창 (화면명세 12장, P1-3 '옮기기' → '네이버(인스타)에 올리기') ----------
@@ -622,23 +628,24 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         guard reelProgress == nil, let p = cur, let d = p.draft else { return }
         let id = p.id
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }   // d.media 순서
+        let music: URL? = Music.url(Music.of(p))
         show("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
         stepFail["reel"] = nil
         UIApplication.shared.isIdleTimerDisabled = true
         bgBegin("reel")   // 잠깐 다른 앱을 봐도 영상 만들기가 이어지게 (시간이 다 되면 시스템이 멈춤)
         Task {
-            await self.makeReel(id, d, sources: sources, name: Rules.reelFileName(p.info))
+            await self.makeReel(id, d, sources: sources, music: music, name: Rules.reelFileName(p.info))
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
             self.bgEnd("reel")
         }
     }
 
-    private func makeReel(_ id: String, _ d: Draft, sources: [MediaItem?], name: String) async {
+    private func makeReel(_ id: String, _ d: Draft, sources: [MediaItem?], music: URL?, name: String) async {
         let url: URL
         do {
-            url = try await Reel.makeMP4(d, sources: sources, name: name, progress: { v in
+            url = try await Reel.makeMP4(d, sources: sources, music: music, name: name, progress: { v in
                 Task { @MainActor in self.reelProgress = v }
             })
         } catch {

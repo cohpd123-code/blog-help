@@ -219,7 +219,7 @@ for g in inputs.drafts {
 // ---------- 2) 웹 백업 읽기 → 다시 쓰기 → 다시 읽기 ----------
 let POST_KEYS: Set<String> = ["id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job",
                               "error", "url", "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty",
-                              "mediaChanged", "openFields", "piece", "attached", "stats", "after", "igPosted"]
+                              "mediaChanged", "openFields", "piece", "attached", "stats", "after", "igPosted", "music"]
 
 func nullBlocks(_ d: Any?) -> Int {   // 블록 media 가 null 인 수
     guard let o = d as? [String: Any], let bs = o["blocks"] as? [[String: Any]] else { return 0 }
@@ -582,6 +582,16 @@ if let row = webByID["mk3i8j9k0l"], let od = row["draft"] as? [String: Any],
     same(back.hooks ?? [], (od["hooks"] as? [String]) ?? ["(없음)"], "실패: 웹 백업 릴스 hooks 그대로")
 }
 check(encoded(post("np"))["piece"] == nil, "실패: piece 가 없는데 써졌어요 (웹은 조각 붙이기 전엔 키 없음)")
+// 릴스 배경 음악 (웹 p.music): 고른 곡·'없음'('')이 백업을 오가도 그대로, 고르지 않았으면 키 없음 (= 마지막에 고른 곡)
+var mu = post("music-bk")
+mu.updated = 5
+mu.music = "lofi"
+same((try? Backup.make([mu])).flatMap { try? Backup.merge($0, into: []) }?.posts.first?.music, "lofi", "실패: 백업 왕복 music")
+mu.music = ""
+same((try? Backup.make([mu])).flatMap { try? Backup.merge($0, into: []) }?.posts.first?.music, "", "실패: 백업 왕복 music 없음('')")
+check(encoded(post("nm"))["music"] == nil, "실패: 음악을 고르지 않았는데 music 키가 써졌어요")
+let muWeb = "{\"app\":\"blogdoumi\",\"v\":1,\"posts\":[{\"id\":\"mw\",\"updated\":1,\"info\":{},\"music\":\"piano\"}]}"
+same((try? Backup.merge(Data(muWeb.utf8), into: []))?.posts.first?.music, "piano", "실패: 웹 백업의 music 읽기")
 // 3.5 한 번만: 예전 판의 openFields=false 를 기본(nil = 펼침)으로, true 는 그대로
 var olds = [post("o1"), post("o2"), post("o3")]
 olds[0].openFields = false

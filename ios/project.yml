@@ -13,8 +13,11 @@ targets:
     scheme: {}                    # TestFlight 올리기(archive)에 필요한 공유 scheme
     sources:                      # 하위 폴더(Core, Store, Services, UI) 전부 포함. ios/Checks 는 앱에 안 들어감
       - path: BlogDoumi
-        excludes: ["Resources/rules.js"]
+        excludes: ["Resources/rules.js", "Resources/music", "Resources/music/**"]
       - path: BlogDoumi/Resources/rules.js   # 3.7 웹 공통 규칙 (tools/golden.bat 이 static/rules.js 를 복사). .js 가 코드로 분류되지 않게 리소스로 명시
+        buildPhase: resources
+      - path: BlogDoumi/Resources/music      # 릴스 배경 음악 (static/music 복사본). 폴더째 넣어 앱 안에서 music/lofi.m4a 로 찾음 (Music.url)
+        type: folder
         buildPhase: resources
                                   # PrivacyInfo.xcprivacy(개인정보 매니페스트)도 여기서 리소스로 들어간다
     info:                         # 3.6 자동 백업: '파일' 앱 › 나의 iPhone › 먹놀키 에 Documents 가 보이게.

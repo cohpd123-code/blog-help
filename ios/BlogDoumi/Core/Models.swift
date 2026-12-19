@@ -107,11 +107,12 @@ struct Post: Codable, Equatable, Identifiable {
     var stats: Stats?         // 조회수 등 성과 (G-01·R-04, 웹 p.stats)
     var after: [String: Bool]?   // 게시 뒤 할 일 체크 (R-05, 웹 p.after: label = 유료 파트너십 레이블)
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
+    var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
 
     enum CodingKeys: String, CodingKey {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted
+        case attached, stats, after, igPosted, music
     }
 }
 
@@ -283,6 +284,7 @@ extension Post {
         stats = c.soft(Stats.self, .stats)
         after = c.soft([String: Bool].self, .after)
         igPosted = c.soft(String.self, .igPosted)
+        music = c.soft(String.self, .music)
     }
 }
 

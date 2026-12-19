@@ -52,6 +52,7 @@ extension Store {
         guard reelProgress == nil, igMsg == nil, let p = cur, let d = p.draft else { return }
         if let v = igVideo, igDraft == d, FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }
+        let music: URL? = Music.url(Music.of(p))
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
         stepFail["ig"] = nil
@@ -59,7 +60,7 @@ extension Store {
         bgBegin("reel")   // 잠깐 다른 앱을 봐도 이어지게
         Task {
             do {
-                let url = try await Reel.makeMP4(d, sources: sources, name: Rules.reelFileName(p.info), progress: { v in
+                let url = try await Reel.makeMP4(d, sources: sources, music: music, name: Rules.reelFileName(p.info), progress: { v in
                     Task { @MainActor in self.reelProgress = v }
                 })
                 self.igVideo = url
