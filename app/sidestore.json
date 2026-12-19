@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "3.7",
-     "buildVersion": "5",
-     "date": "2026-12-19T23:35:44+09:00",
-     "localizedDescription": "두 앱이 웹과 같은 규칙 파일(rules.js)로 본문·캡션·조각·카테고리·리듬·월간을 계산해요\n비행기 모드에서도 내보내기·한 조각씩·월간 돌아보기가 돼요",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.7/BlogDoumi.ipa",
-     "size": 1539927,
+     "version": "3.8",
+     "buildVersion": "6",
+     "date": "2026-12-20T00:36:30+09:00",
+     "localizedDescription": "릴스에 배경 음악을 깔 수 있어요 (곡 4개, 누르면 5초 미리 듣기)\n영상에 현장음이 있으면 음악을 작게, 끝에서 서서히 줄여요",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.8/BlogDoumi.ipa",
+     "size": 3583674,
      "minOSVersion": "17.0"
     }
    ],

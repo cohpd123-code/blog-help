@@ -1,19 +1,19 @@
 {
  "android": {
-  "code": 12,
-  "name": "3.7",
-  "apk": "https://github.com/cohpd123-code/blog-help/releases/download/v3.7/blogdoumi.apk",
+  "code": 13,
+  "name": "3.8",
+  "apk": "https://github.com/cohpd123-code/blog-help/releases/download/v3.8/blogdoumi.apk",
   "notes": [
-   "두 앱이 웹과 같은 규칙 파일(rules.js)로 본문·캡션·조각·카테고리·리듬·월간을 계산해요",
-   "비행기 모드에서도 내보내기·한 조각씩·월간 돌아보기가 돼요"
+   "릴스에 배경 음악을 깔 수 있어요 (곡 4개, 누르면 5초 미리 듣기)",
+   "영상에 현장음이 있으면 음악을 작게, 끝에서 서서히 줄여요"
   ]
  },
  "ios": {
-  "build": 5,
-  "name": "3.7",
+  "build": 6,
+  "name": "3.8",
   "notes": [
-   "두 앱이 웹과 같은 규칙 파일(rules.js)로 본문·캡션·조각·카테고리·리듬·월간을 계산해요",
-   "비행기 모드에서도 내보내기·한 조각씩·월간 돌아보기가 돼요"
+   "릴스에 배경 음악을 깔 수 있어요 (곡 4개, 누르면 5초 미리 듣기)",
+   "영상에 현장음이 있으면 음악을 작게, 끝에서 서서히 줄여요"
   ]
  }
 }
