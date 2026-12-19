@@ -49,6 +49,13 @@ extension Store {
         let r = Disk.loadAll()
         posts = r.posts
         loadFailed = r.failed
+        if !UserDefaults.standard.bool(forKey: "fieldsV2") {   // 3.5: 예전 판이 접어 둔 세부 칸을 기본(펼침)으로 (한 번만)
+            var ok = true
+            for id in Rules.openFieldsDefault(&posts) {
+                if let p = post(id) { do { try Disk.write(p) } catch { ok = false } }
+            }
+            if ok { UserDefaults.standard.set(true, forKey: "fieldsV2") }
+        }
         #if DEBUG
         if shot() { return }
         #endif

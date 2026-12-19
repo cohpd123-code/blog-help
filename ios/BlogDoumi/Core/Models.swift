@@ -98,7 +98,8 @@ struct Post: Codable, Equatable, Identifiable {
     var url = ""
     var doneAt: Int?
     var copied = false, copiedText = false, savedPhotos = false, titleCopied = false
-    var dirty = false, mediaChanged = false, openFields = false
+    var dirty = false, mediaChanged = false
+    var openFields: Bool?     // 세부 칸 펼침 (웹 p.openFields ?? true: 키가 없으면 펼침, 접으면 false 로 기억)
     var piece: Int?           // [한 조각씩 붙이기] 다음에 복사할 조각 번호 (웹 p.piece, 붙이기 전엔 키 없음)
 
     enum CodingKeys: String, CodingKey {
@@ -254,7 +255,7 @@ extension Post {
         titleCopied = c.soft(Bool.self, .titleCopied) ?? false
         dirty = c.soft(Bool.self, .dirty) ?? false
         mediaChanged = c.soft(Bool.self, .mediaChanged) ?? false
-        openFields = c.soft(Bool.self, .openFields) ?? false
+        openFields = c.soft(Bool.self, .openFields)
         piece = c.softInt(.piece)
     }
 }

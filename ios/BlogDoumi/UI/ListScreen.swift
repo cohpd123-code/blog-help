@@ -99,7 +99,7 @@ import UniformTypeIdentifiers
         VStack(spacing: 0) {
             if store.trash != nil { UndoBar().padding(.horizontal, 16).padding(.bottom, 8) }
             Button { store.newPost() } label: {
-                Label("새 글 — 사진부터 고르기", systemImage: "plus")
+                Label("새 글 쓰기", systemImage: "plus")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }

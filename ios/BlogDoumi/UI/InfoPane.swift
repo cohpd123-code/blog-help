@@ -1,6 +1,7 @@
-// 화면 C — 정보·사진 탭 (P1-1, 웹 infoPane 순서).
-// 사진 → 촬영 팁 → 가게·제품(이름·가이드 붙여넣기·'채운 칸' 한 줄·달력) → 느낀 점 → 질문 → 기억한 말투
-// → 올릴 곳·글 종류·세부 칸(기본 접힘: 펼친 걸 기억하거나, 글이 하나뿐이고 초안이 없을 때만 펼침) → 이 글 지우기
+// 화면 C — 정보·사진 탭 (3.5, 웹 infoPane 순서, 사용자 결정 2026-12-19).
+// 올릴 곳·글 종류·세부 칸(맨 위, 기본 펼침 — 접으면 그 글은 접힌 채로 기억, 웹 openFields ?? true)
+// → 사진 카드[사진(0장이면 큰 [사진·영상 고르기] 상자) · 촬영 팁 · 가게·제품(이름·가이드 붙여넣기·'채운 칸' 한 줄·내돈내산·달력)]
+// → 느낀 점(칩·직접 적기) → 질문 카드(안내 · 질문 · 배운 말투 · 기억한 말투) → 이 글 지우기
 import SwiftUI
 import CoreTransferable
 
@@ -10,13 +11,10 @@ import CoreTransferable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
+            SettingsSection(post: post).id("settings")
             PhotoSection(post: post)
-            ShotTips(post: post)
-            TargetSection(post: post)
             FeelSection(post: post).id("feel")
             QaSection(post: post).id("qa")
-            StyleSection(post: post)
-            SettingsSection(post: post).id("settings")
             Button(role: .destructive) { store.delete() } label: {
                 Text("이 글 지우기").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
@@ -40,15 +38,20 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         let need: Int = Rules.needPhotos(post)
         let note: String = need > 0 ? "가이드 기준 \(Rules.num(post.info["최소사진수"]))장 · \(need)장 더 필요"
             : post.media.isEmpty ? "글 순서대로 들어가요" : "\(post.media.count)개 · 촬영 순서"
-        let foot: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고 넣을 자리의 사진을 누르거나, 꾹 눌러 끌어다 놓으세요. 꾹 누르면 [얼굴 흐리게]도 있어요." : ""
-        FormSection("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Color.secondary, footer: foot) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
-                ForEach(post.media.indices, id: \.self) { i in cell(i) }
-                addCell
+        FormSection("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Color.secondary) {
+            if post.media.isEmpty {
+                dropBox.coach("drop")   // 3.5: [새 글 쓰기]는 글만 열고, 사진은 여기서 고른다 (웹 .drop)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
+                    ForEach(post.media.indices, id: \.self) { i in cell(i) }
+                    addCell
+                }
+                .coach("photos")
+                .sensoryFeedback(.selection, trigger: store.mSel)
+                tools
             }
-            .coach("photos")
-            .sensoryFeedback(.selection, trigger: store.mSel)
-            tools
+            ShotTips(post: post)
+            TargetPart(post: post)   // 웹 photoSec 안 .subhead 가게·제품 (따로 있던 카드는 없앰)
         }
     }
 
@@ -98,6 +101,30 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         .accessibilityAction(named: Text("뒤로 옮기기")) { if i + 1 < post.media.count { store.moveMedia(m.id, to: i + 1) } }
     }
 
+    // 사진 0장: 큰 점선 상자 버튼 → 사진 고르기 창 (PhotosPicker)
+    private var dropBox: some View {
+        Button { store.pick() } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "photo.on.rectangle.angled").font(.title)
+                Text("사진·영상 고르기").font(.headline)
+                Text("여러 장을 한 번에 골라도 돼요").font(.footnote).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(Theme.ink)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 28)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 140)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("사진·영상 고르기")
+        .accessibilityHint("여러 장을 한 번에 골라도 돼요")
+    }
+
     private var addCell: some View {
         Button { store.pick() } label: {
             // 사진 칸과 같은 방식(색 + aspectRatio)으로 그려야 칸 너비만큼 정사각형이 된다 (글자 크기로 줄어들지 않게)
@@ -127,6 +154,8 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
                 Label("이 \(post.media[i].kind) 빼기", systemImage: "xmark.circle")
             }
             .buttonStyle(.bordered)
+        } else if post.media.count > 1 {
+            Hint("순서를 바꾸려면 옮길 사진을 누르고 넣을 자리의 사진을 누르거나, 꾹 눌러 끌어다 놓으세요. 꾹 누르면 [얼굴 흐리게]도 있어요.")
         }
     }
 }
@@ -148,7 +177,7 @@ private struct NumberBadge: View {
     }
 }
 
-// ② 분야별 촬영 팁 (웹 SHOTS). 사진이 없으면 펼친 채 시작
+// ② 분야별 촬영 팁 (웹 SHOTS, 사진 카드 안). 사진이 없으면 펼친 채 시작
 @MainActor private struct ShotTips: View {
     let post: Post
     @State private var open: Bool? = nil
@@ -156,28 +185,25 @@ private struct NumberBadge: View {
     var body: some View {
         let area: String = Rules.areaOf(post.info)
         if let shots = Rules.SHOTS[area] {
-            FormSection {
-                DisclosureGroup(isExpanded: Binding(get: { open ?? post.media.isEmpty }, set: { open = $0 })) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(shots, id: \.self) { s in
-                            Text(verbatim: "· " + s).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                        }
+            DisclosureGroup(isExpanded: Binding(get: { open ?? post.media.isEmpty }, set: { open = $0 })) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(shots, id: \.self) { s in
+                        Text(verbatim: "· " + s).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 10)
-                } label: {
-                    Label("\(area) 촬영 팁 — 이렇게 찍어 두면 글이 쉬워져요", systemImage: "camera")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 10)
+            } label: {
+                Label("\(area) 촬영 팁 — 이렇게 찍어 두면 글이 쉬워져요", systemImage: "camera")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
             }
         }
     }
 }
 
-// ③ 가게·제품 (웹 P1-1 둘째 칸): 이름 · 가이드 붙여넣기 · '칸이름 ✓ · …' + [고치기] · 내돈내산 안내 · 달력 넣기
-@MainActor private struct TargetSection: View {
-    @EnvironmentObject var store: Store
+// ③ 가게·제품 (사진 카드 안, 웹 .subhead): 구분선 + 작은 제목 → 이름 · 가이드 붙여넣기 · '칸이름 ✓ · …' + [고치기] · 내돈내산 안내 · 달력 넣기
+@MainActor private struct TargetPart: View {
     let post: Post
 
     var body: some View {
@@ -186,19 +212,26 @@ private struct NumberBadge: View {
         let got: [String] = Rules.showOf(post).filter { !post.info[$0].isEmpty }
         let title: String = guide ? "가이드" : t == "쿠팡" ? "제품" : "가게·제품"
         let note: String = !got.isEmpty ? "자동으로 채운 칸 \(got.count)개" : guide ? "붙여넣으면 칸이 저절로 채워져요" : "이름만 적어도 돼요"
-        FormSection(title, note: note) {
-            FieldBox(key: "대상", label: fieldInfo("대상").label,
-                     hint: guide ? "가이드를 붙여넣으면 저절로 채워져요" : fieldInfo("대상").hint)
-            if guide { GuidePaste() }
-            if !got.isEmpty { FilledLine(names: got.map { fieldInfo($0).label }) }
-            if t == "내돈내산" {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "info.circle").foregroundStyle(.secondary)
-                    Hint("내 돈으로 간 곳이라 [협찬] 표시는 넣지 않아요. **할인·서비스를 받았다면 아래 세부 칸 '제공받은 것'에 적어 주세요.**")
-                }
-            }
-            CalRow(value: post.info["마감일"])
+        Divider().padding(.top, 4)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Text(note).font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        FieldBox(key: "대상", label: fieldInfo("대상").label,
+                 hint: guide ? "가이드를 붙여넣으면 저절로 채워져요" : fieldInfo("대상").hint)
+        if guide { GuidePaste() }
+        if !got.isEmpty { FilledLine(names: got.map { fieldInfo($0).label }) }
+        if t == "내돈내산" {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+                Hint("내 돈으로 간 곳이라 [협찬] 표시는 넣지 않아요. **할인·서비스를 받았다면 아래 세부 칸 '제공받은 것'에 적어 주세요.**")
+            }
+        }
+        CalRow(value: post.info["마감일"])
     }
 }
 
@@ -227,18 +260,15 @@ private struct NumberBadge: View {
     }
 }
 
-// ⑧ 올릴 곳·글 종류·세부 칸 (웹 #settings details). 머리 줄 = 요약 '블로그 · 체험단(레뷰) · 맛집 · 3칸 채움'
+// ⑧ 올릴 곳·글 종류·세부 칸 (웹 #settings details, 기본 펼침). 머리 줄 = 요약 '블로그 · 체험단(레뷰) · 맛집 · 3칸 채움'
 @MainActor private struct SettingsSection: View {
     @EnvironmentObject var store: Store
     let post: Post
-    @State private var touched = false   // 한 번 누른 뒤에는 '처음 쓰는 사람이면 펼침' 기본값을 쓰지 않는다
 
     var body: some View {
-        let first: Bool = store.posts.count == 1 && post.draft == nil   // 처음 쓰는 사람은 펼쳐서 보여 준다
-        let open: Bool = post.openFields || (first && !touched)
+        let open: Bool = post.openFields ?? true   // 웹 p.openFields ?? true: 기본 펼침, 접으면 그 글은 접힌 채로 기억
         VStack(alignment: .leading, spacing: 24) {
             Button {
-                touched = true
                 store.setOpenFields(!open)
             } label: {
                 HStack(alignment: .center, spacing: 12) {
@@ -360,7 +390,7 @@ private struct CheckRow: View {
     }
 }
 
-// 글 종류(체크 줄 4개) · 분야 · 체험단 사이트 (가게·제품 이름은 위 TargetSection)
+// 글 종류(체크 줄 4개) · 분야 · 체험단 사이트 (가게·제품 이름은 사진 카드 안 TargetPart)
 @MainActor private struct TypeSection: View {
     @EnvironmentObject var store: Store
     let post: Post
@@ -430,7 +460,7 @@ private struct MenuRow: View {
     }
 }
 
-// ⑤ 느낀 점 (머리글에 따라하기 feel · 캡슐 칩 · 직접 적기)
+// ⑤ 느낀 점 (머리글에 따라하기 feel · 캡슐 칩 · 직접 적기 · 안내. 질문은 아래 질문 카드로 뗌)
 @MainActor private struct FeelSection: View {
     @EnvironmentObject var store: Store
     let post: Post
@@ -439,9 +469,7 @@ private struct MenuRow: View {
         let base: [String] = Rules.FEEL[Rules.areaOf(post.info)] ?? Rules.FEEL[""] ?? []
         let picked: [String] = post.info.chips
         let chips: [String] = base + picked.filter { !base.contains($0) }
-        FormSection("느낀 점", note: "체크만 해도 돼요",
-                    footer: "AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.",
-                    coachID: "feel") {
+        FormSection("느낀 점", note: "체크만 해도 돼요", coachID: "feel") {
             Flow(spacing: 8) {
                 ForEach(chips, id: \.self) { c in
                     ChipToggle(text: c, on: picked.contains(c)) { store.toggleChip(c) }
@@ -451,11 +479,12 @@ private struct MenuRow: View {
             FieldBox(key: "느낌", label: "",
                      hint: "더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.",
                      multiline: true, a11y: "느낀 점 직접 적기")
+            Hint("AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.")   // 웹 feelSec: 카드 안 맨 아래
         }
     }
 }
 
-// ⑥ 인터뷰 질문 (웹 #qa): 답한 만큼 글이 길어진다. 빈칸은 글에 안 들어감.
+// ⑥ 인터뷰 질문 카드 (웹 qaSec): 안내 줄 → 질문 칸 → 배운 말투·기억한 말투. 빈칸은 글에 안 들어감.
 // [질문에 답하러 가기](store.qaFocus)로 오면 첫 빈칸에 커서
 @MainActor private struct QaSection: View {
     @EnvironmentObject var store: Store
@@ -465,12 +494,13 @@ private struct MenuRow: View {
 
     var body: some View {
         let qs = Rules.questions(post)
-        FormSection("질문에 답하면 글이 길어져요", note: "\(Rules.answers(post).count)/\(qs.count) 답함",
-                    footer: "아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.") {
+        FormSection("질문에 답하면 글이 길어져요", note: "\(Rules.answers(post).count)/\(qs.count) 답함") {
+            Hint("아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.")
             let names: [String] = qs.map { $0.q }
             ForEach(Array(names.enumerated()), id: \.element) { i, q in
                 QaField(q: q, ex: qs[i].ex, next: i + 1 < names.count ? names[i + 1] : nil, focus: $focus)
             }
+            StyleLines(post: post)
         }
         .task(id: store.qaFocus) { await focusFirstEmpty(qs.map { $0.q }) }
     }
@@ -510,39 +540,45 @@ private struct MenuRow: View {
     }
 }
 
-// ⑦ 기억한 말투 + [잊기] (있을 때만)
-@MainActor private struct StyleSection: View {
+// ⑦ 질문 카드 맨 아래 말투 두 줄 (있을 때만): 배운 말투 [보기·바꾸기](블로그만) · 기억한 말투 [잊기]
+@MainActor private struct StyleLines: View {
     @EnvironmentObject var store: Store
     let post: Post
 
     var body: some View {
         let style: [String] = store.styleOf(post)
-        if !store.myStyle.isEmpty && !Rules.isReels(post) {   // 내 예전 글에서 배운 말투 (블로그만, 웹 myStyle 안내)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("내 예전 글에서 배운 말투로 써요.").font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("보기·바꾸기") { store.myStyleOpen = true }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-            }
-            .padding(.horizontal, 4)
+        if !store.myStyle.isEmpty && !Rules.isReels(post) {
+            StyleLine(text: "내 예전 글에서 배운 말투로 써요.", button: "보기·바꾸기") { store.myStyleOpen = true }
         }
         if !style.isEmpty {
-            FormSection {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: "text.bubble").foregroundStyle(.secondary)
-                    Text(boldText("기억한 내 말투: **\(style.joined(separator: " · "))** — 초안을 처음부터 이렇게 써요."))
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Button("잊기") { store.forgetStyle() }.buttonStyle(.bordered)
-                }
-            }
+            StyleLine(text: "기억한 내 말투: **\(style.joined(separator: " · "))** — 초안을 처음부터 이렇게 써요.", button: "잊기") { store.forgetStyle() }
         }
     }
 }
 
-// 세부 칸 (웹 #settings 안 '세부 정보'): 칸을 바로 보여 준다. 가이드 붙여넣기는 위 TargetSection
+// 회색 안내(**굵게** 지원) + 글자 버튼. 아주 큰 글씨면 버튼을 아래로
+private struct StyleLine: View {
+    let text: String
+    let button: String
+    let act: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) { label; Spacer(minLength: 4); btn }
+            VStack(alignment: .leading, spacing: 4) { label; btn }
+        }
+    }
+
+    private var label: some View {
+        Text(boldText(text)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var btn: some View {
+        Button(button, action: act).font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+    }
+}
+
+// 세부 칸 (웹 #settings 안 '세부 정보'): 칸을 바로 보여 준다. 가이드 붙여넣기는 사진 카드 안 TargetPart
 @MainActor private struct DetailSection: View {
     @EnvironmentObject var store: Store
     let post: Post
