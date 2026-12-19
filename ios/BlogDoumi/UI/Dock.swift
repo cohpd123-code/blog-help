@@ -27,7 +27,7 @@ import Combine
             busy(j)
         } else if store.preparing.contains(p.id) {
             HStack(spacing: 10) {
-                ProgressView()
+                ProgressView().tint(Theme.brand)   // 작업 중 표시 = 주황 '지금' (확정 2-2 4번)
                 Text("사진을 줄이는 중…").font(.headline)
             }
             .padding(.vertical, 6)
@@ -48,7 +48,7 @@ import Combine
         let usual: String = j.kind == "guide" ? "보통 5~20초" : "보통 20~40초"
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                ProgressView()
+                ProgressView().tint(Theme.brand)
                 Text(Rules.JOB[j.kind] ?? "").font(.headline)
                 Spacer()
                 Text(Rules.mmss(secs)).font(.headline).monospacedDigit()
@@ -115,7 +115,7 @@ import Combine
         return VStack(alignment: .leading, spacing: 8) {
             if need > 0 {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("가이드 기준보다 사진이 \(need)장 적어요").font(.footnote.weight(.semibold)).foregroundStyle(Color.red)
+                    Text("가이드 기준보다 사진이 \(need)장 적어요").font(.footnote.weight(.semibold)).foregroundStyle(Theme.warn)
                     Spacer()
                     Button("사진 더 고르기") { store.pick() }.font(.footnote.weight(.semibold))
                 }
@@ -127,7 +127,7 @@ import Combine
                     Button { store.redraft() } label: { Text("처음부터 다시 쓰기").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                     Button { store.setTab(.draft) } label: { Text("초안 보기").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.ink)
                 }
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
@@ -141,8 +141,7 @@ import Combine
                 .font(.headline)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
+        .buttonStyle(.ink)
         .controlSize(.large)
     }
 }

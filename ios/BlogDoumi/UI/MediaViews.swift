@@ -118,7 +118,8 @@ private struct ReelPreviewKey: Equatable {
 
     private func stopLater() async {
         guard start != nil, let d = post.draft else { return }
-        let total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
+        var total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
+        if !(d.card ?? []).isEmpty { total += Rules.CARD_SEC }   // 마지막 정보 카드
         try? await Task.sleep(nanoseconds: UInt64(max(0, total) * 1_000_000_000))
         if !Task.isCancelled { ended = true }
     }
@@ -126,6 +127,11 @@ private struct ReelPreviewKey: Equatable {
     // 재생 시작 후 e 초의 그림
     private func picture(_ e: Double) -> UIImage {
         guard let d = post.draft, !d.blocks.isEmpty else { return still ?? UIImage() }
+        let all: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
+        if !(d.card ?? []).isEmpty && e >= all {   // 마지막 정보 카드 1.5초 (마지막 장면 그림 위)
+            let last: CGImage? = srcs.last ?? nil
+            return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, Rules.CARD_SEC), sec: Rules.CARD_SEC, width: width)
+        }
         var left: Double = max(0, e)
         var i = 0
         while i < d.blocks.count - 1 && left >= Reel.secOf(d.blocks[i]) {

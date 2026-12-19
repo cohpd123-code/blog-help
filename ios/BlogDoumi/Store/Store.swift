@@ -497,6 +497,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             show("영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
             return
         }
+        // 만든 영상을 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel). Saver 는 파일을 복사해 넣어 원본이 남는다
+        igVideo = url
+        igDraft = d
         guard await Saver.canSave() else {
             show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
             return

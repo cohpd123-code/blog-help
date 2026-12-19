@@ -26,27 +26,117 @@ enum Reel {
         }
     }
 
-    // 지금 UIKit 그리기 대상에 720×1280 좌표로 한 프레임
+    // 지금 UIKit 그리기 대상에 720×1280 좌표로 한 프레임. i == d.blocks.count 면 마지막 정보 카드 (웹 reelFrame)
     static func draw(_ d: Draft, scene i: Int, src: CGImage?, isVideo: Bool, t: Double, sec: Double) {
         dark.setFill()
         UIRectFill(CGRect(x: 0, y: 0, width: W, height: H))
+        if i == d.blocks.count { card(d, src: src, t: t); return }
         if let src = src, src.width > 0, src.height > 0 {
             let sw = CGFloat(src.width), sh = CGFloat(src.height)
             let k = CGFloat(t / max(sec, 0.001))
-            let zoom: CGFloat = (isVideo || sec <= 0) ? 1 : (i % 2 == 1 ? 1.12 - 0.12 * k : 1 + 0.12 * k)   // 사진은 다가가기·물러나기를 번갈아
-            let s: CGFloat = max(W / sw, H / sh) * zoom
-            UIImage(cgImage: src).draw(in: CGRect(x: (W - sw * s) / 2, y: (H - sh * s) / 2, width: sw * s, height: sh * s))
+            let q: CGFloat = 1 - CGFloat(min(1, t / 0.4))
+            let punch: CGFloat = i == 0 ? 1 + 0.25 * q * q : 1                                  // 첫 장면 0.4초 임팩트 줌 (1.25배 → 1배)
+            let cut: Bool = !isVideo && sec >= 1.6 && t > sec * 0.55                                       // 사진 뒤 45% 는 1.8배 디테일 컷
+            let zoom: CGFloat = (isVideo || sec <= 0) ? 1 : (cut ? 1.8 + 0.06 * k : (i % 2 == 1 ? 1.12 - 0.12 * k : 1 + 0.12 * k))   // 사진은 다가가기·물러나기를 번갈아
+            let s: CGFloat = max(W / sw, H / sh) * punch * zoom
+            UIImage(cgImage: src).draw(in: CGRect(x: (W - sw * s) / 2, y: H / 2 - sh * s * (cut ? 0.55 : 0.5), width: sw * s, height: sh * s))
         }
-        // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 56%, 광고 93u)
-        let sub = (i >= 0 && i < d.blocks.count) ? d.blocks[i].text : ""
-        if i == 0 && !d.title.isEmpty && !(!sub.isEmpty && same(sub, d.title)) {
+        // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 26% 또는 60%, 광고 93u)
+        let b: Block? = (i >= 0 && i < d.blocks.count) ? d.blocks[i] : nil
+        let sub = b?.text ?? ""
+        let cover = i == 0 && !d.title.isEmpty && !(!sub.isEmpty && same(sub, d.title))
+        if cover {
             box(d.title, y: H * 0.24, size: 26, bg: .white, fg: dark)                      // 커버 문구 (첫 자막과 같은 말이면 생략)
         }
-        if !sub.isEmpty {
-            let a: CGFloat = i == 0 ? 1 : min(1, CGFloat(t / 0.25))                         // 둘째 장면부터 0.25초 동안 떠오름
-            box(sub, y: H * 0.56 + (1 - a) * 12 * u, size: 21, bg: UIColor(white: 0, alpha: 0.72 * a), fg: UIColor(white: 1, alpha: a))   // 자막
+        let a: CGFloat = i == 0 ? 1 : min(1, CGFloat(t / 0.25))                             // 둘째 장면부터 0.25초 동안 떠오름
+        let key = "\(i)|\(sub)|\(d.title)|\(b?.media ?? 0)"
+        let y: CGFloat = H * subY(src, cover: cover, key: key) + (1 - a) * 12 * u
+        let tall: CGFloat = sub.isEmpty ? 0 : say(sub, y: y, a: a)                           // 자막
+        if i == 1, let pin = d.pin, !pin.isEmpty {                                            // 둘째 장면 위치 칩: 자막이 위면 아래, 아래면 위
+            let up = subY(src, cover: false, key: key) > 0.5
+            pill("📍 " + pin, y: y + (up ? -1 : 1) * (tall / 2 + 24 * u), a: a)
         }
         if let ad = d.ad, !ad.isEmpty { badge() }                                          // 광고 배지 (맨 위)
+    }
+
+    private static let ink = UIColor(red: 0x16 / 255.0, green: 0x18 / 255.0, blue: 0x1B / 255.0, alpha: 1)
+    private static let yellow = UIColor(red: 1, green: 0xE1 / 255.0, blue: 0x4D / 255.0, alpha: 1)
+
+    // 글자를 y 가운데에. 폭이 maxW 를 넘으면 가로로 눌러 넣는다 (canvas fillText 의 maxWidth). maxW <= 0 이면 안 그림
+    private static func text(_ s: NSAttributedString, x: CGFloat, y: CGFloat, maxW: CGFloat, center: Bool) {
+        guard maxW > 0 else { return }
+        let ts = s.size()
+        let k: CGFloat = ts.width > maxW ? maxW / ts.width : 1
+        let x0: CGFloat = center ? x - ts.width * k / 2 : x
+        if k < 1, let g = UIGraphicsGetCurrentContext() {
+            g.saveGState(); g.translateBy(x: x0, y: 0); g.scaleBy(x: k, y: 1)
+            s.draw(at: CGPoint(x: 0, y: y - ts.height / 2))
+            g.restoreGState()
+        } else {
+            s.draw(at: CGPoint(x: x0, y: y - ts.height / 2))
+        }
+    }
+
+    // 알파 a 로 묶어 그리기 (canvas globalAlpha: 이모지·그림자까지 함께 옅어짐)
+    private static func faded(_ a: CGFloat, _ body: () -> Void) {
+        guard let g = UIGraphicsGetCurrentContext() else { body(); return }
+        g.saveGState(); g.setAlpha(a); g.beginTransparencyLayer(auxiliaryInfo: nil)
+        body()
+        g.endTransparencyLayer(); g.restoreGState()
+    }
+
+    // ---------- 위치 칩 (웹 pill): 흰 알약 하나 ----------
+    private static func pill(_ txt: String, y: CGFloat, a: CGFloat) {
+        faded(a) {
+            let s = NSAttributedString(string: txt, attributes: [.font: UIFont.systemFont(ofSize: 15 * u, weight: .heavy), .foregroundColor: ink])
+            let w: CGFloat = min(W - 48 * u, s.size().width + 26 * u)
+            if let g = UIGraphicsGetCurrentContext() {
+                g.saveGState()
+                g.setShadow(offset: .zero, blur: 4 * u, color: UIColor(white: 0, alpha: 0.25).cgColor)   // 웹 shadowBlur 8u (say 와 같은 절반 환산)
+                UIColor(white: 1, alpha: 0.95).setFill()
+                UIBezierPath(roundedRect: CGRect(x: (W - w) / 2, y: y - 16 * u, width: w, height: 32 * u), cornerRadius: 16 * u).fill()
+                g.restoreGState()
+            }
+            text(s, x: W / 2, y: y + u, maxW: W - 64 * u, center: true)
+        }
+    }
+
+    // ---------- 마지막 정보 카드 1.5초 (웹 reelCard): 마지막 장면 사진을 어둡게 + 노란 띠 + [이름, 값] 줄 ----------
+    private static func card(_ d: Draft, src: CGImage?, t: Double) {
+        let a: CGFloat = min(1, CGFloat(t / 0.25))
+        if let src = src, src.width > 0, src.height > 0 {
+            let sw = CGFloat(src.width), sh = CGFloat(src.height), s: CGFloat = max(W / sw, H / sh) * 1.05
+            UIImage(cgImage: src).draw(in: CGRect(x: (W - sw * s) / 2, y: (H - sh * s) / 2, width: sw * s, height: sh * s))
+        }
+        UIColor(red: 12 / 255.0, green: 13 / 255.0, blue: 15 / 255.0, alpha: 0.62 * a).setFill()
+        UIBezierPath(rect: CGRect(x: 0, y: 0, width: W, height: H)).fill()                   // UIRectFill 은 덮어쓰기라 안 씀
+        let ad = !(d.ad ?? "").isEmpty
+        faded(a) {
+            let top: CGFloat = H * 0.17
+            let hs = NSAttributedString(string: ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요",
+                                        attributes: [.font: UIFont.systemFont(ofSize: 16 * u, weight: .black), .foregroundColor: ink])
+            let hw: CGFloat = hs.size().width + 28 * u
+            UIColor(red: 1, green: 0xE3 / 255.0, blue: 0x8A / 255.0, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(x: (W - hw) / 2, y: top - 15 * u, width: hw, height: 30 * u), cornerRadius: 3 * u).fill()
+            text(hs, x: W / 2, y: top + u, maxW: .greatestFiniteMagnitude, center: true)
+            let rows: [[String]] = d.card ?? []
+            let gap: CGFloat = min(44 * u, (H * 0.62 - H * 0.25) / CGFloat(max(1, rows.count - 1)))
+            let nameAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15 * u, weight: .bold), .foregroundColor: UIColor(white: 1, alpha: 0.65)]
+            let valFont = UIFont.systemFont(ofSize: 19 * u, weight: .black)
+            for (j, row) in rows.enumerated() {
+                let y: CGFloat = H * 0.25 + CGFloat(j) * gap
+                text(NSAttributedString(string: row.first ?? "", attributes: nameAttrs), x: 36 * u, y: y, maxW: .greatestFiniteMagnitude, center: false)
+                var x: CGFloat = 100 * u
+                for (part, hi) in Rules.numParts(row.count > 1 ? row[1] : "") {
+                    let s = NSAttributedString(string: part, attributes: [.font: valFont, .foregroundColor: hi ? yellow : UIColor.white])
+                    text(s, x: x, y: y, maxW: W - 36 * u - x, center: false)
+                    x += s.size().width
+                }
+                UIColor(white: 1, alpha: 0.18).setFill()
+                UIBezierPath(rect: CGRect(x: 36 * u, y: y + 22 * u, width: W - 72 * u, height: max(1, u / 2))).fill()
+            }
+        }
+        if ad { badge() }                                                                     // [광고] 는 카드 장면에도
     }
 
     static func frameImage(_ d: Draft, scene i: Int, src: CGImage?, isVideo: Bool, t: Double, sec: Double, width: CGFloat) -> UIImage {
@@ -61,6 +151,79 @@ enum Reel {
     static func same(_ x: String, _ y: String) -> Bool {   // 띄어쓰기 무시, 한쪽이 다른 쪽을 포함
         let a = x.filter { !$0.isWhitespace }, b = y.filter { !$0.isWhitespace }
         return a.contains(b) || b.contains(a)
+    }
+
+    // ---------- 자막 자리 (릴스고도화안_V02, 웹 subY) ----------
+    // 위(26%)·아래(60%) 띠 중 덜 복잡한 쪽. 커버가 있는 첫 장면은 아래. 사진을 18x32 로 줄여(cover)
+    // 이웃 칸 밝기 차이 평균으로 복잡함을 잰다. 아래가 위보다 20% 이상 덜 복잡할 때만 아래. 장면마다 한 번 (영상은 첫 프레임).
+    private static let calmLock = NSLock()
+    private static var calm: [String: CGFloat] = [:]
+
+    private static func subY(_ src: CGImage?, cover: Bool, key: String) -> CGFloat {
+        if cover { return 0.60 }
+        guard let src = src, src.width > 0, src.height > 0 else { return 0.26 }
+        calmLock.lock(); defer { calmLock.unlock() }
+        if let y = calm[key] { return y }
+        var px = [UInt8](repeating: 0, count: 18 * 32 * 4)
+        let y: CGFloat = px.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) -> CGFloat in
+            guard let g = CGContext(data: raw.baseAddress, width: 18, height: 32, bitsPerComponent: 8, bytesPerRow: 18 * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return 0.26 }
+            let sw = CGFloat(src.width), sh = CGFloat(src.height), k = max(18 / sw, 32 / sh)
+            g.interpolationQuality = .medium
+            g.draw(src, in: CGRect(x: (18 - sw * k) / 2, y: (32 - sh * k) / 2, width: sw * k, height: sh * k))
+            return calmY(Array(raw.bindMemory(to: UInt8.self)))
+        }
+        if calm.count > 64 { calm.removeAll() }
+        calm[key] = y
+        return y
+    }
+
+    // 18x32 RGBA 화소(위 줄부터)에서 자막 자리. 위 띠 = 줄 6~10, 아래 띠 = 줄 18~21
+    static func calmY(_ px: [UInt8]) -> CGFloat {
+        func l(_ j: Int) -> Double { 0.3 * Double(px[j * 4]) + 0.59 * Double(px[j * 4 + 1]) + 0.11 * Double(px[j * 4 + 2]) }
+        func busy(_ y0: Int, _ y1: Int) -> Double {
+            var sum = 0.0, n = 0
+            for y in y0..<y1 { for x in 1..<18 { let j = y * 18 + x; sum += abs(l(j) - l(j - 1)) + abs(l(j) - l(j - 18)); n += 1 } }
+            return sum / Double(n)
+        }
+        return busy(18, 22) < busy(6, 11) * 0.8 ? 0.60 : 0.26
+    }
+
+    // ---------- 자막 글씨 (웹 say): 상자 없이 900 굵기 흰 글씨 + 검은 테두리·그림자, 숫자+단위(Rules.numParts)는 노랑 ----------
+    // 25u → 21u 까지 줄이고, 그래도 길면 띄어쓰기에서 두 줄(긴 쪽이 가장 짧게), 그래도 넘으면 글자 단위. 자막 높이를 돌려줌 (위치 칩 자리)
+    @discardableResult private static func say(_ txt: String, y: CGFloat, a: CGFloat) -> CGFloat {
+        let maxW: CGFloat = W - 64 * u
+        var size: CGFloat = 25 * u
+        func font() -> UIFont { UIFont.systemFont(ofSize: size, weight: .black) }
+        func wid(_ s: String) -> CGFloat { NSAttributedString(string: s, attributes: [.font: font()]).size().width }
+        while wid(txt) > maxW && size > 21 * u { size -= u }
+        var lines = [txt]
+        if wid(txt) > maxW {
+            let w = txt.components(separatedBy: " ")
+            let cut = (1..<max(1, w.count)).map { k in [w[..<k].joined(separator: " "), w[k...].joined(separator: " ")] }
+                .min { ($0.map(wid).max() ?? 0) < ($1.map(wid).max() ?? 0) }
+            if let cut = cut, (cut.map(wid).max() ?? 0) <= maxW { lines = cut }
+            else { lines = Rules.wrapText(txt, max: Double(maxW)) { Double(wid($0)) } }
+        }
+        let f = font(), lh = size * 1.28
+        let shadow = NSShadow()
+        shadow.shadowColor = UIColor(white: 0, alpha: 0.55 * a); shadow.shadowBlurRadius = 5 * u; shadow.shadowOffset = .zero
+        for (k, line) in lines.enumerated() {
+            let yy: CGFloat = y + (CGFloat(k) - CGFloat(lines.count - 1) / 2) * lh
+            var x: CGFloat = (W - wid(line)) / 2
+            for (part, hi) in Rules.numParts(line) {
+                let stroke = NSAttributedString(string: part, attributes: [.font: f, .strokeColor: UIColor(white: 0, alpha: 0.88 * a),
+                                                                           .strokeWidth: 5 * u / size * 100, .shadow: shadow])
+                let fill = NSAttributedString(string: part, attributes: [.font: f, .foregroundColor: hi
+                    ? UIColor(red: 1, green: 0xE1 / 255.0, blue: 0x4D / 255.0, alpha: a) : UIColor(white: 1, alpha: a)])
+                let ts = fill.size()
+                stroke.draw(at: CGPoint(x: x, y: yy - ts.height / 2))
+                fill.draw(at: CGPoint(x: x, y: yy - ts.height / 2))
+                x += ts.width
+            }
+        }
+        return CGFloat(lines.count) * lh
     }
 
     // ---------- 글자 띠 (서버명세 8.4 수치 그대로) ----------
@@ -114,7 +277,8 @@ enum Reel {
         guard let pool = adaptor.pixelBufferPool else { writer.cancelWriting(); throw ReelFail() }   // startWriting 뒤에만 생김
 
         let counts: [Int] = d.blocks.map { (b: Block) -> Int in max(0, Int((secOf(b) * 30).rounded())) }
-        let total: Int = max(1, counts.reduce(0, +))
+        let cardN: Int = (d.card ?? []).isEmpty ? 0 : Int((Rules.CARD_SEC * 30).rounded())   // 마지막 정보 카드 45프레임
+        let total: Int = max(1, counts.reduce(0, +) + cardN)
         var frame = 0
         var lastPct = -1
 
@@ -140,18 +304,21 @@ enum Reel {
         }
 
         do {
+            var lastSrc: CGImage? = nil   // 마지막 장면 그림 (정보 카드 배경, 영상이면 마지막 프레임)
             for (i, b) in d.blocks.enumerated() {
                 let sec = secOf(b), n = counts[i]
                 var m: MediaItem? = nil
                 if let no = b.media, no >= 1, no <= sources.count { m = sources[no - 1] }
                 if let m = m, m.kind == "영상" {
-                    try await videoScene(m, scene: i, frames: n, sec: sec, put: put)
+                    lastSrc = try await videoScene(m, scene: i, frames: n, sec: sec, put: put)
                 } else {
                     var src: CGImage? = nil
                     if let m = m { src = await MediaTools.cgImage(m, maxSide: 1920) }   // 사진은 한 번만 읽음
                     for k in 0..<n { try await put(i, src, false, Double(k) / 30, sec) }
+                    lastSrc = src
                 }
             }
+            for k in 0..<cardN { try await put(d.blocks.count, lastSrc, false, Double(k) / 30, Rules.CARD_SEC) }
         } catch {
             if writer.status == .writing { writer.cancelWriting() }
             throw error
@@ -162,9 +329,9 @@ enum Reel {
         return url
     }
 
-    // 영상 장면: 15fps 로 뽑아 두 번씩 쓴다. 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8)
+    // 영상 장면: 15fps 로 뽑아 두 번씩 쓴다. 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8). 마지막으로 쓴 그림을 돌려줌
     private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double,
-                                   put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws {
+                                   put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws -> CGImage? {
         let asset = AVURLAsset(url: Disk.url(m.file))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
@@ -196,5 +363,6 @@ enum Reel {
             try await put(i, last, true, Double(k) / 30, sec)
             k += 1
         }
+        return last
     }
 }

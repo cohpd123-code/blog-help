@@ -15,6 +15,7 @@ import SwiftUI
             if !draft.notice.isEmpty {
                 NoticeBox(caption: "캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", lines: draft.notice)
             }
+            if !(draft.pin ?? "").isEmpty || !(draft.card ?? []).isEmpty { InReelCard(draft: draft) }
             CaptionCard(draft: draft)
         }
         .sensoryFeedback(.selection, trigger: store.sel)
@@ -70,6 +71,27 @@ import SwiftUI
                 } else {
                     SceneRow(post: post, draft: draft, i: i).id("blk\(i)")
                 }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+    }
+}
+
+// 영상에 들어가는 정보: 📍 위치 칩 · 마지막 정보 카드 (웹 reelPaper 와 같은 문구)
+private struct InReelCard: View {
+    let draft: Draft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("영상에 들어가는 정보").font(.headline)
+            if let pin = draft.pin, !pin.isEmpty {
+                Text(verbatim: "📍 위치 칩 (둘째 장면): \(pin)").font(.body).fixedSize(horizontal: false, vertical: true)
+            }
+            if let rows = draft.card, !rows.isEmpty {
+                Text(verbatim: "마지막 정보 카드 (1.5초): " + rows.map { (r: [String]) -> String in r.prefix(2).joined(separator: " ") }.joined(separator: " · "))
+                    .font(.body).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)

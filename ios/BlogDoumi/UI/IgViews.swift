@@ -48,6 +48,7 @@ import SwiftUI
             }
             .overlay(alignment: .top) { ToastView() }
         }
+        .tint(Theme.ink)   // 겹친 시트라 강조색을 직접 건다
         .onChange(of: store.igUser) { dismiss() }   // 연결·끊기가 되면 닫힌다
     }
 }
@@ -75,14 +76,15 @@ import SwiftUI
                         Text(verbatim: Rules.exportCaption(d)).font(.body).textSelection(.enabled)
                         if !d.notice.isEmpty && p.info["유형"] != "쿠팡" {
                             ShipSheet.rich("올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → **유료 파트너십 레이블 추가**를 켜 주세요. 이 표시는 자동으로 못 켜요.")
-                                .foregroundColor(.red).font(.subheadline.weight(.semibold))
+                                .foregroundColor(Theme.warn).font(.subheadline.weight(.semibold))
                         }
-                        if !(d.place ?? "").isEmpty || !(d.account ?? "").isEmpty {
-                            Text("위치·사람 태그는 올린 뒤 수정에서 넣어 주세요.").font(.subheadline).foregroundColor(.secondary)
+                        if let tags = tagWord(d) {   // 웹과 같게: 위치는 / 사람 태그는 / 위치·사람 태그는
+                            Text(verbatim: "\(tags)는 올린 뒤 수정에서 넣어 주세요.").font(.subheadline).foregroundColor(.secondary)
                         }
                         Text("고칠 곳이 있으면 닫고 초안에서 고친 뒤 다시 누르세요. 한 번 올리면 여기서 지울 수 없어요(인스타 앱에서 삭제).")
                             .font(.subheadline).foregroundColor(.secondary)
                         Toggle(isOn: $ok) { Text("영상과 캡션을 끝까지 확인했어요").fontWeight(.bold) }
+                            .tint(.green)   // 잉크(어두운 모드 밝은색)면 흰 스위치 손잡이가 안 보여서 시스템 초록
                             .disabled(store.igMsg != nil)
                         if let m = store.igMsg {
                             ProgressView().frame(maxWidth: .infinity)
@@ -102,11 +104,13 @@ import SwiftUI
                     Button("인스타에 올리기") {
                         if ok { store.igPost() } else { store.show("영상과 캡션을 확인했으면 켜 주세요", 4000) }
                     }
+                    .tint(ok ? Theme.ink : Color.secondary)   // 켜기 전에는 흐리게 (누르면 안내만)
                     .disabled(store.igMsg != nil)
                 }
             }
             .overlay(alignment: .top) { ToastView() }
         }
+        .tint(Theme.ink)   // 겹친 시트라 강조색을 직접 건다 (스위치·버튼은 각자 tint 가 우선)
         .interactiveDismissDisabled(store.igMsg != nil)
         .onAppear {
             guard let u = store.igVideo else { return }
@@ -116,5 +120,11 @@ import SwiftUI
             player = pl
         }
         .onDisappear { player?.pause() }
+    }
+
+    private func tagWord(_ d: Draft) -> String? {
+        let place = !(d.place ?? "").isEmpty, person = !(d.account ?? "").isEmpty
+        if place && person { return "위치·사람 태그" }
+        return place ? "위치" : person ? "사람 태그" : nil
     }
 }

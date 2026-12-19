@@ -93,7 +93,7 @@ enum Rules {
     ]
     /// 분야별 촬영 팁 (웹 SHOTS)
     static let SHOTS: [String: [String]] = [
-        "맛집": ["간판·입구 1장 (상호가 보이게)", "메뉴판 1장 (가격이 보이게)", "자리·분위기 1~2장", "음식마다 위에서 전체 1장 + 가까이 1장", "한 입 들어 올린 장면 (면·단면)", "영상 3~5초: 김·지글지글·치즈 늘어나는 순간", "주차장·웨이팅 줄 (있으면)"],
+        "맛집": ["간판·입구 1장 (상호가 보이게)", "메뉴판 1장 (가격이 보이게)", "자리·분위기 1~2장", "음식마다 위에서 전체 1장 + 가까이 1장", "한 입 들어 올린 장면 (면·단면)", "영상 3초: 면을 젓가락으로 들어 올리기·국물 뜨기 (릴스 첫 장면에 가장 좋아요)", "영상 3~5초: 김·지글지글·치즈 늘어나는 순간", "주차장·웨이팅 줄 (있으면)"],
         "카페·디저트": ["외관·입구", "메뉴판 (가격이 보이게)", "좌석·창가 뷰 (사람 없을 때)", "음료와 디저트를 함께 위에서", "디저트 단면·크림 가까이", "영상: 라떼 붓는 순간, 포크로 자르는 장면"],
         "아기랑 맛집": ["입구 (턱·경사로가 보이게)", "아기 의자·좌석·룸", "수유실·기저귀 갈이대 (있으면)", "아이 메뉴·아이용 식기", "음식 위에서 전체 + 가까이", "아이는 뒷모습·손만 (얼굴은 가리기)"],
         "아이랑 갈 곳": ["입구·안내판 (이름이 보이게)", "요금표·운영 시간표", "놀이 공간 전체 1장", "아이가 노는 뒷모습·손 (얼굴은 가리기)", "수유실·화장실·유모차 보관소", "주차장·식당·매점", "영상 3~5초: 아이가 노는 장면"],
@@ -124,7 +124,7 @@ enum Rules {
         tip("new", true, "여기를 눌러 블로그에 올릴 사진·영상을 고르세요. 여러 장을 한 번에 골라도 돼요."),
         tip("chan", false, "먼저 어디에 올릴지 고르세요. 네이버 블로그, 인스타 릴스, 또는 [둘 다](한 번에 두 개)를 고를 수 있어요."),
         tip("cal", false, "마감일이 있으면 이 버튼으로 폰 달력에 넣어 두세요. 마감을 놓치지 않아요."),
-        tip("type", false, "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요."),
+        tip("type", false, "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요."),
         tip("guide", false, "체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음]."),
         tip("photos", false, "고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요."),
         tip("feel", false, "바로 아래에서 느낀 점을 체크하세요. 그 아래 질문에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요."),
@@ -232,7 +232,30 @@ enum Rules {
             let s = b.sec ?? 0
             total += s == 0 ? 2 : s          // JS b.sec || 2
         }
+        if !(d.card ?? []).isEmpty { total += CARD_SEC }   // 마지막 정보 카드
         return Int(total.rounded(.toNearestOrAwayFromZero))
+    }
+
+    static let CARD_SEC = 1.5   // 마지막 정보 카드 (릴스디벨롭안_V01, 웹 CARD_SEC)
+
+    // 숫자 강조 조각 (웹 numParts): 숫자(5, 18,000, 7:30) + 단위 2글자까지. 끝 두 글자가 한글이고 마지막이 조사면 뺀다
+    // → '5단계라' 는 '5단계' 만 노랑. (조각, 노랑?) 목록
+    static func numParts(_ l: String) -> [(String, Bool)] {
+        guard let re = try? NSRegularExpression(pattern: "[0-9][0-9,.:~]*[가-힣%]{0,2}") else { return [(l, false)] }
+        let ns = l as NSString
+        var out: [(String, Bool)] = []
+        var last = 0
+        for m in re.matches(in: l, range: NSRange(location: 0, length: ns.length)) {
+            var w = ns.substring(with: m.range)
+            let tail = Array(w.unicodeScalars.suffix(2))
+            if tail.count == 2, tail.allSatisfy({ (UInt32(0xAC00)...UInt32(0xD7A3)).contains($0.value) }),
+               "에은는이가을를도라로의만".unicodeScalars.contains(tail[1]) { w = String(w.dropLast()) }
+            if m.range.location > last { out.append((ns.substring(with: NSRange(location: last, length: m.range.location - last)), false)) }
+            out.append((w, true))
+            last = m.range.location + (w as NSString).length
+        }
+        if last < ns.length { out.append((ns.substring(from: last), false)) }
+        return out
     }
 
     static func showOf(_ p: Post) -> [String] {

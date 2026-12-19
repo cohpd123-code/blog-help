@@ -333,6 +333,9 @@ same(Rules.showOf(post("sh3", ["유형": "제품리뷰", "분야": "맛집", "�
 same(Rules.showOf(post("sh4", ["유형": "쿠팡", "분야": "맛집", "채널": "블로그"])).contains("지도"), false, "실패: showOf 쿠팡 맛집에 지도 칸")
 same(Rules.showOf(post("sh5", ["유형": "체험단", "분야": "맛집", "채널": "블로그"])).filter({ $0 == "지도" }).count, 1, "실패: showOf 체험단 지도 칸 중복")
 same(Rules.TIPS.count, 13, "실패: TIPS 13개")
+same(Rules.TIPS.first(where: { $0.id == "type" })?.text,
+     "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요.",
+     "실패: TIPS type 문구 (웹 index.html TIPS 와 같아야 함)")
 
 let blk = encoded(Block(media: nil, text: "글만"))
 check(blk["media"] is NSNull, "실패: Block media nil 이 null 로 써지지 않았어요")
@@ -342,6 +345,41 @@ same(lenient?.blocks.first?.text, "", "실패: Draft 읽기 text null")
 same(lenient?.revision, 0, "실패: Draft 읽기 revision null")
 check((try? JSONDecoder().decode(Post.self, from: Data("{\"info\":{}}".utf8))) == nil, "실패: id 없는 글을 읽었어요")
 check((try? JSONDecoder().decode(Post.self, from: Data("{\"id\":\"x\",\"info\":null}".utf8))) == nil, "실패: info 가 null 인 글을 읽었어요")
+
+// ---------- 릴스 디벨롭 (릴스디벨롭안_V01): 숫자 강조 조각 · 정보 카드 길이 · pin/card 보존 · 촬영 팁 ----------
+func hiParts(_ l: String) -> [String] { Rules.numParts(l).filter { $0.1 }.map { $0.0 } }
+same(hiParts("5단계라 맵다"), ["5단계"], "실패: numParts '5단계라' 는 조사 빼고 '5단계' 만 노랑")
+same(Rules.numParts("5단계라 맵다").map { $0.0 }.joined(), "5단계라 맵다", "실패: numParts 조각을 이으면 원래 글")
+same(hiParts("18,000원에 먹었어요"), ["18,000원"], "실패: numParts '18,000원에' → '18,000원'")
+same(hiParts("7:30~9시 웨이팅"), ["7:30~9시"], "실패: numParts '7:30~9시'")
+same(hiParts("웨이팅 10분 정도"), ["10분"], "실패: numParts '10분'")
+same(hiParts("맵기 3단계 · 2인분"), ["3단계", "2인분"], "실패: numParts 숫자 조각 둘")
+same(hiParts("할인 20%"), ["20%"], "실패: numParts '20%'")
+same(hiParts("2인이 먹기 좋아요"), ["2인"], "실패: numParts '2인이' → '2인'")
+same(hiParts("3개가"), ["3개"], "실패: numParts '3개가' → '3개'")
+same(hiParts("1가"), ["1가"], "실패: numParts 한글이 한 글자면 빼지 않음 (웹과 같음)")
+same(hiParts("숫자 없음"), [], "실패: numParts 숫자 없음")
+same(Rules.numParts("A 1B").map { $0.0 }, ["A ", "1", "B"], "실패: numParts 영문은 단위가 아님")
+same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0), Block(media: 2, text: "", sec: 2.0)], card: [["메뉴", "돈코츠 980엔"]])), 6, "실패: secs 정보 카드 +1.5초 (5.5 → 6)")
+same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0)], card: [])), 2, "실패: secs 빈 정보 카드는 더하지 않음")
+same(Rules.SHOTS["맛집"]?[5], "영상 3초: 면을 젓가락으로 들어 올리기·국물 뜨기 (릴스 첫 장면에 가장 좋아요)", "실패: 맛집 촬영 팁 (웹 SHOTS 와 같아야 함)")
+same(Rules.SHOTS["맛집"]?.count, 8, "실패: 맛집 촬영 팁 8줄")
+let reelIn = "{\"kind\":\"reels\",\"title\":\"t\",\"blocks\":[],\"pin\":\"신바시역 3분\",\"card\":[[\"메뉴\",\"돈코츠 980엔\"],[\"웨이팅\",\"10분\"]]}"
+let reelD = try? JSONDecoder().decode(Draft.self, from: Data(reelIn.utf8))
+same(reelD?.pin, "신바시역 3분", "실패: Draft 읽기 pin")
+same(reelD?.card ?? [], [["메뉴", "돈코츠 980엔"], ["웨이팅", "10분"]], "실패: Draft 읽기 card")
+let reelOut = reelD.map { encoded($0) } ?? [:]
+same(reelOut["pin"] as? String, "신바시역 3분", "실패: Draft 쓰기 pin")
+same(reelOut["card"] as? [[String]] ?? [], [["메뉴", "돈코츠 980엔"], ["웨이팅", "10분"]], "실패: Draft 쓰기 card")
+let plainOut = encoded(Draft(title: "블로그"))
+check(plainOut["pin"] == nil && plainOut["card"] == nil, "실패: pin·card 가 없는데 써졌어요")
+var rp = post("reel-bk")
+rp.updated = 5
+rp.draft = reelD
+let rbk = (try? Backup.make([rp])).flatMap { try? Backup.merge($0, into: []) }
+same(rbk?.posts.first?.draft?.pin, "신바시역 3분", "실패: 백업 왕복 pin")
+same(rbk?.posts.first?.draft?.card ?? [], [["메뉴", "돈코츠 980엔"], ["웨이팅", "10분"]], "실패: 백업 왕복 card")
+same(rbk?.posts.first?.draft, reelD, "실패: 백업 왕복 초안 전체")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

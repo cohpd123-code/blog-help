@@ -94,7 +94,7 @@ struct Flow: Layout {
     }
 }
 
-// 캡슐 칩 (느낀 점). 고르면 강조색 바탕 흰 글자 + 체크
+// 캡슐 칩 (느낀 점). 고르면 잉크 바탕 + 반대색 글자 + 체크 (웹 검은 칩, 어두운 모드는 밝은 칩)
 struct ChipToggle: View {
     let text: String
     let on: Bool
@@ -106,36 +106,197 @@ struct ChipToggle: View {
                 if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)) }
                 Text(text).font(.subheadline).multilineTextAlignment(.leading)
             }
-            .foregroundStyle(on ? Color.white : Color.primary)
+            .foregroundStyle(on ? Theme.onInk : Color.primary)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(Capsule().fill(on ? Theme.brand : Theme.fill))
+            .background(Capsule().fill(on ? Theme.ink : Theme.fill))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-// 진행 6칸 막대 (지난 칸 = 강조색, 지금 칸 = 연한 강조색, 남은 칸 = 회색). 읽어 주기 '진행 상황, ○○'
+// 채운 주 버튼 (화면당 하나, 확정 2-4): 잉크 캡슐 + onInk 글자. 꺼지면 회색. 크기는 controlSize 를 따른다
+struct InkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { InkButtonBody(configuration: configuration) }
+}
+
+struct InkButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(enabled ? Theme.onInk : Color(uiColor: .tertiaryLabel))
+            .padding(.horizontal, small ? 12 : 18)
+            .padding(.vertical, large ? 14 : small ? 6 : 9)
+            .background(Capsule().fill(enabled ? Theme.ink : Color(uiColor: .tertiarySystemFill)))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+
+    private var small: Bool { size == .small || size == .mini }
+    private var large: Bool { size == .large || size == .extraLarge }
+}
+
+extension ButtonStyle where Self == InkButtonStyle {
+    static var ink: InkButtonStyle { InkButtonStyle() }
+}
+
+// 테이프 라벨 = 글 종류 (확정 2-2 1번): 파스텔 띠 + 굵은 잉크 글자 + -1.5° + 양 끝 흐림. 큰 글씨면 기울이지 않음
+struct TapeLabel: View {
+    @Environment(\.dynamicTypeSize) private var dts
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(verbatim: text.isEmpty ? "종류 없음" : text)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Theme.tapeInk)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(Theme.tape(text))
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 4)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 4)
+                }
+            }
+            .rotationEffect(.degrees(dts.isAccessibilitySize ? 0 : -1.5))
+            .padding(.vertical, 2)
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "글 종류 \(text.isEmpty ? "정하지 않음" : text)"))
+    }
+}
+
+// 「대표」 작은 라벨 (첫 사진, 확정 2-2 6번)
+struct RepBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.caption2.weight(.heavy))
+            .foregroundStyle(Theme.tapeInk)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.rep))
+            .padding(4)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // 사진 위 라벨이라 너무 커지면 번호와 겹침
+            .accessibilityHidden(true)
+    }
+}
+
+// 단계 6칸 (확정 2-2 2번, 움직이지 않음): 끝남 = 잉크 실선 4 / 지금 = 글 종류 테이프색 8 / 남음 = 회색 점선 4.
+// 읽어 주기 '진행 상황, 6단계 중 4단계 검사'
 struct ProgressLine: View {
     let post: Post
 
     var body: some View {
         let s = Rules.steps(post)
+        let tape: Color = Theme.tape(post.info["유형"])
         HStack(spacing: 4) {
             ForEach(Rules.STEPS.indices, id: \.self) { i in
-                Capsule().fill(color(i, done: s.done, now: s.now)).frame(height: 5)
+                if i == s.now {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tape).frame(height: 8)
+                } else if s.now < 0 || (i < s.done.count && s.done[i]) {
+                    Capsule().fill(Theme.ink).frame(height: 4)
+                } else {
+                    Capsule().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(height: 4)
+                }
+            }
+        }
+        .frame(height: 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("진행 상황")
+        .accessibilityValue(Text(verbatim: spoken(s.now)))
+    }
+
+    private func spoken(_ now: Int) -> String {
+        guard now >= 0 && now < Rules.STEPS.count else { return "발행 완료" }
+        return "\(Rules.STEPS.count)단계 중 \(now + 1)단계 \(Rules.STEPS[now])"
+    }
+}
+
+// 마감 막대 (확정 D5, 목록 줄에만): 채움 = 1 − D/14 (0~1), 마감 지남 = 꽉 참. D-3 이하·지남 = 빨강, 그 밖 = 잉크.
+// 한 줄에 안 들어가면(큰 글씨) 글자 줄 아래 막대 줄. 읽어 주기는 한 덩어리
+struct DeadlineBar: View {
+    let n: Int          // Rules.dday
+    let day: String     // YYYY-MM-DD
+
+    var body: some View {
+        let hot: Bool = n <= 3
+        let color: Color = hot ? Theme.warn : Theme.ink
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                left(color)
+                bar(color)
+                right(hot)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    left(color)
+                    right(hot)
+                }
+                bar(color)
+            }
+            VStack(alignment: .leading, spacing: 6) {   // 아주 큰 글씨: D-n / 날짜 / 막대
+                left(color)
+                right(hot)
+                bar(color)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("진행 상황")
-        .accessibilityValue(s.now >= 0 && s.now < Rules.STEPS.count ? Rules.STEPS[s.now] : "발행 완료")
+        .accessibilityLabel(Text(verbatim: spoken))
     }
 
-    private func color(_ i: Int, done: [Bool], now: Int) -> Color {
-        if i == now { return Theme.brand.opacity(0.45) }
-        if i < done.count && done[i] { return Theme.brand }
-        return Color(uiColor: .systemFill)
+    static func fill(_ n: Int) -> Double { n < 0 ? 1 : min(max(1 - Double(n) / 14, 0), 1) }
+
+    private var md: (m: Int, d: Int)? {
+        guard let date = Rules.dayDate(day) else { return nil }
+        let c = Rules.calendar().dateComponents([.month, .day], from: date)
+        guard let m = c.month, let d = c.day else { return nil }
+        return (m, d)
+    }
+
+    private var spoken: String {
+        let when: String = md.map { "\($0.m)월 \($0.d)일" } ?? day
+        if n < 0 { return "마감이 지났어요, \(when)" }
+        return n == 0 ? "오늘 마감, \(when)" : "마감까지 \(n)일, \(when)"
+    }
+
+    private func left(_ color: Color) -> some View {
+        Text(verbatim: n < 0 ? "마감 지남" : n == 0 ? "D-day" : "D-\(n)")
+            .font(.footnote.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(color)
+            .fixedSize()
+    }
+
+    @ViewBuilder private func right(_ hot: Bool) -> some View {
+        if let v = md {
+            Text(verbatim: "\(v.m)/\(v.d) 마감")
+                .font(.caption.weight(hot ? .bold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(hot ? Theme.warn : Color.secondary)
+                .fixedSize()
+        }
+    }
+
+    private func bar(_ color: Color) -> some View {
+        Capsule()
+            .fill(Color(uiColor: .systemFill))
+            .overlay(alignment: .leading) {
+                GeometryReader { g in
+                    Capsule().fill(color).frame(width: g.size.width * Self.fill(n))
+                }
+            }
+            .frame(minWidth: 32, maxWidth: .infinity)
+            .frame(height: 6)
     }
 }
 
@@ -145,12 +306,12 @@ struct ErrorBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.red)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
             Text(text).font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.red.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.warn.opacity(0.12)))
         .accessibilityElement(children: .combine)
     }
 }
@@ -165,7 +326,7 @@ struct NoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: icon).foregroundStyle(Theme.brand)
+                Image(systemName: icon).foregroundStyle(.secondary)
                 Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
             Button(button, action: action).buttonStyle(.bordered).controlSize(.regular)
@@ -329,7 +490,7 @@ func boldText(_ s: String) -> AttributedString {
     return out
 }
 
-// '[확인 필요…]' 부분을 노란 형광펜 + 검은 글자로 (웹 /\[확인 필요[^\]]*\]/g). 어두운 모드에서도 읽히게 글자색 고정
+// '[확인 필요…]' 부분을 연빨강 바탕 + 진빨강 글자 + 빨간 밑줄로 (웹 /\[확인 필요[^\]]*\]/g, .blk mark). 두 모드 고정색
 func markText(_ s: String) -> AttributedString {
     guard let re = try? NSRegularExpression(pattern: "\\[확인 필요[^\\]]*\\]") else { return AttributedString(s) }
     let ns = s as NSString
@@ -342,6 +503,7 @@ func markText(_ s: String) -> AttributedString {
         var hit = AttributedString(ns.substring(with: m.range))
         hit[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = Theme.mark
         hit[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Theme.markInk
+        hit[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] = Text.LineStyle(pattern: .solid, color: Theme.markLine)
         out.append(hit)
         at = m.range.location + m.range.length
     }

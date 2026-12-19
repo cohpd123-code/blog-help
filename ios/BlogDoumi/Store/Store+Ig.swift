@@ -89,7 +89,7 @@ extension Store {
                     let st = s["status"] as? String ?? ""
                     if st == "run" {
                         let m = (s["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "올리는 중이에요"
-                        self.igMsg = "\(m) · \(Int(Date().timeIntervalSince(t0)))초 (보통 1~3분)"
+                        self.igMsg = "\(m) · \(Rules.mmss(Date().timeIntervalSince(t0))) (보통 1~3분)"
                         continue
                     }
                     if st == "error" { throw API.Fail(status: 400, message: s["error"] as? String ?? "올리지 못했어요") }

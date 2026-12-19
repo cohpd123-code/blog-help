@@ -65,7 +65,7 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
         return VStack(alignment: .leading, spacing: 14) {
             Label("올리기 전에 고칠 것 \(post.warns.count)건", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
-                .foregroundStyle(Color.red)
+                .foregroundStyle(Theme.warn)
             ForEach(rows.indices, id: \.self) { i in
                 Divider()
                 WarnRowView(row: rows[i])
@@ -74,14 +74,13 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
                 Button { store.ask(reqs.joined(separator: " / ")) } label: {
                     Text("요청 \(reqs.count)개 한 번에 고치기").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.ink)
                 .controlSize(.large)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.red.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.warn.opacity(0.08)))
     }
 }
 
@@ -124,7 +123,7 @@ func madeNote(_ d: Draft, unit: String) -> String {
     return d.auto > 0 ? "첫 초안 · 고칠 것 \(d.auto)건 자동으로 고침" : "첫 초안"
 }
 
-// 고른 블록·장면 모양: 연한 강조색 바탕 + 강조색 실선
+// 고른 블록·장면 모양: 잉크 2 실선 + 아주 옅은 바탕 (주황은 '지금' 표시에만, 확정 2-3)
 struct SelectBox: ViewModifier {
     let on: Bool
 
@@ -132,8 +131,8 @@ struct SelectBox: ViewModifier {
         content
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Theme.brand.opacity(0.08) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(on ? Theme.brand : Color.clear, lineWidth: 1.5))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Color.primary.opacity(0.04) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(on ? Theme.ink : Color.clear, lineWidth: 2))
             .contentShape(Rectangle())
     }
 }
@@ -159,6 +158,7 @@ struct SelectBox: ViewModifier {
     let draft: Draft
 
     var body: some View {
+        let rep: Int? = draft.blocks.firstIndex { $0.media != nil }   // 첫 사진 블록 = [사진 01] = 대표 사진
         VStack(alignment: .leading, spacing: 14) {
             Text(draft.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
             Text("\(madeNote(draft, unit: "글")) · 문단이나 사진을 누르면 그 부분만 고칠 수 있어요")
@@ -166,9 +166,9 @@ struct SelectBox: ViewModifier {
             if !draft.notice.isEmpty { NoticeBox(caption: "네이버 본문 첫 줄에 들어가는 문구", lines: draft.notice) }
             ForEach(draft.blocks.indices, id: \.self) { i in
                 if i == 0 {
-                    BlogBlock(post: post, draft: draft, i: i).id("blk\(i)").coach("blk")
+                    BlogBlock(post: post, draft: draft, i: i, rep: rep == i).id("blk\(i)").coach("blk")
                 } else {
-                    BlogBlock(post: post, draft: draft, i: i).id("blk\(i)")
+                    BlogBlock(post: post, draft: draft, i: i, rep: rep == i).id("blk\(i)")
                 }
             }
             links
@@ -189,48 +189,68 @@ struct SelectBox: ViewModifier {
     }
 }
 
-// 블록 하나: 사진 칸 + 글 칸. 누르면 선택(버튼들이 줄바꿈으로 펼쳐짐)
+// 블록 하나: 사진 칸 + 글 칸. 누르면 선택(버튼들이 줄바꿈으로 펼쳐짐).
+// 네이버 글처럼 보이게 「문단 N」「사진 N」 이름표는 고른 블록에만 (확정 D8). 복사되는 본문(exportText)은 그대로
 @MainActor private struct BlogBlock: View {
     @EnvironmentObject var store: Store
     let post: Post
     let draft: Draft
     let i: Int
+    let rep: Bool
 
     var body: some View {
         let b: Block = draft.blocks[i]
         let on: Bool = store.sel == i
         VStack(alignment: .leading, spacing: 8) {
-            if let n = b.media { figure(b, n: n) }
+            if let n = b.media { figure(b, n: n, on: on) }
             if !b.text.isEmpty {
-                Text("문단 \(i + 1)").font(.caption).foregroundStyle(.secondary)
-                Text(markText(b.text)).font(.body).lineSpacing(6)
-                    .fixedSize(horizontal: false, vertical: true)
+                if on { Text("문단 \(i + 1)").font(.caption).foregroundStyle(.secondary) }
+                if let name = placeName(b) {
+                    PlaceSpot(name: name)
+                } else {
+                    Text(markText(b.text)).font(.body).lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if on { tools(b) }
         }
         .modifier(SelectBox(on: on))
         .onTapGesture { if !on { store.blk(i) } }
         .accessibilityAddTraits(on ? .isSelected : .isButton)
+        .accessibilityHint(Text(verbatim: on ? "" : "누르면 이 부분만 고칠 수 있어요"))
     }
 
-    @ViewBuilder private func figure(_ b: Block, n: Int) -> some View {
+    // 서버 place_spot 줄 '[장소 넣기: 가게 이름] ← …' 이면 가게 이름 (사진 블록·다른 글이면 nil)
+    private func placeName(_ b: Block) -> String? {
+        guard b.media == nil, b.text.hasPrefix("[장소 넣기") else { return nil }
+        let rest = b.text.dropFirst("[장소 넣기".count)
+        let inside = rest.split(separator: "]", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        let name = inside.drop(while: { $0 == ":" || $0 == " " })
+        return String(name).trimmingCharacters(in: .whitespaces)
+    }
+
+    @ViewBuilder private func figure(_ b: Block, n: Int, on: Bool) -> some View {
         let kind: String = kindOf(draft, b)
-        Text("\(kind) \(n)").font(.caption).foregroundStyle(.secondary)
-        if let m = sourceOf(post, draft, b) {
-            if m.kind == "영상" {
-                VideoBox(rel: m.file).aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        if on { Text("\(kind) \(n)").font(.caption).foregroundStyle(.secondary) }
+        Group {
+            if let m = sourceOf(post, draft, b) {
+                if m.kind == "영상" {
+                    VideoBox(rel: m.file).aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    FileImage(rel: m.file, maxSide: 1440).frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
             } else {
-                FileImage(rel: m.file, maxSide: 1440).frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Label("이 사진은 보관함에서 지워졌어요", systemImage: "photo.slash")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill))
             }
-        } else {
-            Label("이 사진은 보관함에서 지워졌어요", systemImage: "photo.slash")
-                .font(.subheadline).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill))
         }
+        .overlay(alignment: .topLeading) { if rep { RepBadge(text: "대표 사진").padding(4) } }
+        .accessibilityLabel(rep ? Text("\(kind) \(n), 대표 사진") : Text("\(kind) \(n)"))
     }
 
     private func tools(_ b: Block) -> some View {
@@ -252,5 +272,27 @@ struct SelectBox: ViewModifier {
         .buttonStyle(.bordered)
         .controlSize(.regular)
         .padding(.top, 4)
+    }
+}
+
+// [장소 넣기: 가게] 줄을 '장소 카드 자리' 상자로 (확정 2-2 7번). 네이버 [장소] 카드가 들어갈 자리를 보여 줌
+private struct PlaceSpot: View {
+    let name: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "mappin.and.ellipse").font(.title3).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("여기에 네이버 [장소] 카드가 들어가요").font(.subheadline)
+                if !name.isEmpty { Text(verbatim: name).font(.body.weight(.bold)) }
+                Text("옮기기 ③에서 [장소] 버튼으로 넣고 이 줄은 지워요").font(.footnote).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .accessibilityElement(children: .combine)
     }
 }

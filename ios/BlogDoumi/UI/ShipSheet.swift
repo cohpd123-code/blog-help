@@ -86,7 +86,8 @@ import UIKit
         return out
     }
 
-    // 버튼 하나 (strong = "다음 할 일" 이라 채운 버튼, 그 밖은 테두리 버튼)
+    // 버튼 하나 (strong = "다음 할 일" 이라 잉크 채운 버튼, 그 밖은 테두리 버튼. 창 안에 채운 버튼은 하나만)
+    // 단계 버튼의 strong 은 앞 단계가 다 끝나고 주소가 없을 때만 → 순서를 건너뛰어 눌러도 채운 버튼은 하나 (확정 6-2 합격 기준)
     @ViewBuilder static func act(_ title: String, icon: String?, strong: Bool, wide: Bool = false,
                                  action: @escaping () -> Void) -> some View {
         let maxW: CGFloat? = wide ? CGFloat.infinity : nil
@@ -96,14 +97,14 @@ import UIKit
         }
         .frame(maxWidth: maxW)
         if strong {
-            Button(action: action) { label }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+            Button(action: action) { label }.buttonStyle(.ink).controlSize(.large)
         } else {
             Button(action: action) { label }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
         }
     }
 }
 
-// ---------- 단계 카드: 번호 원(끝나면 초록 체크) + 굵은 제목 + 내용 ----------
+// ---------- 단계 카드: 번호 원(끝남 = 잉크 원 + 흰 체크 / 나머지 = 회색 점선 원 + 번호, 웹 .ship li) + 굵은 제목 + 내용 ----------
 private struct ShipStep<Content: View>: View {
     let n: Int
     let done: Bool
@@ -119,7 +120,7 @@ private struct ShipStep<Content: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            mark
+            mark.dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // 28 원 안에 들어가야 해서 글자 크기 상한
             VStack(alignment: .leading, spacing: 10) {
                 Text(verbatim: title).font(.headline)
                 content
@@ -136,14 +137,16 @@ private struct ShipStep<Content: View>: View {
         if done {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title2)
-                .foregroundStyle(Color.green)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Theme.onInk, Theme.ink)
                 .frame(width: 28, height: 28)
         } else {
             Text(verbatim: "\(n)")
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(Theme.brand)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
                 .frame(width: 28, height: 28)
-                .overlay(Circle().stroke(Theme.brand, lineWidth: 1.5))
+                .overlay(Circle().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])))
         }
     }
 }
@@ -166,7 +169,7 @@ private struct ShipWarnLines: View {
             VStack(alignment: .leading, spacing: 10) {
                 if !warn.isEmpty {
                     Label(warn, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color.red)
+                        .foregroundStyle(Theme.warn)
                 }
                 if !rule.isEmpty {
                     Label("가이드 금지 사항: \(rule)", systemImage: "hand.raised.fill")
@@ -176,7 +179,7 @@ private struct ShipWarnLines: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(warn.isEmpty ? Theme.card : Color.red.opacity(0.10)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(warn.isEmpty ? Theme.card : Theme.warn.opacity(0.10)))
         }
     }
 
@@ -200,7 +203,7 @@ private struct ShipWarnLines: View {
         ShipStep(1, done: post.savedPhotos, title: "사진 \(used.count)개 저장") {
             ShipNote(text: "글 순서대로 01, 02… 이름이 붙고 위치정보는 지워져요\(vids ? " (영상은 위치정보가 남을 수 있어요)" : ""). 사진 앱 '최근 항목' 맨 끝에 순서대로 들어가요.")
             strip(used)
-            ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos) { store.savePhotos() }
+            ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos && post.url.isEmpty) { store.savePhotos() }
                 .disabled(used.isEmpty)
         }
     }
@@ -237,7 +240,7 @@ private struct ShipWarnLines: View {
             ShipNote(text: "네이버 글쓰기가 열리면 제목 칸에 붙여넣으세요.")
             ShipNote(text: "발행할 때 고를 카테고리: **\(Rules.categoryOf(post.info))**")
             ShipSheet.act("제목 복사 + 네이버 열기", icon: "arrow.up.right.square",
-                          strong: post.savedPhotos && !post.titleCopied) { store.copyTitle() }
+                          strong: post.savedPhotos && !post.titleCopied && post.url.isEmpty) { store.copyTitle() }
         }
     }
 }
@@ -249,11 +252,20 @@ private struct ShipWarnLines: View {
 
     var body: some View {
         ShipStep(3, done: post.copiedText, title: "이 앱으로 돌아와 본문 복사") {
-            ShipNote(text: "표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, **[사진 03~06]** 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요."
-                     + ((post.draft?.map ?? "").isEmpty ? "" : " 가게 지도 카드도 넣으려면 네이버 글쓰기 위쪽의 **[장소]** 버튼 → 가게 이름 검색 → [추가]를 누르세요."))
+            ShipNote(text: "표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, **[사진 03~06]** 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 맨 앞 [사진 01]이 목록에 보이는 대표 사진이 돼요."
+                     + place)
             ShipSheet.act(post.copiedText ? "본문 다시 복사" : "본문 복사", icon: "doc.on.doc",
-                          strong: post.titleCopied && !post.copiedText, wide: true) { store.copyText() }
+                          strong: post.savedPhotos && post.titleCopied && !post.copiedText && post.url.isEmpty, wide: true) { store.copyText() }
         }
+    }
+
+    // 장소 안내 3갈래 (웹 index.html 옮기기 ③과 같음): [장소 넣기] 줄 있음 / 지도 링크만 있음 / 없음
+    private var place: String {
+        guard let d = post.draft else { return "" }
+        if d.blocks.contains(where: { $0.text.hasPrefix("[장소 넣기") }) {
+            return " 글 끝 **[장소 넣기]** 줄은 네이버 글쓰기 위쪽 **[장소]** 버튼 → 가게 이름 검색 → [추가]로 지도 카드를 넣은 뒤 지우세요."
+        }
+        return (d.map ?? "").isEmpty ? "" : " 가게 지도 카드도 넣으려면 네이버 글쓰기 위쪽의 **[장소]** 버튼 → 가게 이름 검색 → [추가]를 누르세요."
     }
 }
 
@@ -278,7 +290,7 @@ private struct ShipWarnLines: View {
             }
             ReelPreview(post: post, width: 132)
             Flow(spacing: 8) {
-                ShipSheet.act("영상 만들어 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos) { store.reelSave() }
+                ShipSheet.act("영상 만들어 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos && post.url.isEmpty) { store.reelSave() }
                     .disabled(making)
                 ShipSheet.act("사진만 저장", icon: nil, strong: false) { store.savePhotos() }
             }
@@ -296,7 +308,7 @@ private struct ShipWarnLines: View {
         ShipStep(2, done: post.copiedText, title: "캡션 복사") {
             ShipNote(text: "표시 문구 → 캡션 → 계정 태그 → 해시태그 순서로 복사돼요. 맨 앞 [광고] 줄은 지우지 마세요.")
             ShipSheet.act(post.copiedText ? "캡션 다시 복사" : "캡션 복사", icon: "doc.on.doc",
-                          strong: post.savedPhotos && !post.copiedText, wide: true) { store.copyText() }
+                          strong: post.savedPhotos && !post.copiedText && post.url.isEmpty, wide: true) { store.copyText() }
         }
     }
 }
@@ -312,7 +324,9 @@ private struct ShipWarnLines: View {
             ShipNote(text: store.igOn ? "**@\(store.igUser)** 계정에 영상과 캡션을 한 번에 올려요. 올리기 전에 영상·캡션을 한 번 더 보여 드려요."
                                      : "인스타를 한 번 연결해 두면 확인 뒤 버튼 한 번으로 올라가요.")
             if store.igOn {
-                ShipSheet.act("확인하고 바로 올리기", icon: "play.rectangle", strong: post.url.isEmpty) { store.igReview() }
+                // 차례대로 하나만 채움 (확정 D7): ① 영상 → ② 캡션 → ③ 바로 올리기
+                ShipSheet.act("확인하고 바로 올리기", icon: "play.rectangle",
+                              strong: post.savedPhotos && post.copiedText && post.url.isEmpty) { store.igReview() }
                     .disabled(store.reelProgress != nil)
             } else {
                 ShipSheet.act("인스타 연결", icon: nil, strong: false) { setup = true }
@@ -406,7 +420,7 @@ private struct ShipWarnLines: View {
                 }
                 .labelStyle(.titleAndIcon)
                 .buttonBorderShape(.capsule)
-                .tint(Theme.brand)
+                .tint(Theme.pasteFill)
             } else {
                 ShipSheet.act("주소 복사", icon: "doc.on.doc", strong: false) { store.copyUrl() }
             }

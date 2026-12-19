@@ -68,6 +68,8 @@ struct Draft: Codable, Equatable {
     var place: String?
     var map: String?          // 지도 검색 링크 (서버가 맛집·가게 글에 넣음)
     var mapName: String?      // "네이버 지도" 또는 해외 주소면 "구글 지도" (없으면 네이버 지도)
+    var pin: String?          // 릴스 둘째 장면 📍 위치 칩 (릴스디벨롭안_V01)
+    var card: [[String]]?     // 릴스 마지막 정보 카드 [이름, 값] 줄
     var hashtags: [String] = []
     var media: [DraftMedia] = []
     var made: String?
@@ -76,7 +78,7 @@ struct Draft: Codable, Equatable {
     var isReels: Bool { kind == "reels" }
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, hashtags, media, made, revision, auto
+        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, hashtags, media, made, revision, auto
     }
 }
 
@@ -212,6 +214,8 @@ extension Draft {
         place = c.soft(String.self, .place)
         map = c.soft(String.self, .map)
         mapName = c.soft(String.self, .mapName)
+        pin = c.soft(String.self, .pin)
+        card = c.soft([[String]].self, .card)
         hashtags = c.soft([String].self, .hashtags) ?? []
         media = c.soft([DraftMedia].self, .media) ?? []
         made = c.soft(String.self, .made)

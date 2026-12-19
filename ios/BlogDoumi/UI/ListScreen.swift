@@ -44,7 +44,7 @@ import UniformTypeIdentifiers
                     ServerDownBox { askServer() }.padding(16)
                 }
                 ContentUnavailableView {
-                    Label("아직 글이 없어요", systemImage: "square.and.pencil")
+                    Label("아직 글이 없어요", systemImage: "photo.on.rectangle.angled")
                 } description: {
                     Text("사진 고르기 → 느낀 점 체크 → 초안 만들기. 글은 이 폰에만 보관돼요.")
                 }
@@ -86,8 +86,7 @@ import UniformTypeIdentifiers
                 .font(.headline)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
+        .buttonStyle(.ink)
         .controlSize(.large)
         .coach("new")
         .padding(.horizontal, 16)
@@ -121,7 +120,7 @@ private struct ServerDownBox: View {
 private struct ServerDownText: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "wifi.exclamationmark").foregroundStyle(Color.red)
+            Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.warn)
             VStack(alignment: .leading, spacing: 4) {
                 Text("서버에 연결하지 못했어요").font(.headline)
                 Text("인터넷이 켜져 있는지, 서버 주소가 맞는지 확인해 주세요. 주소를 그대로 두고 [저장]만 눌러도 다시 연결해 봐요.")
@@ -210,24 +209,32 @@ private struct ServerDownText: View {
     }
 }
 
-// 목록 한 줄: 썸네일 48 + 유형 점 · 제목 · 회색 한 줄 · 안내 한 줄(오류면 빨간 줄) · D-day 캡슐
+// 목록 한 줄 (확정 2-2·D3·D5): 테이프(글 종류) + 회색 채널·사이트 / 썸네일 56 + 제목 2줄 + 「분야 · 안내」 /
+// 마감 막대(마감일 있을 때) / 단계 6칸. 아주 큰 글씨면 썸네일 위·글자 아래
 @MainActor private struct PostRow: View {
+    @Environment(\.dynamicTypeSize) private var dts
     let post: Post
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            thumb
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Rules.titleOf(post)).font(.headline).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let d = Rules.dday(post, today: Date()) { DdayTag(n: d) }
-                }
-                Text(meta).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                note
+        let layout: AnyLayout = dts.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                TapeLabel(post.info["유형"])
+                Spacer(minLength: 8)
+                Text(verbatim: chan).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
+            layout {
+                thumb
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Rules.titleOf(post)).font(.headline).lineLimit(2)
+                    note
+                }
+            }
+            if let d = Rules.dday(post, today: Date()) { DeadlineBar(n: d, day: post.info["마감일"]) }
+            ProgressLine(post: post)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     private var thumb: some View {
@@ -236,59 +243,43 @@ private struct ServerDownText: View {
         return ZStack {
             Theme.fill
             if rel != nil {
-                FileImage(rel: rel, maxSide: 144)
+                FileImage(rel: rel, maxSide: 168)
             } else {
                 Image(systemName: "photo").foregroundStyle(.secondary)
             }
         }
-        .frame(width: 48, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(alignment: .bottomLeading) {
-            Circle().fill(Theme.typeColor(post.info["유형"])).frame(width: 8, height: 8)
-                .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
-                .offset(x: -2, y: 2)
-        }
+        .frame(width: 56, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityHidden(true)
     }
 
-    // '인스타 · 체험단 · 리뷰노트 · 사진 8장'
-    private var meta: String {
-        let t = post.info["유형"], plat = post.info["플랫폼"]
-        let head: String = Rules.isReels(post) ? "인스타 · " : ""
-        let site: String = t == "체험단" && !plat.isEmpty ? " · \(plat)" : ""
-        return "\(head)\(t)\(site) · 사진 \(post.media.count)장"
+    // '인스타 · 리뷰노트' (채널은 테이프가 아니라 회색 글자, 확정 D3)
+    private var chan: String {
+        let plat = post.info["플랫폼"]
+        let site: String = post.info["유형"] == "체험단" && !plat.isEmpty ? " · \(plat)" : ""
+        return (Rules.isReels(post) ? "인스타" : "블로그") + site
+    }
+
+    // 「분야 · 안내」 (분야가 없으면 안내만)
+    private var line: AttributedString {
+        let area = Rules.areaOf(post.info)
+        return boldText((area.isEmpty ? "" : area + " · ") + Rules.trackNote(post))
     }
 
     @ViewBuilder private var note: some View {
         if !post.error.isEmpty {
             Label("오류가 났어요 — 열어서 확인", systemImage: "exclamationmark.circle.fill")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.red)
-                .lineLimit(1)
+                .foregroundStyle(Theme.warn)
+                .lineLimit(2)
         } else if post.job != nil {
             HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text(boldText(Rules.trackNote(post))).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                ProgressView().controlSize(.mini).tint(Theme.brand)
+                Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             }
         } else {
-            Text(boldText(Rules.trackNote(post))).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
         }
-    }
-}
-
-// 마감 표시: n<0 '마감 지남'(빨간 바탕 흰 글자), 0 'D-day', 그 밖 'D-n'(연빨강 바탕 빨간 글자)
-private struct DdayTag: View {
-    let n: Int
-
-    var body: some View {
-        let late = n < 0
-        Text(late ? "마감 지남" : n == 0 ? "D-day" : "D-\(n)")
-            .font(.caption.weight(.bold))
-            .monospacedDigit()
-            .foregroundStyle(late ? Color.white : Color.red)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(late ? Color.red : Color.red.opacity(0.12)))
     }
 }
 

@@ -22,12 +22,15 @@ import SwiftUI
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(verbatim: "\(post.info["유형"]) · No.\(Rules.noOf(post))")
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                        .id("top")
+                    HStack(alignment: .center, spacing: 8) {   // 테이프(글 종류) + 회색 No. (확정 D3)
+                        TapeLabel(post.info["유형"])
+                        Text(verbatim: "No.\(Rules.noOf(post))")
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                    .id("top")
                     if !post.error.isEmpty { ErrorBanner(text: post.error) }
                     pane.id(post.id)   // 다른 글이면 입력칸 상태를 새로
                 }
@@ -60,6 +63,13 @@ import SwiftUI
         }
     }
 
+    private var shipButton: some View {
+        Button { store.ship() } label: {
+            Label("옮기기", systemImage: "paperplane").labelStyle(.titleAndIcon)
+        }
+        .controlSize(.small)
+    }
+
     // 가운데는 가게 이름만 (긴 초안 제목은 본문 맨 위에). 길면 한 줄로 줄여 [옮기기]와 겹치지 않게
     private var shortName: String {
         let n = post.info["대상"].trimmingCharacters(in: .whitespaces)
@@ -77,12 +87,12 @@ import SwiftUI
         }
         ToolbarItem(placement: .topBarTrailing) {
             if post.draft != nil {
-                Button { store.ship() } label: {
-                    Label("옮기기", systemImage: "paperplane").labelStyle(.titleAndIcon)
+                // 초안 탭에서 검사를 통과했을 때만 채운 버튼 (확정 2-4: 채운 버튼은 화면당 하나). 글자·아이콘·자리는 그대로
+                if store.tab == .draft && Rules.steps(post).now >= 4 {
+                    shipButton.buttonStyle(.ink)
+                } else {
+                    shipButton.buttonStyle(.bordered).buttonBorderShape(.capsule)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
             }
         }
     }
@@ -116,6 +126,7 @@ import SwiftUI
         .padding(.bottom, 10)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)   // 아주 큰 글씨에서도 본문이 보이게 (아래 고정 영역처럼 상한)
         .overlay(alignment: .topTrailing) {
             // 바 오른쪽 [옮기기] 바로 아래 자리. 바(toolbar) 안 뷰의 위치는 본문으로 전달되지 않아 여기서 대신 가리킨다
             if post.draft != nil { Color.clear.frame(width: 96, height: 6).coach("ship") }

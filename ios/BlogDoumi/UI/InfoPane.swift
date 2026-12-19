@@ -43,7 +43,7 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         let cp: Bool = post.info["유형"] == "쿠팡"
         let order: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요." : ""
         let foot: String = [order, cp ? Rules.DATA_NOTE : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        FormSection("사진·영상", note: note, noteColor: need > 0 ? Color.red : Color.secondary, footer: foot) {
+        FormSection("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Color.secondary, footer: foot) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
                 ForEach(post.media.indices, id: \.self) { i in cell(i) }
                 addCell
@@ -66,6 +66,7 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .opacity(on ? 0.6 : 1)
                 .overlay(alignment: .topLeading) { NumberBadge(n: i + 1) }
+                .overlay(alignment: .bottomLeading) { if i == 0 { RepBadge(text: "대표") } }   // 첫 사진 = 목록·네이버 대표 사진
                 .overlay(alignment: .bottomTrailing) {
                     if m.kind == "영상" {
                         Image(systemName: "play.fill").font(.caption2).foregroundStyle(Color.white)
@@ -83,7 +84,7 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
                 .contentShape(Rectangle())   // 칸 밖으로 넘친 사진(scaledToFill)이 옆 칸 누르기를 가로채지 않게
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(m.kind) \(i + 1)\(selText)")
+        .accessibilityLabel(Text(verbatim: "\(m.kind) \(i + 1)\(i == 0 ? ", 대표 사진" : "")\(selText)"))
     }
 
     private var addCell: some View {
@@ -92,10 +93,12 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
                 Image(systemName: "plus").font(.title3)
                 Text("추가").font(.footnote.weight(.semibold))
             }
-            .foregroundStyle(Theme.brand)
+            .foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity)
             .aspectRatio(1, contentMode: .fit)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("사진·영상 추가")
@@ -112,7 +115,7 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
     }
 }
 
-// 사진 칸 왼쪽 위 번호
+// 사진 칸 왼쪽 위 번호 (흰 92% 바탕 + 잉크 숫자, 두 모드 고정. 네 귀퉁이: 번호·고름·대표·영상)
 private struct NumberBadge: View {
     let n: Int
 
@@ -120,11 +123,12 @@ private struct NumberBadge: View {
         Text("\(n)")
             .font(.caption2.weight(.bold))
             .monospacedDigit()
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Theme.tapeInk)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Capsule().fill(Color.black.opacity(0.55)))
+            .background(Capsule().fill(Color.white.opacity(0.92)))
             .padding(4)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // 아주 큰 글씨에서 「대표」와 겹치지 않게
     }
 }
 
@@ -200,7 +204,7 @@ private struct NumberBadge: View {
     private func rows(_ chan: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Rules.CHANNELS.map { $0.value }, id: \.self) { v in
-                CheckRow(title: Self.names[v] ?? v, desc: Self.descs[v] ?? "", dot: Theme.chanColor(v), on: chan == v) {
+                CheckRow(title: Self.names[v] ?? v, desc: Self.descs[v] ?? "", tape: false, on: chan == v) {
                     store.setRadio("채널", v)
                 }
             }
@@ -208,24 +212,23 @@ private struct NumberBadge: View {
     }
 }
 
-// 설정 앱 방식 선택 줄: 색 점 + 이름 + 회색 설명 + 고르면 오른쪽 체크
+// 설정 앱 방식 선택 줄: 이름(글 종류면 테이프) + 회색 설명 + 고르면 오른쪽 잉크 체크
 private struct CheckRow: View {
     let title: String
     let desc: String
-    let dot: Color
+    let tape: Bool
     let on: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Circle().fill(dot).frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body).foregroundStyle(Color.primary)
-                    Text(desc).font(.footnote).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if tape { TapeLabel(title) } else { Text(title).font(.body).foregroundStyle(Color.primary) }
+                    Text(desc).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                if on { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.brand) }
+                if on { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.ink) }
             }
             .frame(minHeight: 44)
             .padding(.vertical, 4)
@@ -247,10 +250,10 @@ private struct CheckRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Rules.TYPES.map { $0.name }, id: \.self) { name in
                     CheckRow(title: name, desc: Rules.TYPES.first(where: { $0.name == name })?.desc ?? "",
-                             dot: Theme.typeColor(name), on: t == name) {
+                             tape: true, on: t == name) {
                         store.setRadio("유형", name)
                     }
-                    if name != Rules.TYPES.last?.name { Divider().padding(.leading, 20) }
+                    if name != Rules.TYPES.last?.name { Divider() }
                 }
             }
             .coach("type")
@@ -261,6 +264,7 @@ private struct CheckRow: View {
             MenuRow(title: "분야", value: Rules.areaOf(post.info), options: Rules.AREAS + [""], empty: "기타") {
                 store.setRadio("분야", $0)
             }
+            Hint("블로그 카테고리에 맞춰 골라 주세요. 질문·촬영 팁·글 구성이 분야에 맞게 바뀌어요.")
             if t == "체험단" { SiteRow(post: post) }
         }
     }
@@ -393,7 +397,7 @@ private struct MenuRow: View {
         if !style.isEmpty {
             FormSection {
                 HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: "text.bubble").foregroundStyle(Theme.brand)
+                    Image(systemName: "text.bubble").foregroundStyle(.secondary)
                     Text(boldText("기억한 내 말투: **\(style.joined(separator: " · "))** — 초안을 처음부터 이렇게 써요."))
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
@@ -424,7 +428,7 @@ private struct MenuRow: View {
         FormSection(title, note: note, footer: foot) {
             if t == "내돈내산" {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "info.circle").foregroundStyle(Theme.brand)
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
                     Hint("내 돈으로 간 곳이라 [협찬] 표시 문구는 넣지 않아요. 가게에서 **할인·서비스를 받았다면 '제공받은 것'에 적어 주세요**. 그러면 표시 문구가 자동으로 들어가요.")
                 }
             }
@@ -439,7 +443,7 @@ private struct MenuRow: View {
             }
         }
         .sheet(isPresented: $dayOpen) {
-            DaySheet(start: Rules.dayDate(post.info["마감일"]) ?? Date()).environmentObject(store).tint(Theme.brand)
+            DaySheet(start: Rules.dayDate(post.info["마감일"]) ?? Date()).environmentObject(store).tint(Theme.ink)
         }
     }
 
@@ -471,7 +475,7 @@ private struct MenuRow: View {
             }
             .labelStyle(.titleAndIcon)
             .buttonBorderShape(.capsule)
-            .tint(Theme.brand)
+            .tint(Theme.pasteFill)   // 시스템 붙여넣기 버튼은 글자가 흰색 고정이라 잉크 대신 한 단계 약한 회색 (주 버튼과 구별)
             .coach("guide")
             TextField("여기에 붙여넣어도 돼요", text: $pasted, axis: .vertical)
                 .lineLimit(2...6)
@@ -575,12 +579,13 @@ private struct DayRow: View {
             DatePicker("리뷰 마감일", selection: $day, displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
+                .tint(Theme.dateTint)   // 오늘을 고르면 강조색 원 + 흰 숫자 → 어두운 모드 잉크(밝은색)면 안 보여서
                 .environment(\.locale, Locale(identifier: "ko_KR"))
             HStack(spacing: 8) {
                 Button { store.setField("마감일", ""); dismiss() } label: { Text("비우기").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
                 Button { store.setField("마감일", Rules.dayString(day)); dismiss() } label: { Text("확인").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.ink)
             }
             .buttonBorderShape(.capsule)
             .controlSize(.large)

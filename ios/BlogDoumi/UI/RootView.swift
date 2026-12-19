@@ -1,5 +1,5 @@
 // 화면 뼈대: 목록 ↔ 글 화면 이동, 토스트·따라하기, 지우기 확인창, 옮기기 창·공유 창·달력 창·로그인·사진 고르기.
-// 강조색은 여기서 한 번(.tint). 시트·덮개 안에는 environmentObject·tint 를 다시 건다.
+// 강조색(잉크)은 여기서 한 번(.tint). 시트·덮개 안에는 environmentObject·tint 를 다시 건다.
 import SwiftUI
 import PhotosUI
 
@@ -8,7 +8,7 @@ import PhotosUI
 
     var body: some View {
         stack
-            .tint(Theme.brand)
+            .tint(Theme.ink)
             .overlay(alignment: .top) { ToastView() }
             .overlayPreferenceValue(CoachKey.self) { anchors in
                 CoachOverlay(anchors: anchors, inSheet: false)
@@ -19,7 +19,7 @@ import PhotosUI
                 Button("취소", role: .cancel) {}
             }
             .sheet(isPresented: shipShown, onDismiss: { store.openPending() }) {
-                ShipSheet().environmentObject(store).tint(Theme.brand)
+                ShipSheet().environmentObject(store).tint(Theme.ink)
             }
             .sheet(item: $store.share) { item in
                 ShareSheet(item: item).environmentObject(store)
@@ -28,7 +28,7 @@ import PhotosUI
                 DeadlineSheet(item: item).environmentObject(store)
             }
             .fullScreenCover(isPresented: $store.needLogin) {
-                LoginScreen().environmentObject(store).tint(Theme.brand)
+                LoginScreen().environmentObject(store).tint(Theme.ink)
             }
             .photosPicker(isPresented: $store.picking, selection: $store.pickItems, maxSelectionCount: nil,
                           selectionBehavior: .ordered, matching: .any(of: [.images, .videos]),
