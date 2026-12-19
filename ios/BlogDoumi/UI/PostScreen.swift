@@ -1,6 +1,7 @@
 // 화면 B — 글 화면 (확정_V01 2-5, 아이폰 V01 B1~B9): 시스템 바(가운데 가게 이름, 오른쪽 [옮기기]) ·
 // 위 고정 줄(초안 있을 때 [정보·사진 | 초안] + 진행 6칸 + 안내 한 줄) · 본문 · 아래 고정 영역(Dock)
 import SwiftUI
+import UIKit
 
 @MainActor struct PostScreen: View {
     @EnvironmentObject var store: Store
@@ -31,7 +32,13 @@ import SwiftUI
                     }
                     .padding(.horizontal, 4)
                     .id("top")
-                    if !post.error.isEmpty { ErrorBanner(text: post.error) }
+                    if !post.error.isEmpty {
+                        let s: Store = store
+                        let id: String = post.id
+                        ErrorBanner(text: post.error,
+                                    retry: s.canRetry(id) ? { s.retry(id) } : nil,
+                                    close: { s.dismissError(id) })
+                    }
                     pane.id(post.id)   // 다른 글이면 입력칸 상태를 새로
                 }
                 .padding(16)
@@ -53,6 +60,15 @@ import SwiftUI
         .navigationTitle(shortName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
+        .toolbar {   // 키보드 위 [완료] (고도화안 P1-11)
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("완료") {
+                    _ = UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                .fontWeight(.semibold)
+            }
+        }
     }
 
     @ViewBuilder private var pane: some View {

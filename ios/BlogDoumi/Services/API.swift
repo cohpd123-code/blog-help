@@ -1,5 +1,5 @@
 // 서버 통신. 설계 문서 §5.6, 서버명세 1.1·2장. MainActor 아님 (Store 가 결과를 받아 화면에 반영).
-// 쿠키는 플랫폼 저장소를 끄고 UserDefaults "session" 에 직접 보관한다. 비밀번호·쿠키 값은 출력하지 않는다.
+// 쿠키는 플랫폼 저장소를 끄고 키체인 "session" 에 직접 보관한다 (Keychain.swift). 비밀번호·쿠키 값은 출력하지 않는다.
 import Foundation
 
 enum API {
@@ -20,6 +20,13 @@ enum API {
     }
 
     private static let offline = "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요."
+
+    /// 서버가 문구를 주지 않았을 때 (상태 숫자는 보여 주지 않는다, 고도화안 P0-1)
+    static func statusMessage(_ status: Int) -> String {
+        if status == 404 { return "서버가 방금 다시 켜져서 작업을 잃어버렸어요. 한 번 더 눌러 주세요." }
+        if (500...599).contains(status) { return "서버에 잠깐 문제가 있어요. 1분 뒤 다시 눌러 주세요." }
+        return "서버와 연결이 잠깐 끊겼어요. 잠시 뒤 다시 눌러 주세요."
+    }
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -74,7 +81,7 @@ enum API {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            throw Fail(status: 200, message: "서버 오류(200)예요. 잠시 뒤 다시 눌러 주세요.")
+            throw Fail(status: 200, message: statusMessage(200))
         }
     }
 
@@ -88,7 +95,7 @@ enum API {
             req.setValue(type, forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        if let cookie = UserDefaults.standard.string(forKey: "session"), !cookie.isEmpty {
+        if let cookie = Keychain.read("session"), !cookie.isEmpty {
             req.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
         let pair: (Data, URLResponse)
@@ -105,7 +112,7 @@ enum API {
         let err = (obj["error"] as? String) ?? ""
         if status == 401 && err == "login" { throw Fail(status: 401, message: "비밀번호를 넣어 주세요") }
         if !(200...299).contains(status) {
-            throw Fail(status: status, message: err.isEmpty ? "서버 오류(\(status))예요. 잠시 뒤 다시 눌러 주세요." : err)
+            throw Fail(status: status, message: err.isEmpty ? statusMessage(status) : err)
         }
         return data
     }
@@ -117,7 +124,7 @@ enum API {
             let t = part.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("session=") {
                 let v = t.components(separatedBy: ";")[0]
-                UserDefaults.standard.set(v, forKey: "session")
+                if Keychain.read("session") != v { Keychain.write("session", v) }
             }
         }
     }

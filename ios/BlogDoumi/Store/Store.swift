@@ -3,6 +3,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import Network
 
 enum PostTab { case info, draft }
 struct ToastMsg: Equatable { let id = UUID(); let text: String; let ms: Int }
@@ -51,6 +52,17 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     var igVideo: URL? = nil        // 확인 창에 띄울 영상 (초안이 그대로면 다시 열 때 재사용)
     var igDraft: Draft? = nil
     var pendingOpen: String? = nil                     // twin 이 만든 글, 시트가 닫힌 뒤 openPending() 이 연다
+    // 앱 업데이트·서명 만료·연결·알림 (Store+App.swift)
+    @Published var update: AppUpdate? = nil            // 목록 맨 위 '새 버전' 카드 (SideStore 설치본만)
+    @Published var expireDays: Int? = nil              // 서명 만료 2일 이내면 남은 날 → 노란 카드
+    @Published var reconnecting = false                // [다시 연결] 누른 뒤 확인 중
+    @Published var trash: Post? = nil                  // 지운 지 8초 안의 글 ('글을 지웠어요 [되돌리기]' 띠)
+    @Published var stepFail: [String: String] = [:]    // 옮기기 창 단계 카드의 빨간 상태 글 (photo·reel·ig·cover)
+    var again: [String: () async -> Void] = [:]        // 글마다 마지막으로 실패한 일 (오류 상자의 [다시 시도], 메모리에만)
+    var bgTasks: [String: UIBackgroundTaskIdentifier] = [:]
+    var lastUpdateCheck: Date? = nil
+    var netMonitor: NWPathMonitor? = nil
+    var trashTask: Task<Void, Never>? = nil
 
     // 내부 상태 (Store+Jobs 도 씀)
     var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
@@ -63,6 +75,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     private let defaults = UserDefaults.standard
 
     init() {
+        Keychain.migrate(["session", "igToken"])   // 예전 판이 UserDefaults 에 둔 쿠키·토큰을 키체인으로 (한 번)
         let d = UserDefaults.standard
         coachDone = Set(Store.jsonStrings(d.string(forKey: "coachDone")))
         coachOff = d.string(forKey: "coach") == "off"
@@ -190,9 +203,51 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func delete() {
         guard let p = cur else { return }
         let id = p.id
-        confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 되살릴 수 없어요.", yes: "지우기", danger: true) {
-            Task { @MainActor in self.removeNow(id) }
+        confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 지운 뒤 8초 안에는 되돌릴 수 있어요.", yes: "지우기", danger: true) {
+            Task { @MainActor in self.softDelete(id) }
         }
+    }
+
+    // ---------- 지우기 되돌리기 (8초) ----------
+    /// 목록·화면에서 바로 빼고 8초 뒤 실제로 지운다. 그 사이 [되돌리기]면 그대로 돌아온다
+    func softDelete(_ id: String) {
+        commitTrash()   // 앞에 지운 글이 기다리고 있으면 먼저 정말 지운다
+        guard let p = post(id) else { return }
+        saveNow(id)
+        posts.removeAll { $0.id == id }
+        if curID == id { curID = nil; sel = nil; mSel = nil }
+        trash = p
+        UIAccessibility.post(notification: .announcement, argument: "글을 지웠어요")
+        trashTask = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            self.commitTrash()
+        }
+        scheduleDue()
+    }
+
+    func undoDelete() {
+        trashTask?.cancel()
+        trashTask = nil
+        guard let p = trash else { return }
+        trash = nil
+        let i = posts.firstIndex { $0.created < p.created } ?? posts.count
+        posts.insert(p, at: i)
+        if p.job != nil { poll(p.id) }
+        scheduleDue()
+        show("글을 되살렸어요")
+    }
+
+    /// 기다리던 삭제를 지금 마무리 (8초 지남·다른 글 지움·앱이 뒤로 감)
+    func commitTrash() {
+        trashTask?.cancel()
+        trashTask = nil
+        guard let p = trash else { return }
+        trash = nil
+        reqs[p.id] = nil
+        again[p.id] = nil
+        Disk.removePost(p.id)
+        Disk.removeMedia(p.media, keepingFor: posts, loadFailed: loadFailed)
     }
 
     func removeNow(_ id: String) {
@@ -200,10 +255,12 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         saveTasks[id]?.cancel()
         saveTasks[id] = nil
         reqs[id] = nil
+        again[id] = nil
         posts.removeAll { $0.id == id }
         Disk.removePost(id)
         Disk.removeMedia(gone, keepingFor: posts, loadFailed: loadFailed)
         if curID == id { curID = nil; sel = nil; mSel = nil }
+        scheduleDue()
     }
 
     // ---------- 탭·사진 격자 ----------
@@ -288,6 +345,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             q.info[k] = t
             if q.draft != nil { q.dirty = true }
         }
+        if k == "마감일" { scheduleDue() }
     }
 
     func setRadio(_ k: String, _ v: String) {
@@ -379,6 +437,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func ship() {
         coachNext("ship")
         guard let p = cur, p.draft != nil else { return }
+        stepFail = [:]
         if !p.dirty { shipOpen = true; return }
         let id = p.id
         Task {   // dirty 면 먼저 다시 검사, 실패하면 오류 상자만
@@ -417,6 +476,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
         let now = nowMs
         edit(p.id) { q in q.url = t; q.doneAt = now }
+        scheduleDue()
         show("발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요", 4000)
     }
 
@@ -460,9 +520,10 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func savePhotos() {
         guard let p = cur, p.draft != nil else { return }
         let id = p.id
+        stepFail["photo"] = nil
         Task {
             guard await Saver.canSave() else {
-                self.show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+                self.failStep("photo", "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요")
                 return
             }
             self.show("사진 위치정보를 지우는 중…", 20000)
@@ -472,7 +533,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
                 try await Saver.toPhotos(r.urls)
                 self.edit(id) { $0.savedPhotos = true }
             } catch {
-                self.show("사진 저장이 막혔어요. 다시 눌러 주세요")
+                self.failStep("photo", "사진 저장이 막혔어요. 다시 눌러 주세요")
             }
         }
     }
@@ -484,11 +545,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }   // d.media 순서
         show("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
+        stepFail["reel"] = nil
         UIApplication.shared.isIdleTimerDisabled = true
+        bgBegin("reel")   // 잠깐 다른 앱을 봐도 영상 만들기가 이어지게 (시간이 다 되면 시스템이 멈춤)
         Task {
             await self.makeReel(id, d, sources: sources, name: Rules.reelFileName(p.info))
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
+            self.bgEnd("reel")
         }
     }
 
@@ -499,14 +563,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
                 Task { @MainActor in self.reelProgress = v }
             })
         } catch {
-            show("영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
+            failStep("reel", "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
             return
         }
         // 만든 영상을 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel). Saver 는 파일을 복사해 넣어 원본이 남는다
         igVideo = url
         igDraft = d
         guard await Saver.canSave() else {
-            show("사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요", 5000)
+            failStep("reel", "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요")
             return
         }
         do {
@@ -514,7 +578,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             edit(id) { $0.savedPhotos = true }
             show("릴스 영상을 저장했어요", 6000)
         } catch {
-            show("사진 저장이 막혔어요. 다시 눌러 주세요")
+            failStep("reel", "사진 저장이 막혔어요. 다시 눌러 주세요")
         }
     }
 
@@ -545,6 +609,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             do { try Disk.write(p) } catch { failed = true }
         }
         posts = r.posts
+        scheduleDue()
         if failed { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); return }
         show(r.n > 0 ? "글 \(r.n)개를 불러왔어요. 사진은 다시 골라 주세요 (사진이 바뀌면 초안을 다시 만들어야 해요)"
              : "새로 불러올 글이 없었어요 (이미 같은 글이 있음)", 5000)

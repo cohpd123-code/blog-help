@@ -205,6 +205,8 @@ private struct ShipWarnLines: View {
             strip(used)
             ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos && post.url.isEmpty) { store.savePhotos() }
                 .disabled(used.isEmpty)
+            if let f = store.stepFail["photo"] { StepFailLine(text: f) { store.savePhotos() } }
+            CoverRow()
         }
     }
 
@@ -300,7 +302,10 @@ private struct ShipWarnLines: View {
                     .disabled(making)
                 ShipSheet.act("사진만 저장", icon: nil, strong: false) { store.savePhotos() }
             }
+            if let f = store.stepFail["reel"] { StepFailLine(text: f) { store.reelSave() } }
+            if let f = store.stepFail["photo"] { StepFailLine(text: f) { store.savePhotos() } }
             ShipNote(text: "인스타 편집기에서 직접 만들고 싶으면 [사진만 저장]을 누르세요. 장면 순서대로 01, 02… 이름이 붙어요.")
+            CoverRow()
         }
     }
 }
@@ -337,6 +342,7 @@ private struct ShipWarnLines: View {
             } else {
                 ShipSheet.act("인스타 연결", icon: nil, strong: false) { setup = true }
             }
+            if store.igOn, let f = store.stepFail["ig"] { StepFailLine(text: f) { store.igReview() } }
             ShipNote(text: "음악을 넣고 싶으면 아래처럼 인스타 앱에서 직접 올려 주세요 (올린 뒤에는 음악을 못 넣어요).")
         }
         .sheet(isPresented: $setup) { IgSetupView().environmentObject(store) }
@@ -457,5 +463,21 @@ private struct ShipWarnLines: View {
             .disabled(store.reelProgress != nil)
         }
         .padding(.top, 4)
+    }
+}
+
+// ---------- 사진 단계 아래: [표지 이미지 저장] (고도화안 P1-10) ----------
+// 첫 사진 위에 제목(블로그)·커버 문구(릴스)를 흰 굵은 글씨로 얹어 사진 앱에 저장
+@MainActor private struct CoverRow: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ShipNote(text: store.cur?.draft?.isReels == true ? "인스타 커버로 쓸 표지 이미지(세로)도 만들 수 있어요."
+                                                              : "블로그 대표 사진으로 쓸 표지 이미지(정사각형)도 만들 수 있어요.")
+            ShipSheet.act("표지 이미지 저장", icon: "photo.badge.plus", strong: false) { store.saveCover() }
+                .disabled(store.reelProgress != nil)
+            if let f = store.stepFail["cover"] { StepFailLine(text: f) { store.saveCover() } }
+        }
     }
 }

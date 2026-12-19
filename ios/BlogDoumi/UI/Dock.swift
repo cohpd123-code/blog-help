@@ -7,6 +7,7 @@ import Combine
     @FocusState private var askFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var now = Date()
+    @State private var askRedraft = false
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -65,15 +66,34 @@ import Combine
         let quick: [String] = p.draft?.isReels == true ? Rules.QUICK_REELS : Rules.QUICK
         return VStack(alignment: .leading, spacing: 10) {
             if !askFocused {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                if typeSize.isAccessibilitySize {   // 아주 큰 글씨: 가로 줄 대신 메뉴 하나 (고도화안 P1-7)
+                    Menu {
                         ForEach(quick, id: \.self) { q in
                             Button(q) { store.ask(q) }
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
+                        }
+                    } label: {
+                        Label("빠른 고치기", systemImage: "wand.and.stars").frame(minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(quick, id: \.self) { q in
+                                Button(q) { store.ask(q) }
+                                    .buttonStyle(.bordered)
+                                    .buttonBorderShape(.capsule)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .padding(.trailing, 20)   // 마지막 버튼이 흐린 끝에 묻히지 않게
+                    }
+                    .mask {   // 오른쪽 끝을 흐리게 → 옆으로 더 있다는 표시
+                        HStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
                         }
                     }
-                    .padding(.vertical, 2)
                 }
             }
             askRow(p).coach("ask")
@@ -101,7 +121,7 @@ import Combine
                 .submitLabel(.send)
                 .onSubmit { store.ask(store.askText) }
                 .padding(.horizontal, 14)
-                .frame(minHeight: 40)
+                .frame(minHeight: 44)
                 .background(Capsule().fill(Theme.fill))
                 .accessibilityLabel("고칠 점")
             Button { store.ask(store.askText) } label: {
@@ -127,14 +147,26 @@ import Combine
             if p.draft == nil {
                 wide(label, icon: "sparkles") { store.draft() }.coach("draft")
             } else {
-                HStack(spacing: 8) {
-                    Button { store.redraft() } label: { Text("처음부터 다시 쓰기").frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered)
+                // [초안 보기]가 주 버튼, [처음부터 다시 쓰기]는 한 번 더 묻는 글자 버튼 (고도화안 P0-2)
+                let row: AnyLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 12))   // 아주 큰 글씨면 위아래로 (잘리지 않게)
+                row {
+                    Button { askRedraft = true } label: {
+                        Text("처음부터 다시 쓰기").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
                     Button { store.setTab(.draft) } label: { Text("초안 보기").frame(maxWidth: .infinity) }
                         .buttonStyle(.ink)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.large)
                 }
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
+                .confirmationDialog("지금 초안을 버리고 다시 쓸까요?", isPresented: $askRedraft, titleVisibility: .visible) {
+                    Button("다시 쓰기", role: .destructive) { store.redraft() }
+                    Button("그만두기", role: .cancel) {}
+                } message: {
+                    Text("AI 를 한 번 더 써서 20~40초 걸려요. 지금 초안은 [되돌리기]로 다시 볼 수 있어요.")
+                }
             }
         }
     }

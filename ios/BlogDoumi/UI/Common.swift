@@ -300,19 +300,58 @@ struct DeadlineBar: View {
     }
 }
 
-// 빨간 오류 안내 (줄바꿈 유지)
+// 빨간 오류 안내 (줄바꿈 유지). retry 가 있으면 [다시 시도], close 가 있으면 [닫기]
 struct ErrorBanner: View {
     let text: String
+    var retry: (() -> Void)? = nil
+    var close: (() -> Void)? = nil
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
-            Text(text).font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
+                Text(text).font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            if retry != nil || close != nil {
+                HStack(spacing: 12) {
+                    if let r = retry {
+                        Button(action: r) { Label("다시 시도", systemImage: "arrow.clockwise") }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.large)
+                    }
+                    if let c = close {
+                        Button("닫기", action: c).buttonStyle(.borderless).frame(minHeight: 44)
+                    }
+                }
+            }
         }
         .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.warn.opacity(0.12)))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+// 옮기기 창 단계 카드 안 빨간 상태 글 + [다시 시도] (사진·영상 저장 실패, 영상 실패, 인스타 실패)
+struct StepFailLine: View {
+    let text: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(text, systemImage: "exclamationmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.warn)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: retry) { Label("다시 시도", systemImage: "arrow.clockwise") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -147,8 +147,71 @@ struct SelectBox: ViewModifier {
             DraftNotes(post: post, draft: draft)
             WarnBox(post: post, draft: draft).coach("warns")
             BlogPaper(post: post, draft: draft)
+            ReportButton()
         }
         .sensoryFeedback(.selection, trigger: store.sel)
+    }
+}
+
+// 초안 맨 아래 [AI 글 신고] (블로그·릴스 공용, 앱 심사 '생성형 AI 콘텐츠 신고' 기준). 서버 /api/report 로 보낸다
+@MainActor struct ReportButton: View {
+    @EnvironmentObject var store: Store
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            Label("AI 글 신고", systemImage: "flag")
+                .font(.footnote.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .accessibilityHint("AI 가 쓴 글에 문제가 있으면 알려 주세요")
+        .sheet(isPresented: $open) { ReportSheet().environmentObject(store) }
+    }
+}
+
+@MainActor private struct ReportSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = "불쾌하거나 위험한 내용"
+    @State private var note = ""
+    private static let reasons = ["불쾌하거나 위험한 내용", "사실과 다른 내용", "그 밖"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("이유", selection: $reason) {
+                        ForEach(Self.reasons, id: \.self) { r in Text(r).tag(r) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("어떤 문제가 있나요?")
+                }
+                Section {
+                    TextField("직접 적기 (안 적어도 돼요)", text: $note, axis: .vertical)
+                        .lineLimit(2...6)
+                        .accessibilityLabel("직접 적기")
+                } footer: {
+                    Text("이 초안 앞부분(500자)과 함께 보내요. 사진은 보내지 않아요.")
+                }
+            }
+            .navigationTitle("AI 글 신고")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("보내기") {
+                        store.report(reason: reason, note: note)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .tint(Theme.ink)
+        .presentationDetents([.medium, .large])
     }
 }
 

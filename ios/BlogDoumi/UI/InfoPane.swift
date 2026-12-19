@@ -41,7 +41,7 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         let note: String = need > 0 ? "가이드 기준 \(Rules.num(post.info["최소사진수"]))장 · \(need)장 더 필요"
             : post.media.isEmpty ? "글 순서대로 들어가요" : "\(post.media.count)개 · 촬영 순서"
         let cp: Bool = post.info["유형"] == "쿠팡"
-        let order: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고, 넣을 자리의 사진을 누르세요." : ""
+        let order: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고 넣을 자리의 사진을 누르거나, 꾹 눌러 끌어다 놓으세요. 꾹 누르면 [얼굴 흐리게]도 있어요." : ""
         let foot: String = [order, cp ? Rules.DATA_NOTE : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
         FormSection("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Color.secondary, footer: foot) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
@@ -85,6 +85,19 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(m.kind) \(i + 1)\(i == 0 ? ", 대표 사진" : "")\(selText)"))
+        .draggable(m.id)   // 끌어 옮기기 (사진 id 글자). 탭 두 번 방식도 그대로
+        .dropDestination(for: String.self) { items, _ in
+            guard let from = items.first, from != m.id else { return false }
+            store.moveMedia(from, to: i)
+            return true
+        }
+        .contextMenu {
+            if m.kind == "사진" {
+                Button { store.blurFaces(m.id) } label: { Label("얼굴 흐리게", systemImage: "eye.slash") }
+            }
+        }
+        .accessibilityAction(named: Text("앞으로 옮기기")) { if i > 0 { store.moveMedia(m.id, to: i - 1) } }
+        .accessibilityAction(named: Text("뒤로 옮기기")) { if i + 1 < post.media.count { store.moveMedia(m.id, to: i + 1) } }
     }
 
     private var addCell: some View {
@@ -348,8 +361,9 @@ private struct MenuRow: View {
         let qs = Rules.questions(post)
         FormSection("질문에 답하면 글이 길어져요", note: "\(Rules.answers(post).count)/\(qs.count) 답함",
                     footer: "아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.") {
-            ForEach(qs.map { $0.q }, id: \.self) { q in
-                QaField(q: q, ex: qs.first(where: { $0.q == q })?.ex ?? "", focus: $focus)
+            let names: [String] = qs.map { $0.q }
+            ForEach(Array(names.enumerated()), id: \.element) { i, q in
+                QaField(q: q, ex: qs[i].ex, next: i + 1 < names.count ? names[i + 1] : nil, focus: $focus)
             }
         }
         .task(id: store.qaFocus) { await focusFirstEmpty(qs.map { $0.q }) }
@@ -369,6 +383,7 @@ private struct MenuRow: View {
     @EnvironmentObject var store: Store
     let q: String
     let ex: String
+    let next: String?   // [다음]으로 갈 질문 (마지막이면 nil → [완료])
     let focus: FocusState<String?>.Binding
     @State private var text = ""
     private var saved: String { store.cur?.info.answers?[q] ?? "" }
@@ -378,6 +393,8 @@ private struct MenuRow: View {
             Text(q).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             TextField(ex, text: $text)
                 .focused(focus, equals: q)
+                .submitLabel(next == nil ? .done : .next)
+                .onSubmit { focus.wrappedValue = next }
                 .inputBox()
                 .accessibilityLabel(q)
         }
