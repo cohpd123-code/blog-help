@@ -1,5 +1,5 @@
 // 인스타 릴스 바로 올리기 (인스타자동등록안_V01.md, 웹 igSetup·igReview·igPost 와 같게).
-// 토큰은 이 폰 키체인(Keychain.swift)에만 둔다. 60일짜리라 7일마다 서버를 거쳐 연장. 사람이 영상·캡션을 보고 켜야 올라간다.
+// 토큰은 이 폰 키체인(Keychain.swift)에만 둔다. EAA 토큰은 만료되지 않고, IG 토큰(60일)은 7일마다 서버를 거쳐 연장. 사람이 영상·캡션을 보고 켜야 올라간다.
 import Foundation
 import UIKit
 
@@ -129,14 +129,14 @@ extension Store {
         }
     }
 
-    /// 확인 창의 [인스타에 올리기] (켬 표시를 확인한 뒤에만 불림)
+    /// 확인 창의 [인스타에 올리기] (켬 표시를 확인한 뒤에만 불림). 영상을 서버에 보내면 창을 닫고 나머지(1~3분)는 igWatch 가 뒤에서 기다린다 (웹 igPost)
     func igPost() {
         guard let p = cur, let d = p.draft, let f = igVideo, igMsg == nil else { return }
+        if p.igJob != nil { show("이 릴스는 지금 올리는 중이에요 · 끝나면 알려 드릴게요", 5000); return }
         guard let token = Keychain.read("igToken") else { show("먼저 인스타를 연결해 주세요"); return }
         igMsg = "영상을 서버로 보내는 중이에요…"
         stepFail["ig"] = nil
         let id = p.id
-        let paid = !d.notice.isEmpty && p.info["유형"] != "쿠팡"
         Task {
             do {
                 let thumb: Int = Int((Reel.secOf(d.blocks.first ?? Block()) * 500).rounded())   // 표지 = 첫 장면 가운데 (ms)
@@ -144,44 +144,73 @@ extension Store {
                               "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb)]
                 let r = try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")
                 let jid = r["job"] as? String ?? ""
-                let t0 = Date()
-                while true {
-                    try await Task.sleep(nanoseconds: 2_500_000_000)
-                    let s = try await API.json("/api/job/\(jid)")
-                    let st = s["status"] as? String ?? ""
-                    if st == "run" {
-                        let m = (s["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "올리는 중이에요"
-                        self.igMsg = "\(m) · \(Rules.mmss(Date().timeIntervalSince(t0))) (보통 1~3분)"
-                        continue
-                    }
-                    if st == "error" { throw API.Fail(status: 400, message: s["error"] as? String ?? "올리지 못했어요") }
-                    let res = s["result"] as? [String: Any] ?? [:]
-                    let url = res["url"] as? String ?? ""
-                    let mid = res["id"] as? String ?? ""
-                    let now = self.nowMs
-                    self.edit(id) { q in
-                        if !url.isEmpty { q.url = url }
-                        if q.doneAt == nil { q.doneAt = now }
-                        if !mid.isEmpty { q.igPosted = mid }
-                    }
-                    self.scheduleDue()
-                    self.igMsg = nil
-                    self.igReviewOpen = false
-                    self.igVideo = nil
-                    try? FileManager.default.removeItem(at: f)
-                    if res["already"] as? Bool == true {   // 같은 캡션이 이미 올라가 있으면 서버가 다시 올리지 않음
-                        self.show("이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요", 6000)
-                        return
-                    }
-                    let who = res["username"] as? String ?? ""
-                    self.show("@\(who)에 릴스를 올렸어요\(paid ? " · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요" : "")", 8000)
-                    return
-                }
+                if jid.isEmpty { throw API.Fail(status: 200, message: API.statusMessage(200)) }
+                let now = self.nowMs
+                self.edit(id) { $0.igJob = IgJob(id: jid, at: now) }
+                self.igMsg = nil
+                self.igReviewOpen = false
+                self.show("인스타에 올리는 중이에요 (보통 1~3분) · 다른 글을 써도 돼요. 끝나면 알려 드릴게요", 7000)
+                self.igWatch(id)
             } catch {
                 if let e = error as? API.Fail, e.status == 401 { self.needLogin = true }
                 self.failStep("ig", (error as? API.Fail)?.message ?? "올리지 못했어요", 7000)
                 self.igMsg = nil
             }
+        }
+    }
+
+    /// 올리기 작업이 끝날 때까지 뒤에서 확인 (앱을 다시 켜도 igJob 이 있으면 pollAll 이 이어서). 웹 igWatch
+    func igWatch(_ id: String) {
+        let key = "ig:" + id   // 초안 작업 poll 과 같은 표, 키만 다르게
+        guard !shooting, post(id)?.igJob != nil, !polling.contains(key) else { return }   // 촬영 모드는 서버에 묻지 않음 ('올리는 중' 글자가 남게)
+        polling.insert(key)
+        Task {
+            await self.igWatchLoop(id)
+            self.polling.remove(key)
+        }
+    }
+
+    private func igWatchLoop(_ id: String) async {
+        while let job = post(id)?.igJob {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard post(id)?.igJob == job else { continue }
+            let s: [String: Any]
+            do {
+                s = try await API.json("/api/job/" + job.id)
+            } catch {
+                let st = (error as? API.Fail)?.status ?? 0
+                if st == 401 { needLogin = true }   // 로그인하면 이어서 확인
+                if st == 404 || nowMs - job.at > 15 * 60_000 { s = ["status": "lost"] } else { continue }   // 잠깐 끊김 → 계속 기다림
+            }
+            let st = s["status"] as? String ?? ""
+            if st == "run" { continue }
+            let res = s["result"] as? [String: Any] ?? [:]
+            let done = st == "done", now = nowMs
+            edit(id) { q in
+                q.igJob = nil
+                guard done else { return }
+                if let u = res["url"] as? String, !u.isEmpty { q.url = u }
+                if q.doneAt == nil { q.doneAt = now }
+                if let mid = res["id"] as? String, !mid.isEmpty { q.igPosted = mid }
+            }
+            guard let p = post(id) else { return }
+            let n = Rules.jsTrim(p.info["대상"]), name = n.isEmpty ? "" : "'\(n)' "
+            if done {
+                scheduleDue()
+                if let v = igVideo, igDraft == p.draft { try? FileManager.default.removeItem(at: v); igVideo = nil }   // 올린 영상은 지움
+            }
+            if st == "error" {
+                show("\(name)릴스를 올리지 못했어요: \(s["error"] as? String ?? "")", 9000)
+            } else if !done {   // 404·15분 넘음·알 수 없는 답
+                show("\(name)릴스 결과를 받지 못했어요 · 올리기 창 ④의 [올라갔는지 확인]을 눌러 주세요", 9000)
+            } else if res["already"] as? Bool == true {   // 같은 캡션이 이미 올라가 있으면 서버가 다시 올리지 않음
+                show("\(name)릴스는 이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요", 6000)
+            } else {
+                let who = res["username"] as? String ?? ""
+                let paid = !(p.draft?.notice.isEmpty ?? true) && p.info["유형"] != "쿠팡"
+                show("@\(who)에 \(name)릴스를 올렸어요\(paid ? " · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요" : "")", 9000)
+            }
+            return
         }
     }
 }

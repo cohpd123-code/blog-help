@@ -11,10 +11,10 @@ import UIKit
 
     private let steps = [
         "인스타 앱 → 설정 → 계정 유형 → **프로페셔널 계정(크리에이터)**으로 바꾸기 (무료)",
-        "**developers.facebook.com** → 앱 만들기(비즈니스) → Instagram → **API setup with Instagram login**",
-        "내 계정 옆 **Generate token** → 인스타 로그인 → 나온 토큰 복사",
-        "아래 칸에 붙여넣고 [연결 확인]",
-    ]
+        "**developers.facebook.com** → 앱 만들기 → 이용 사례 **Instagram에서 메시지 및 콘텐츠 관리** → 비즈니스 포트폴리오 연결(없으면 새로 만들기)",
+        "이용 사례 맞춤 설정 → **API setup with Unified login** → ① [새로운 구성 만들기] → 앱 역할에서 내 인스타를 **Instagram 테스터**로 추가(인스타 설정 → 웹사이트 권한에서 수락)",
+        "② [계정 추가] → 내 계정 옆 **토큰 생성** → 토큰 복사 → 아래 칸에 붙여넣고 [연결 확인]",
+    ]   // 웹 igSetup 과 같은 단계 (서버가 EAA·IG 토큰 둘 다 받음)
 
     var body: some View {
         NavigationStack {
@@ -29,11 +29,11 @@ import UIKit
                     }
                 }
                 Section {
-                    SecureField(store.igOn ? "새 토큰으로 바꿀 때만 넣기" : "토큰 (IG로 시작하는 긴 글자)", text: $token)
+                    SecureField(store.igOn ? "연결됨 · 새 토큰으로 바꿀 때만 넣기" : "EAA 또는 IG로 시작하는 긴 글자", text: $token)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
-                    Text("토큰은 이 폰에만 저장돼요. 60일짜리인데 쓸 때마다 자동으로 연장돼요. 2달 넘게 안 쓰면 다시 넣어 주세요.")
+                    Text("토큰은 이 폰에만 저장돼요. EAA 토큰은 만료되지 않고, IG 토큰은 쓸 때마다 자동으로 연장돼요.")
                 }
                 if store.igOn {
                     Section { Button("연결 끊기", role: .destructive) { store.igOff() } }

@@ -219,7 +219,7 @@ for g in inputs.drafts {
 // ---------- 2) 웹 백업 읽기 → 다시 쓰기 → 다시 읽기 ----------
 let POST_KEYS: Set<String> = ["id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job",
                               "error", "url", "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty",
-                              "mediaChanged", "openFields", "piece", "attached", "stats", "after", "igPosted", "music"]
+                              "mediaChanged", "openFields", "piece", "attached", "stats", "after", "igPosted", "music", "igJob"]
 
 func nullBlocks(_ d: Any?) -> Int {   // 블록 media 가 null 인 수
     guard let o = d as? [String: Any], let bs = o["blocks"] as? [[String: Any]] else { return 0 }
@@ -592,6 +592,17 @@ same((try? Backup.make([mu])).flatMap { try? Backup.merge($0, into: []) }?.posts
 check(encoded(post("nm"))["music"] == nil, "실패: 음악을 고르지 않았는데 music 키가 써졌어요")
 let muWeb = "{\"app\":\"blogdoumi\",\"v\":1,\"posts\":[{\"id\":\"mw\",\"updated\":1,\"info\":{},\"music\":\"piano\"}]}"
 same((try? Backup.merge(Data(muWeb.utf8), into: []))?.posts.first?.music, "piano", "실패: 웹 백업의 music 읽기")
+// 인스타 올리는 중 (웹 p.igJob = {id, at}): 백업을 오가도 그대로, 없으면 키 없음, 웹 백업 읽기, 목록 진행 글자
+var ij = post("igjob-bk")
+ij.updated = 5
+ij.igJob = IgJob(id: "a1b2c3d4", at: 1_766_275_200_000)
+same((try? Backup.make([ij])).flatMap { try? Backup.merge($0, into: []) }?.posts.first?.igJob, ij.igJob, "실패: 백업 왕복 igJob")
+let ijRow = (encoded(ij)["igJob"] as? [String: Any]) ?? [:]
+check(ijRow["id"] as? String == "a1b2c3d4" && (ijRow["at"] as? NSNumber)?.int64Value == 1_766_275_200_000, "실패: igJob 키 모양 ({id, at})")
+check(encoded(post("nij"))["igJob"] == nil, "실패: 올리는 중이 아닌데 igJob 키가 써졌어요")
+let ijWeb = "{\"app\":\"blogdoumi\",\"v\":1,\"posts\":[{\"id\":\"iw\",\"updated\":1,\"info\":{},\"igJob\":{\"id\":\"j9\",\"at\":1766275200000}}]}"
+same((try? Backup.merge(Data(ijWeb.utf8), into: []))?.posts.first?.igJob, IgJob(id: "j9", at: 1_766_275_200_000), "실패: 웹 백업의 igJob 읽기")
+same(Rules.progress(ij).text, "인스타에 올리는 중…", "실패: 목록 진행 글자 '인스타에 올리는 중…' (웹 progress)")
 // 3.5 한 번만: 예전 판의 openFields=false 를 기본(nil = 펼침)으로, true 는 그대로
 var olds = [post("o1"), post("o2"), post("o3")]
 olds[0].openFields = false

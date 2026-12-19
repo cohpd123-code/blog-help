@@ -59,6 +59,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     // 인스타 바로 올리기 (Store+Ig.swift)
     @Published var igUser = UserDefaults.standard.string(forKey: "igUser") ?? ""
     @Published var igReviewOpen = false
+    @Published var igSetupOpen = false   // 목록 ⋯ [인스타 연결] 창 (촬영 모드에서도 열 수 있게 Store 에)
     @Published var igMsg: String? = nil
     var igVideo: URL? = nil        // 확인 창에 띄울 영상 (초안이 그대로면 다시 열 때 재사용)
     var igDraft: Draft? = nil

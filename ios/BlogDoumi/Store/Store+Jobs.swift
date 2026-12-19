@@ -32,7 +32,10 @@ extension Store {
         Task { _ = try? await API.get("/api/me", as: Me.self) }
     }
 
-    func pollAll() { for p in posts where p.job != nil { poll(p.id) } }
+    func pollAll() {   // 초안 작업 + 인스타 올리기 작업 (웹 posts.forEach(poll); igWatch)
+        for p in posts where p.job != nil { poll(p.id) }
+        for p in posts where p.igJob != nil { igWatch(p.id) }
+    }
 
     /// 앱이 다시 앞으로 올 때: 진행 중 작업 확인 · 서버가 끊겨 있었으면 다시 연결 · 서명 만료·업데이트 확인
     func onActive() {
@@ -72,7 +75,8 @@ extension Store {
 
     #if DEBUG
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
-    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id. 서버에는 묻지 않는다.
+    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id,
+    /// SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -118,6 +122,10 @@ extension Store {
         if env["SHOT_MONTH"] != nil { monthOpen = String(Rules.kst(nowMs).prefix(7)) }   // 월간 돌아보기 창
         if env["SHOT_RULES"] != nil {   // 3.7 rules.js 가 앱에 들어가 켜졌는지 (안 켜지면 이유가 보이게)
             show(RulesJS.ready ? "규칙 엔진 준비됨 · 웹과 같은 rules.js 로 내보내요" : "규칙 엔진 꺼짐 — \(RulesJS.lastError) · 예전 규칙으로 내보내요", 600_000)
+        }
+        if env["SHOT_IGSETUP"] != nil { igSetupOpen = true }   // 인스타 연결 안내 창
+        if let id = env["SHOT_IGJOB"], let i = posts.firstIndex(where: { $0.id == id }) {   // 목록 카드 '인스타에 올리는 중…' (저장하지 않음, igWatch 는 촬영 땐 안 돎)
+            posts[i].igJob = IgJob(id: "shot", at: nowMs)
         }
         if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
             myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"

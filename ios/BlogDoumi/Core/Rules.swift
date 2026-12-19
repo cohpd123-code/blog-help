@@ -332,7 +332,8 @@ enum Rules {
         let now = steps(p).now, n = STEPS.count, end = now < 0
         let k = end ? n : now + 1
         let label: String = end ? "발행 완료" : (now < n ? STEPS[now] : "")
-        return ("\(k)/\(n) \(label)" + (p.job != nil ? " 중" : ""), Double(end ? n : now) / Double(n))
+        let text: String = p.igJob != nil ? "인스타에 올리는 중…" : "\(k)/\(n) \(label)" + (p.job != nil ? " 중" : "")
+        return (text, Double(end ? n : now) / Double(n))
     }
 
     // ---------- 날짜 ----------

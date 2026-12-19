@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
     @State private var importing = false
     @State private var serverAsk = false
     @State private var serverText = ""
-    @State private var igSetup = false
     @State private var instaText = ""
 
     var body: some View {
@@ -27,7 +26,7 @@ import UniformTypeIdentifiers
                 store.restore(url)
                 if ok { url.stopAccessingSecurityScopedResource() }
             }
-            .sheet(isPresented: $igSetup) { IgSetupView().environmentObject(store) }
+            .sheet(isPresented: $store.igSetupOpen) { IgSetupView().environmentObject(store) }
             .sheet(isPresented: Binding(get: { store.monthOpen != nil }, set: { if !$0 { store.monthOpen = nil } })) {
                 MonthSheet(ym: store.monthOpen ?? "").environmentObject(store)
             }
@@ -93,7 +92,7 @@ import UniformTypeIdentifiers
                 Text(RulesJS.ready ? "규칙 엔진 준비됨" : "규칙 엔진 꺼짐 · 예전 규칙으로 동작")   // 3.7 웹 rules.js
                 Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
                 Toggle(isOn: $store.dark) { Label("다크모드", systemImage: "moon") }
-                Button { igSetup = true } label: {
+                Button { store.igSetupOpen = true } label: {
                     Label(store.igOn ? "인스타 @\(store.igUser)" : "인스타 연결", systemImage: "play.rectangle")
                 }
                 if AppInfo.sideloaded {   // SideStore 설치본만 (앱스토어·TestFlight 는 스토어가 업데이트)

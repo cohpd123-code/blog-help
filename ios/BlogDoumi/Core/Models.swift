@@ -108,12 +108,19 @@ struct Post: Codable, Equatable, Identifiable {
     var after: [String: Bool]?   // 게시 뒤 할 일 체크 (R-05, 웹 p.after: label = 유료 파트너십 레이블)
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
+    var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
 
     enum CodingKeys: String, CodingKey {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music
+        case attached, stats, after, igPosted, music, igJob
     }
+}
+
+/// 인스타 올리기 서버 작업 (웹 p.igJob). at = 시작 시각 ms (15분 넘으면 결과를 못 받은 것으로)
+struct IgJob: Codable, Equatable {
+    var id: String
+    var at: Int
 }
 
 /// 성과 (웹 p.stats). views 는 숫자 문자열("150")도 숫자로 읽는다 (웹 +views)
@@ -285,6 +292,7 @@ extension Post {
         after = c.soft([String: Bool].self, .after)
         igPosted = c.soft(String.self, .igPosted)
         music = c.soft(String.self, .music)
+        igJob = c.soft(IgJob.self, .igJob)
     }
 }
 

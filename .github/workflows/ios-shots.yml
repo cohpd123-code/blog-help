@@ -72,6 +72,8 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1 SIMCTL_CHILD_SHOT_PIECE=0; snap 06b_한조각씩_제목
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1 SIMCTL_CHILD_SHOT_PIECE=1; snap 06c_한조각씩_사진문단
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_SHIP=1; snap 06d_인스타에올리기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_IGSETUP=1;                      snap 35_인스타연결_안내
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_IGJOB=$R;                       snap 36_목록_인스타올리는중
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_COACH=1;                         snap 07_따라하기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_UPDATE=1 SIMCTL_CHILD_SHOT_EXPIRE=1; snap 08_업데이트_만료카드
           # 폰이 어두운 설정이어도 앱은 기본 밝게 (다크모드는 앱 ⋯ 메뉴로만)
