@@ -552,7 +552,8 @@ enum Reel {
     static func of(_ p: Post) -> String { p.music ?? UserDefaults.standard.string(forKey: "music") ?? "" }
 
     static func url(_ id: String) -> URL? {
-        id.isEmpty ? nil : Bundle.main.url(forResource: id, withExtension: "m4a", subdirectory: "music")
+        guard !id.isEmpty, list.contains(where: { $0.id == id }) else { return nil }   // 정해진 곡만 (글에 저장된 값은 믿지 않음)
+        return Bundle.main.url(forResource: id, withExtension: "m4a", subdirectory: "music")
     }
 
     private static var player: AVAudioPlayer? = nil

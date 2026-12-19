@@ -180,6 +180,7 @@ extension Store {
         let email: String = (u?["email"] as? String) ?? cloud.auth?.user.email ?? ""
         guard !id.isEmpty else { return false }
         let a = SupaAuth(access_token: at, refresh_token: rt, expires_at: exp, user: SupaUser(id: id, email: email), conf: conf)
+        if cloud.auth?.user.id != id { stopSync() }   // 계정이 바뀜: 예전 계정으로 돌던 맞추기를 멈춤
         cloud.auth = a
         if let d = try? JSONEncoder().encode(a) { Keychain.write("sbAuth", String(decoding: d, as: UTF8.self)) }
         return true
@@ -195,31 +196,47 @@ extension Store {
         cloud.off = false
         cloud.err = ""
         pushTask?.cancel()
+        stopSync()
         Keychain.write("sbAuth", nil)
+    }
+
+    /// 돌던 맞추기를 멈춘다 (로그아웃·계정 바뀜: 예전 계정 글·사진이 새 계정으로 올라가지 않게)
+    private func stopSync() {
+        syncTask?.cancel()
+        syncTask = nil
+        syncAgain = false
+        syncFull = false
+        cloud.busy = false
     }
 
     // ---------- 수파베이스 부르기 ----------
     func sbRaw(_ path: String, method: String = "GET", body: Data? = nil, type: String = "application/json",
-               head: [String: String] = [:], noAuth: Bool = false) async throws -> (Data, Int) {
+               head: [String: String] = [:], noAuth: Bool = false, uid: String? = nil) async throws -> (Data, Int) {
         let conf: SupaConf? = noAuth ? cloud.conf : (cloud.auth?.conf ?? cloud.conf)
         guard let c = conf else { throw Supa.Fail(status: -1, message: "동기화가 꺼져 있어요") }
         var tok: String? = nil
         if !noAuth && cloud.auth != nil { tok = await sbTok() }
+        if let u = uid { try live(u) }   // 표를 받는 사이 로그아웃·다른 계정이 됐으면 보내지 않음
         return try await Supa.send(c, path, method: method, body: body, type: type, token: tok, head: head)
     }
 
     /// JSON 요청 → JSON 응답 (2xx 가 아니면 웹 sbErr 문구로 throw)
-    func sb(_ path: String, method: String = "GET", json: Any? = nil, raw: Data? = nil, noAuth: Bool = false) async throws -> Any? {
+    func sb(_ path: String, method: String = "GET", json: Any? = nil, raw: Data? = nil, noAuth: Bool = false, uid: String? = nil) async throws -> Any? {
         var body: Data? = raw
         if let j = json { body = try? JSONSerialization.data(withJSONObject: j) }
-        let (d, st) = try await sbRaw(path, method: method, body: body, noAuth: noAuth)
+        let (d, st) = try await sbRaw(path, method: method, body: body, noAuth: noAuth, uid: uid)
         let j = Supa.parse(d)
         guard (200..<300).contains(st) else { throw Supa.Fail(status: st, message: Supa.errText(j, st)) }
         return j
     }
 
-    private func rpc(_ fn: String, _ body: Data) async throws -> [String: Any] {
-        (try await sb("/rest/v1/rpc/" + fn, method: "POST", raw: body) as? [String: Any]) ?? [:]
+    private func rpc(_ fn: String, _ body: Data, uid: String? = nil) async throws -> [String: Any] {
+        (try await sb("/rest/v1/rpc/" + fn, method: "POST", raw: body, uid: uid) as? [String: Any]) ?? [:]
+    }
+
+    /// 맞추기를 시작한 계정 그대로이고 멈추지 않았는지 (아니면 CancellationError)
+    private func live(_ uid: String) throws {
+        guard cloud.auth?.user.id == uid, !Task.isCancelled else { throw CancellationError() }
     }
 
     static func qv(_ s: String) -> String {   // 주소 안 값 (웹 encodeURIComponent)
@@ -460,28 +477,32 @@ extension Store {
     @discardableResult
     func syncNow(full: Bool = false) -> Task<Void, Never>? {
         guard canSync else { return nil }
-        if let t = syncTask { syncAgain = true; return t }
+        if let t = syncTask { syncAgain = true; if full { syncFull = true }; return t }   // 다음 회차에 full 로
         let t = Task { await self.syncRun(full) }
         syncTask = t
         return t
     }
 
     private func syncRun(_ first: Bool) async {
+        guard let uid = cloud.auth?.user.id else { syncTask = nil; return }   // 이 계정으로만 주고받는다
         var full = first
         cloud.busy = true
         do {
             repeat {
                 syncAgain = false
+                if syncFull { full = true; syncFull = false }
                 flushPendingSaves()   // 고치는 중인 글을 먼저 저장해 '안 보낸 수정'으로 (받은 글이 덮지 않게)
-                try await pushTombs()   // 지운 글 알리기를 먼저 (받기가 지운 글을 되살리지 않게)
-                try await pull(full)
+                try await pushTombs(uid)   // 지운 글 알리기를 먼저 (받기가 지운 글을 되살리지 않게)
+                try await pull(full, uid)
                 full = false
-                try await pushAll()
+                try await pushAll(uid)
             } while syncAgain && canSync
+            try live(uid)
             cloud.at = nowMs
             cloud.off = false
             cloud.err = ""
         } catch {
+            if error is CancellationError || Task.isCancelled { return }   // 멈춘 쪽(stopSync)이 상태를 이미 정리함
             let f = error as? Supa.Fail
             cloud.off = f?.status == 0
             cloud.err = f.map { $0.status == 0 ? "" : $0.message } ?? "잠시 뒤 다시 해 주세요"
@@ -553,7 +574,7 @@ extension Store {
     /// 받은 줄 하나 (rules.js syncMerge 가 정한 대로). 바뀌었으면 true
     @discardableResult
     private func takeRow(_ row: [String: Any]) -> Bool {
-        guard let id = row["id"] as? String, !id.isEmpty else { return false }
+        guard let id = row["id"] as? String, MediaItem.safeID(id) else { return false }   // 이상한 id 는 받지 않음 (파일 이름에 씀)
         let local: Post? = find(id)
         let rowOnly: [String: Any] = ["id": id, "data": row["data"] ?? NSNull(), "rev": row["rev"] ?? 0, "deleted": row["deleted"] ?? false]
         guard let rj = Store.jsonText(rowOnly) else { return false }
@@ -590,8 +611,7 @@ extension Store {
         return o.string(from: date.addingTimeInterval(-120))
     }
 
-    private func pull(_ full: Bool) async throws {
-        guard let uid = cloud.auth?.user.id else { return }
+    private func pull(_ full: Bool, _ uid: String) async throws {
         let d = UserDefaults.standard
         let since: String = full ? "" : (d.string(forKey: "syncSince") ?? "")
         let from = Store.minus2min(since)
@@ -602,7 +622,8 @@ extension Store {
             var q = "/rest/v1/posts?select=id,data,rev,deleted,synced_at&user_id=eq.\(Store.qv(uid))"
             if !from.isEmpty { q += "&synced_at=gte." + Store.qv(from) }
             q += "&order=synced_at.asc,id.asc&limit=100&offset=\(off)"
-            let rows = (try await sb(q) as? [[String: Any]]) ?? []
+            let rows = (try await sb(q, uid: uid) as? [[String: Any]]) ?? []
+            try live(uid)   // 받는 사이 계정이 바뀌었으면 기기에 넣지 않음
             for row in rows {
                 if takeRow(row) { changed = true }
                 if let s = row["synced_at"] as? String, s > top { top = s }
@@ -610,14 +631,16 @@ extension Store {
             if rows.count < 100 { break }
             off += 100
         }
+        try live(uid)
         d.set(top, forKey: "syncSince")
         if changed { scheduleDue() }
     }
 
-    private func pushTombs() async throws {
+    private func pushTombs(_ uid: String) async throws {
         for (id, rev) in Store.tombs().sorted(by: { $0.key < $1.key }) {   // 지운 글: 지움 표시도 판 번호 검사를 받는다
             let body = "{\"p_id\":\(Supa.quote(id)),\"p_data\":{\"id\":\(Supa.quote(id))},\"p_updated\":\(nowMs),\"p_deleted\":true,\"p_base_rev\":\(rev)}"
-            let r = try await rpc("push_post", Data(body.utf8))
+            let r = try await rpc("push_post", Data(body.utf8), uid: uid)
+            try live(uid)   // 응답을 기다리는 사이 계정이 바뀌었으면 기기에 넣지 않음
             if r["conflict"] as? Bool == true && r["deleted"] as? Bool != true {
                 let row: [String: Any] = ["id": id, "data": r["data"] ?? [String: Any](), "rev": r["rev"] ?? 0, "deleted": false]
                 if takeRow(row) { show("다른 기기에서 고친 글이라 지우지 않고 다시 가져왔어요", 6000) }
@@ -628,17 +651,18 @@ extension Store {
         }
     }
 
-    private func pushAll() async throws {
+    private func pushAll(_ uid: String) async throws {
         let ids: [String] = (posts + bin).filter { $0.syncDirty == true && !Rules.isEmpty($0) }.map { $0.id }
-        for id in ids { try await pushOne(id) }
+        for id in ids { try await pushOne(id, uid) }
     }
 
-    private func pushOne(_ id: String) async throws {
-        try await upMedia(id)   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
+    private func pushOne(_ id: String, _ uid: String) async throws {
+        try await upMedia(id, uid)   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
         guard let p = find(id) else { return }
         guard let sig = Store.sigOf(p), let data = RulesJS.raw("syncData", [p]) else { throw bad("규칙 엔진이 꺼져 있어 맞추지 못했어요") }
         let body = "{\"p_id\":\(Supa.quote(id)),\"p_data\":\(data),\"p_updated\":\(p.updated),\"p_deleted\":false,\"p_base_rev\":\(p.syncRev ?? 0)}"
-        let r = try await rpc("push_post", Data(body.utf8))
+        let r = try await rpc("push_post", Data(body.utf8), uid: uid)
+        try live(uid)
         if r["ok"] as? Bool == true {
             guard var q = find(id) else { return }
             if let rev = (r["rev"] as? NSNumber)?.intValue { q.syncRev = rev }
@@ -694,7 +718,7 @@ extension Store {
     }
 
     private func upFile(_ uid: String, _ name: String, _ b: Data) async throws {
-        let (d, st) = try await sbRaw("/storage/v1/object/media/\(uid)/\(name)", method: "POST", body: b, type: "image/jpeg", head: ["x-upsert": "true"])
+        let (d, st) = try await sbRaw("/storage/v1/object/media/\(uid)/\(name)", method: "POST", body: b, type: "image/jpeg", head: ["x-upsert": "true"], uid: uid)
         guard (200..<300).contains(st) else {
             let msg = Supa.errText(Supa.parse(d), st)
             throw Supa.Fail(status: st, message: msg.contains("150MB") ? msg : "사진을 올리지 못했어요 (\(st))")
@@ -702,15 +726,15 @@ extension Store {
     }
 
     private func getFile(_ uid: String, _ name: String) async throws -> Data? {   // 없으면 nil (없는 파일은 400 안에 404 가 온다)
-        let (d, st) = try await sbRaw("/storage/v1/object/authenticated/media/\(uid)/\(name)")
+        let (d, st) = try await sbRaw("/storage/v1/object/authenticated/media/\(uid)/\(name)", uid: uid)
         if (200..<300).contains(st) { return d }
         if st == 400 || st == 404 { return nil }
         throw Supa.Fail(status: st, message: "사진을 받지 못했어요 (\(st))")
     }
 
     /// 줄인 사진(긴 변 1600, JPEG 0.8)과 썸네일만 올린다. 원본 사진·영상은 올리지 않는다
-    private func upMedia(_ id: String) async throws {
-        guard let uid = cloud.auth?.user.id, MediaItem.safeID(uid), let p = find(id) else { return }
+    private func upMedia(_ id: String, _ uid: String) async throws {
+        guard MediaItem.safeID(uid), let p = find(id) else { return }
         for m in p.media where MediaItem.safeID(m.id) {   // 경로에 쓰는 id 는 한 번 더 검사 (rules.js 와 같은 규칙)
             if m.kind == "사진" && !m.file.isEmpty && m.remote != true && m.noUp != true
                 && FileManager.default.fileExists(atPath: Disk.url(m.file).path) {

@@ -2,20 +2,6 @@
 // 로그인 표·이메일·비밀번호 값은 출력하지 않는다. 비밀 키(sb_secret_)는 앱에 없다 — 공개 키(sb_publishable_)만 쓴다.
 import Foundation
 
-struct SupaConf: Codable, Equatable {
-    let url: String   // https://<ref>.supabase.co (끝 / 없음)
-    let key: String   // sb_publishable_…
-
-    /// 서버가 준 값이 https:// 주소 + 공개 키일 때만 쓴다 (보안: 다른 값이면 동기화를 켜지 않음)
-    static func valid(_ url: String?, _ key: String?) -> SupaConf? {
-        guard var u = url?.trimmingCharacters(in: .whitespacesAndNewlines), let k = key?.trimmingCharacters(in: .whitespacesAndNewlines),
-              u.lowercased().hasPrefix("https://"), k.hasPrefix("sb_publishable_"), !k.contains("\n") else { return nil }
-        while u.hasSuffix("/") { u.removeLast() }
-        guard let host = URL(string: u)?.host, !host.isEmpty else { return nil }
-        return SupaConf(url: u, key: k)
-    }
-}
-
 /// 로그인 표 (웹 auth). 키체인 "sbAuth" 에 JSON 으로. conf = 이 표를 받은 수파베이스 (다른 곳으로는 보내지 않음)
 struct SupaAuth: Codable, Equatable {
     var access_token: String
@@ -59,8 +45,16 @@ enum Supa {
         c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.timeoutIntervalForRequest = 60
-        return URLSession(configuration: c)
+        return URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
     }()
+
+    /// 리디렉트를 따라가지 않는다 (보안: 비밀번호·로그인 표가 다른 주소로 넘어가지 않게. 3xx 는 그대로 응답으로)
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
 
     /// 요청 하나. 응답 본문과 상태 숫자. 연결 실패면 Fail(0)
     static func send(_ conf: SupaConf, _ path: String, method: String = "GET", body: Data? = nil, type: String = "application/json",

@@ -83,6 +83,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var cloud = Cloud()
     var syncTask: Task<Void, Never>? = nil     // 맞추기는 한 번에 하나
     var syncAgain = false                      // 도는 중에 또 부르면 끝난 뒤 한 번 더
+    var syncFull = false                       // 도는 중에 full 로 불렀으면 다음 회차는 처음부터 받기
     var pushTask: Task<Void, Never>? = nil     // 저장 3초 뒤 맞추기 (연속 저장은 묶음)
     var tokTask: Task<String, Never>? = nil    // 로그인 표 새로 받기 (한 번에 하나)
 
@@ -97,7 +98,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     private let defaults = UserDefaults.standard
 
     init() {
-        Keychain.migrate(["session", "igToken"])   // 예전 판이 UserDefaults 에 둔 쿠키·토큰을 키체인으로 (한 번)
+        Keychain.migrate(["session", "igToken", "sbAuth"])   // 예전 판이 UserDefaults 에 둔 쿠키·토큰·로그인 표를 키체인으로 (평문은 지움)
         let d = UserDefaults.standard
         coachDone = Set(Store.jsonStrings(d.string(forKey: "coachDone")))
         coachOff = d.string(forKey: "coach") == "off"
@@ -782,6 +783,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             Keychain.write("igToken", nil)
             ["igUser", "igAt"].forEach { defaults.removeObject(forKey: $0) }
             igUser = ""
+            if let a = cloud.auth {   // 예전 수파베이스에도 이 기기 로그아웃을 알린다 (기다리지 않음, 실패 무시)
+                Task { _ = try? await Supa.send(a.conf, "/auth/v1/logout?scope=local", method: "POST", token: a.access_token) }
+            }
             clearAuth()   // 동기화 로그인도 이 기기에서만 풀기 (새 서버가 알려 주는 수파베이스로 다시 로그인)
             setConf(nil)
             show("서버가 바뀌어서 다시 로그인해야 해요. 인스타도 다시 연결해 주세요", 6000)

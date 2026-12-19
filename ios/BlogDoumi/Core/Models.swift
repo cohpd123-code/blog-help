@@ -353,3 +353,22 @@ extension Stats {
         watch = c.soft(Double.self, .watch)
     }
 }
+
+/// 동기화 수파베이스 주소·공개 키 (Services/Supa.swift 가 씀. 규칙 점검이 검사할 수 있게 Core 에 둠)
+struct SupaConf: Codable, Equatable {
+    let url: String   // https://<ref>.supabase.co (끝 / 없음)
+    let key: String   // sb_publishable_…
+
+    /// 이 앱의 수파베이스 (보안: 서버 주소를 악성으로 바꿔도 비밀번호가 다른 곳으로 가지 않게 이 주소만 받는다)
+    static let host = "blvydacsogfiektodsql.supabase.co"
+
+    /// 서버가 준 값이 https://<이 앱의 수파베이스> + 공개 키일 때만 쓴다 (다른 값이면 동기화를 켜지 않음)
+    static func valid(_ url: String?, _ key: String?) -> SupaConf? {
+        guard var u = url?.trimmingCharacters(in: .whitespacesAndNewlines), let k = key?.trimmingCharacters(in: .whitespacesAndNewlines),
+              k.hasPrefix("sb_publishable_"), !k.contains("\n") else { return nil }
+        while u.hasSuffix("/") { u.removeLast() }
+        guard let c = URLComponents(string: u), c.scheme?.lowercased() == "https", c.host?.lowercased() == host,
+              c.user == nil, c.password == nil, c.port == nil, c.path.isEmpty, c.query == nil, c.fragment == nil else { return nil }
+        return SupaConf(url: u, key: k)
+    }
+}

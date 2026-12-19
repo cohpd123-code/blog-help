@@ -696,6 +696,16 @@ same(lv.local?.file, "thumbs/v1.jpg", "실패: local — 원본 없으면 썸네
 same(lv.local?.kind, "사진", "실패: local — 썸네일은 사진으로")
 same(MediaItem(id: "v2", name: "v.mp4", kind: "영상", t: "", file: "", thumb: nil).local, nil, "실패: local — 둘 다 없으면 nil")
 
+// 동기화 주소: 이 앱의 수파베이스(https)만 받는다 (서버 주소를 악성으로 바꿔도 비밀번호가 다른 곳으로 가지 않게)
+let supaOK = "https://blvydacsogfiektodsql.supabase.co"
+check(SupaConf.valid(supaOK, "sb_publishable_x")?.url == supaOK && SupaConf.valid(supaOK + "/", "sb_publishable_x")?.url == supaOK, "실패: SupaConf 정상 주소")
+for bad in ["http://blvydacsogfiektodsql.supabase.co", "https://evil.supabase.co", "https://blvydacsogfiektodsql.supabase.co.evil.com",
+            "https://evil.com/blvydacsogfiektodsql.supabase.co", "https://x@blvydacsogfiektodsql.supabase.co", "https://blvydacsogfiektodsql.supabase.co:8443",
+            "https://blvydacsogfiektodsql.supabase.co/x", "https://blvydacsogfiektodsql.supabase.co?x=1", ""] {
+    check(SupaConf.valid(bad, "sb_publishable_x") == nil, "실패: SupaConf 다른 주소를 받아들였어요 \(bad)")
+}
+check(SupaConf.valid(supaOK, "sb_secret_x") == nil && SupaConf.valid(supaOK, nil) == nil, "실패: SupaConf 공개 키가 아닌 값을 받아들였어요")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")
