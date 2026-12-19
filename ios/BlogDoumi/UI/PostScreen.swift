@@ -51,6 +51,7 @@ import UIKit
             .onChange(of: store.feelFocus) { withAnimation { proxy.scrollTo("feel", anchor: .top) } }
             .onChange(of: store.qaFocus) { withAnimation { proxy.scrollTo("qa", anchor: .top) } }
             .onChange(of: store.settingsFocus) { withAnimation { proxy.scrollTo("settings", anchor: .top) } }
+            .onChange(of: store.musicFocus) { withAnimation { proxy.scrollTo("music", anchor: .top) } }
         }
         .navigationTitle(shortName)
         .navigationBarTitleDisplayMode(.inline)

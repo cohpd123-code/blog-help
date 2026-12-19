@@ -72,7 +72,7 @@ extension Store {
 
     #if DEBUG
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
-    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침. 서버에는 묻지 않는다.
+    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -94,6 +94,10 @@ extension Store {
             }
             if env["SHOT_HOOKS"] != nil {   // 첫 장면 훅 후보 (R-01)
                 edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
+            }
+            if let m = env["SHOT_MUSIC"] {   // 릴스 배경 음악 카드: 그 곡을 고른 상태로 그 카드까지 스크롤 (소리는 안 냄)
+                edit(id) { $0.music = m }
+                Task { try? await Task.sleep(nanoseconds: 800_000_000); self.musicFocus += 1 }
             }
         }
         if env["SHOT_TAB"] == "info" { tab = .info }

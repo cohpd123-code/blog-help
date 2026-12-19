@@ -98,6 +98,18 @@ extension Store {
         changeReel { d in if !d.blocks.isEmpty { d.blocks[0].text = text } }
     }
 
+    /// 배경 음악 고르기 (웹 act 'music'): 글에 저장 + 다음 새 글 기본값으로 기억, 그 곡 5초 미리 듣기
+    func pickMusic(_ id: String) {
+        guard let p = cur else { return }
+        UserDefaults.standard.set(id, forKey: "music")
+        if p.music != id {
+            edit(p.id) { $0.music = id }
+            igVideo = nil   // 만들어 둔 영상은 예전 음악 것
+            igDraft = nil
+        }
+        Music.play(id, sec: 5)
+    }
+
     func shiftStart(_ i: Int, by v: Double) {
         changeReel { d in
             guard d.blocks.indices.contains(i) else { return }

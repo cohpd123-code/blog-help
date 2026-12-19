@@ -12,6 +12,7 @@ import SwiftUI
             WarnBox(post: post, draft: draft).coach("warns")
             ReelStage(post: post, draft: draft)
             if !(draft.hooks ?? []).isEmpty { HookCard(draft: draft) }
+            MusicCard(post: post).id("music")
             ScenesCard(post: post, draft: draft)
             if !draft.notice.isEmpty {
                 NoticeBox(caption: "캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", lines: draft.notice)
@@ -100,6 +101,32 @@ import SwiftUI
                 }
             }
             .disabled(store.cur?.job != nil)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+    }
+}
+
+// 배경 음악 고르기 (웹 reelPaper 의 MUSIC 칩): 누르면 글에 저장하고 그 곡 5초 미리 듣기
+@MainActor private struct MusicCard: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+
+    var body: some View {
+        let now: String = Music.of(post)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("배경 음악 · 누르면 5초 미리 듣기").font(.headline)
+            Flow(spacing: 8) {
+                ForEach(Music.list.indices, id: \.self) { i in
+                    let m: (id: String, name: String) = Music.list[i]
+                    if m.id == now {
+                        Button(m.name) { store.pickMusic(m.id) }.buttonStyle(.ink).accessibilityAddTraits(.isSelected)
+                    } else {
+                        Button(m.name) { store.pickMusic(m.id) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    }
+                }
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
