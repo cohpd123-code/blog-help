@@ -70,13 +70,15 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var update: AppUpdate? = nil            // 목록 맨 위 '새 버전' 카드 (SideStore 설치본만)
     @Published var expireDays: Int? = nil              // 서명 만료 2일 이내면 남은 날 → 노란 카드
     @Published var reconnecting = false                // [다시 연결] 누른 뒤 확인 중
-    @Published var trash: Post? = nil                  // 지운 지 8초 안의 글 ('글을 지웠어요 [되돌리기]' 띠)
+    @Published var bin: [Post] = []                    // 휴지통 (최근에 넣은 순, 2일 뒤 자동 삭제)
+    @Published var binned: [String] = []               // 방금 휴지통으로 옮긴 글 id ('휴지통으로 옮겼어요 [되돌리기]' 띠, 8초)
+    static let binMs = 2 * 86_400_000                  // 휴지통 보관 2일 (웹 TRASH_MS)
     @Published var stepFail: [String: String] = [:]    // 옮기기 창 단계 카드의 빨간 상태 글 (photo·reel·ig·cover)
     var again: [String: () async -> Void] = [:]        // 글마다 마지막으로 실패한 일 (오류 상자의 [다시 시도], 메모리에만)
     var bgTasks: [String: UIBackgroundTaskIdentifier] = [:]
     var lastUpdateCheck: Date? = nil
     var netMonitor: NWPathMonitor? = nil
-    var trashTask: Task<Void, Never>? = nil
+    var binTask: Task<Void, Never>? = nil
 
     // 내부 상태 (Store+Jobs 도 씀)
     var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
@@ -210,54 +212,77 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     func back() { open(nil) }
 
-    func delete() {
+    func delete() {   // 글 화면 [이 글 휴지통으로]: 확인 없이 옮기고 8초 되돌리기 띠
         guard let p = cur else { return }
-        let id = p.id
-        confirm = ConfirmMsg(text: "'\(Rules.titleOf(p))' 글을 이 기기에서 지울까요? 지운 뒤 8초 안에는 되돌릴 수 있어요.", yes: "지우기", danger: true) {
-            Task { @MainActor in self.softDelete(id) }
-        }
+        toBin([p.id])
     }
 
-    // ---------- 지우기 되돌리기 (8초) ----------
-    /// 목록·화면에서 바로 빼고 8초 뒤 실제로 지운다. 그 사이 [되돌리기]면 그대로 돌아온다
-    func softDelete(_ id: String) {
-        commitTrash()   // 앞에 지운 글이 기다리고 있으면 먼저 정말 지운다
-        guard let p = post(id) else { return }
-        saveNow(id)
-        posts.removeAll { $0.id == id }
-        if curID == id { curID = nil; sel = nil; mSel = nil }
-        trash = p
-        UIAccessibility.post(notification: .announcement, argument: "글을 지웠어요")
-        trashTask = Task {
+    // ---------- 휴지통 (웹 toTrash·untrash·purge, 2일 뒤 자동 삭제) ----------
+    /// 목록에서 빼고 trashed 를 적어 바로 저장. 파일은 그대로라 2일 안에는 되살릴 수 있다
+    func toBin(_ ids: [String]) {
+        let t = nowMs
+        var moved: [String] = []
+        for id in ids {
+            guard var p = post(id) else { continue }
+            saveTasks[id]?.cancel()
+            saveTasks[id] = nil
+            p.trashed = t
+            p.updated = t
+            do { try Disk.write(p) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); continue }
+            posts.removeAll { $0.id == id }
+            bin.insert(p, at: 0)
+            moved.append(id)
+        }
+        guard !moved.isEmpty else { return }
+        if let c = curID, moved.contains(c) { curID = nil; sel = nil; mSel = nil }
+        binned = moved
+        binTask?.cancel()
+        binTask = Task {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard !Task.isCancelled else { return }
-            self.commitTrash()
+            self.binned = []
         }
+        UIAccessibility.post(notification: .announcement, argument: "휴지통으로 옮겼어요. 2일 뒤 자동으로 지워져요")
         scheduleDue()
     }
 
-    func undoDelete() {
-        trashTask?.cancel()
-        trashTask = nil
-        guard let p = trash else { return }
-        trash = nil
-        let i = posts.firstIndex { $0.created < p.created } ?? posts.count
-        posts.insert(p, at: i)
-        if p.job != nil { poll(p.id) }
+    /// 되돌리기 띠의 [되돌리기]
+    func undoBin() { untrash(binned) }
+
+    func untrash(_ ids: [String]) {
+        binTask?.cancel()
+        binned = []
+        for id in ids {
+            guard var p = bin.first(where: { $0.id == id }) else { continue }
+            p.trashed = nil
+            do { try Disk.write(p) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); continue }
+            bin.removeAll { $0.id == id }
+            let i = posts.firstIndex { $0.created < p.created } ?? posts.count
+            posts.insert(p, at: i)
+            if p.job != nil { poll(p.id) }   // 휴지통에 있는 동안 멈춘 초안 기다리기를 이어서
+        }
         scheduleDue()
         show("글을 되살렸어요")
     }
 
-    /// 기다리던 삭제를 지금 마무리 (8초 지남·다른 글 지움·앱이 뒤로 감)
-    func commitTrash() {
-        trashTask?.cancel()
-        trashTask = nil
-        guard let p = trash else { return }
-        trash = nil
-        reqs[p.id] = nil
-        again[p.id] = nil
-        Disk.removePost(p.id)
-        Disk.removeMedia(p.media, keepingFor: posts, loadFailed: loadFailed)
+    /// 휴지통에서 정말 지움: 글 파일 + 다른 글(휴지통 포함)이 안 쓰는 사진만
+    func purge(_ ids: Set<String>) {
+        let gone = bin.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        bin.removeAll { ids.contains($0.id) }
+        for p in gone {
+            reqs[p.id] = nil
+            again[p.id] = nil
+            Disk.removePost(p.id)
+        }
+        Disk.removeMedia(gone.flatMap { $0.media }, keepingFor: posts + bin, loadFailed: loadFailed)
+    }
+
+    /// 2일 지난 휴지통 글 지우기 (boot·onActive)
+    func purgeOld() {
+        let now = nowMs
+        let old = Set(bin.filter { now - ($0.trashed ?? now) > Store.binMs }.map { $0.id })
+        purge(old)
     }
 
     func removeNow(_ id: String) {
@@ -268,7 +293,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         again[id] = nil
         posts.removeAll { $0.id == id }
         Disk.removePost(id)
-        Disk.removeMedia(gone, keepingFor: posts, loadFailed: loadFailed)
+        Disk.removeMedia(gone, keepingFor: posts + bin, loadFailed: loadFailed)
         if curID == id { curID = nil; sel = nil; mSel = nil }
         scheduleDue()
     }
@@ -324,7 +349,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             if q.draft != nil { q.mediaChanged = true }
         }
         mSel = nil
-        Disk.removeMedia([gone], keepingFor: posts, loadFailed: loadFailed)
+        Disk.removeMedia([gone], keepingFor: posts + bin, loadFailed: loadFailed)
     }
 
     func feel() {
@@ -699,6 +724,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             do { try Disk.write(p) } catch { failed = true }
         }
         posts = r.posts
+        bin.removeAll { b in r.posts.contains { $0.id == b.id } }   // 백업으로 되살아난 글이 휴지통에도 남아 나중에 지워지지 않게
         scheduleDue()
         if failed { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); return }
         show(r.n > 0 ? "글 \(r.n)개를 불러왔어요. 사진은 다시 골라 주세요 (사진이 바뀌면 초안을 다시 만들어야 해요)"

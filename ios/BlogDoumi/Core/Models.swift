@@ -110,11 +110,12 @@ struct Post: Codable, Equatable, Identifiable {
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
     var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
+    var trashed: Int?         // 휴지통에 넣은 시각 ms (웹 p.trashed, 키 없음 = 휴지통 아님). 2일 지나면 지움
 
     enum CodingKeys: String, CodingKey {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music, igJob
+        case attached, stats, after, igPosted, music, igJob, trashed
     }
 }
 
@@ -296,6 +297,7 @@ extension Post {
         igPosted = c.soft(String.self, .igPosted)
         music = c.soft(String.self, .music)
         igJob = c.soft(IgJob.self, .igJob)
+        trashed = c.softInt(.trashed)
     }
 }
 

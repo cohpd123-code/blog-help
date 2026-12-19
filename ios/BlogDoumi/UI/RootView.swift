@@ -54,7 +54,7 @@ import PhotosUI
                 set: { store.open($0.last) })
     }
 
-    // 글 지우기 확인창 (목록 밀어서 지우기·정보 탭 [이 글 지우기] 공통)
+    // 확인창 (휴지통 영구 삭제·휴지통 비우기·초안 만드는 중인 글 옮기기 등 공통)
     private var confirmShown: Binding<Bool> {
         Binding(get: { store.confirm != nil }, set: { if !$0 { store.confirm = nil } })
     }

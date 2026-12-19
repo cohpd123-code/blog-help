@@ -223,7 +223,43 @@ function pieces(d) {   // P1-4 한 조각씩 붙이기: 제목 / (사진 번호 
 }
 const pieceName = c => c.title ? '제목' : (c.photos.length ? `사진 ${pad(c.photos[0].n)}${c.photos.length > 1 ? '~' + pad(c.photos.at(-1).n) : ''} + ` : '') + (c.end ? '위치·해시태그' : '문단');
 
+// ---------- 기기 간 동기화 (동기화설계안_V01.md 4·5장) ----------
+// 기기 전용 칸: 서버로 보내지 않고, 이것만 바뀐 저장은 '고친 글'로 치지 않는다 (진행 중 표시가 남의 수정을 덮지 않게)
+const SYNC_SKIP = ['_t', '_reel', '_reelOf', '_igw', 'job', 'igJob', 'error', 'dirty', 'piece', 'openFields', 'syncRev', 'syncDirty', 'syncSig'];
+const MEDIA_KEEP = ['id', 'name', 'kind', 't', 'remote', 'th', 'w', 'h'];   // 사진은 정보만. remote = 줄인 사진, th = 썸네일을 보관함 <계정>/<사진id>(_t).jpg 에 올림
+const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'   // 키 순서와 상관없이 같은 글이면 같은 글자 (서버 jsonb 는 키 순서를 바꾼다)
+  : v && typeof v === 'object' ? '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+  : JSON.stringify(v ?? null);
+function syncData(p) {   // 서버로 보내는 글 = 백업 파일의 글 + 사진 정보
+  const d = {};
+  for (const k of Object.keys(p)) if (!SYNC_SKIP.includes(k) && k !== 'media') d[k] = p[k];
+  d.media = (p.media || []).map(m => { const o = {}; for (const k of MEDIA_KEEP) if (m[k] !== undefined) o[k] = m[k]; return o; });
+  return d;
+}
+const syncSig = p => { const { updated, ...d } = syncData(p); return canon(d); };   // 고친 시각은 빼고 내용만
+function syncTake(local, row) {   // 서버 글로 바꾸기: 사진 목록·순서는 서버 것, 같은 id 사진만 기기 파일을 붙이고 기기 전용 칸은 지킨다
+  const keep = {}, old = {};
+  if (local) { for (const k of SYNC_SKIP) if (local[k] !== undefined) keep[k] = local[k]; for (const m of local.media || []) old[m.id] = m; }
+  const post = { ...row.data, ...keep, id: row.id, syncRev: row.rev, syncDirty: false };
+  post.media = (row.data.media || []).map(m => ({ ...(old[m.id] || {}), ...m }));
+  post.syncSig = syncSig(post);
+  return post;
+}
+function syncMerge(local, row) {   // 받은 줄 하나를 어떻게 할지: skip | put(post) | del | push(이 기기 수정을 먼저 보내 본다)
+  if (local && local.syncDirty) return { op: 'push' };
+  if (row.deleted) return { op: local ? 'del' : 'skip' };
+  if (local && local.syncRev === row.rev) return { op: 'skip' };
+  return { op: 'put', post: syncTake(local, row) };
+}
+const COPY_MARK = ' (이 기기 사본)';
+function syncConflict(local, row, newId) {   // 보낸 수정이 거절됨: 서버 것이 이기고, 이 기기 것은 사본 새 글로 남긴다. 내용이 같으면 판 번호만 맞춘다
+  if (!row.deleted && syncSig(local) === syncSig({ ...row.data, id: local.id })) return { keep: syncTake(local, row), copy: null };
+  const copy = { ...local, id: newId, syncRev: 0, syncDirty: true, syncSig: '', info: { ...local.info, 대상: (local.info?.대상 || '') + COPY_MARK } };   // 사진 파일은 사진 id 로 보관해 그대로 같이 쓴다
+  if (local.draft) copy.draft = { ...local.draft, title: (local.draft.title || '') + COPY_MARK };
+  return { keep: row.deleted ? null : syncTake(local, row), copy };
+}
+
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------
-const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf,
+const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }

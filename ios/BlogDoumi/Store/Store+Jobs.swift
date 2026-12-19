@@ -39,6 +39,7 @@ extension Store {
 
     /// 앱이 다시 앞으로 올 때: 진행 중 작업 확인 · 서버가 끊겨 있었으면 다시 연결 · 서명 만료·업데이트 확인
     func onActive() {
+        purgeOld()
         bgEnd("poll")
         pollAll()
         if serverDown { reconnect() }
@@ -51,8 +52,10 @@ extension Store {
         guard !booted else { return }
         booted = true
         let r = Disk.loadAll()
-        posts = r.posts
         loadFailed = r.failed
+        posts = r.posts.filter { $0.trashed == nil }
+        bin = r.posts.filter { $0.trashed != nil }.sorted { ($0.trashed ?? 0) > ($1.trashed ?? 0) }
+        purgeOld()   // 2일 지난 휴지통 글 지우기 (못 읽은 글이 있으면 사진은 남김 — Disk.removeMedia 규칙)
         if !UserDefaults.standard.bool(forKey: "fieldsV2") {   // 3.5: 예전 판이 접어 둔 세부 칸을 기본(펼침)으로 (한 번만)
             var ok = true
             for id in Rules.openFieldsDefault(&posts) {
@@ -124,6 +127,11 @@ extension Store {
             show(RulesJS.ready ? "규칙 엔진 준비됨 · 웹과 같은 rules.js 로 내보내요" : "규칙 엔진 꺼짐 — \(RulesJS.lastError) · 예전 규칙으로 내보내요", 600_000)
         }
         if env["SHOT_IGSETUP"] != nil { igSetupOpen = true }   // 인스타 연결 안내 창
+        if env["SHOT_BIN"] != nil {   // 휴지통 견본: 마지막 글 2개를 휴지통으로 (펼침은 BinSection, 띠는 숨김)
+            toBin(posts.suffix(2).map { $0.id })
+            binTask?.cancel()
+            binned = []
+        }
         if let id = env["SHOT_IGJOB"], let i = posts.firstIndex(where: { $0.id == id }) {   // 목록 카드 '인스타에 올리는 중…' (저장하지 않음, igWatch 는 촬영 땐 안 돎)
             posts[i].igJob = IgJob(id: "shot", at: nowMs)
         }

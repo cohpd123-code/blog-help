@@ -108,9 +108,8 @@ extension Store {
     }
 
     // ---------- 배경 시간 (beginBackgroundTask) ----------
-    /// 앱이 뒤로 갈 때: 기다리던 삭제 마무리, 서버 작업이 있으면 30초쯤 더 기다려 본다
+    /// 앱이 뒤로 갈 때: 서버 작업이 있으면 30초쯤 더 기다려 본다
     func onBackground() {
-        commitTrash()
         autoBackup()
         if posts.contains(where: { $0.job != nil }) { bgBegin("poll") }
     }

@@ -1,0 +1,40 @@
+# 수파베이스 지킴이 봇. 하루 3번(한국 시각 4시·12시·20시) tools/supabase_bot.py 를 돌린다.
+#   12시·20시 = wake  : 한 줄 읽어서 '일주일 안 쓰면 프로젝트 멈춤' 을 막는다.
+#   새벽 4시   = clean : wake + 30일 지난 사진·지운 글·대기 계정 정리, 사진 800MB 넘으면 오래된 것부터 지움.
+#   Actions 화면 [Run workflow] 로 직접 돌릴 수도 있다 (기본 clean, wake 고를 수 있음).
+# 용량 알림: 정리 뒤에도 사진 700MB·DB 400MB 이상이면 이슈 '수파베이스 용량 경고' 를 열거나 댓글(GitHub 앱·메일로 옴), 내려가면 닫는다.
+# 실패하면 실행이 빨갛게 끝나 GitHub 가 메일로 알린다. 저장소가 공개라 기록에는 개수·MB 만 남긴다.
+# 비밀값 SUPABASE_URL·SUPABASE_SECRET_KEY 는 저장소 Settings → Secrets 에 있다. 예약 실행은 main 브랜치에 있는 이 파일로만 돈다.
+name: 수파베이스 지킴이
+on:
+  schedule:
+    - cron: "0 19 * * *"         # 한국 4시 → clean
+    - cron: "0 3 * * *"          # 한국 12시 → wake
+    - cron: "0 11 * * *"         # 한국 20시 → wake
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "clean = 정리까지, wake = 깨우기만"
+        type: choice
+        options: [clean, wake]
+        default: clean
+concurrency:
+  group: supabase-bot
+  cancel-in-progress: false
+permissions:
+  contents: read
+  issues: write                  # 용량 경고 이슈만 쓴다
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 봇 실행
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '0 19 * * *' && 'clean' || 'wake') }}
+        run: python3 tools/supabase_bot.py

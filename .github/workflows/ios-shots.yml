@@ -88,6 +88,9 @@ jobs:
           run env $D SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1;   snap 14_다크모드_옮기기
           run env $D SIMCTL_CHILD_SHOT_UPDATE=1 SIMCTL_CHILD_SHOT_EXPIRE=1;                snap 15_다크모드_카드
           xcrun simctl ui "$UDID" appearance light
+          # 골라 지우기·휴지통 (SHOT_BIN 은 마지막 글 2개를 정말 휴지통으로 옮기니 큰 글씨 앞 맨 끝에)
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_PICK=1;         snap 38_골라지우기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_BIN=1;          snap 39_휴지통
           # 아주 큰 글씨
           xcrun simctl ui "$UDID" content_size accessibility-large
           run env SIMCTL_CHILD_SHOT=1;                                  snap 21_큰글씨_글목록
