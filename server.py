@@ -171,8 +171,9 @@ def naver_local(q):
     """네이버 지역 검색 결과 목록 (최대 5개). 키가 없거나 실패하면 [] — 주소 채우기는 덤이라 초안은 그대로 만든다."""
     if not (NAVER_ID and NAVER_SECRET):
         return []
-    req = urllib.request.Request("https://openapi.naver.com/v1/search/local.json?display=5&query=" + urllib.parse.quote(q),
-                                 headers={"X-Naver-Client-Id": NAVER_ID, "X-Naver-Client-Secret": NAVER_SECRET})
+    # 2026-07-31 부터 새 키는 NAVER API HUB(네이버 클라우드)에서만 발급 → 주소·헤더가 예전 openapi.naver.com 과 다르다
+    req = urllib.request.Request("https://naverapihub.apigw.ntruss.com/search/v1/local?display=5&query=" + urllib.parse.quote(q),
+                                 headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_SECRET})
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return json.loads(r.read()).get("items", [])
