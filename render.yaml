@@ -12,6 +12,10 @@ services:
         sync: false        # 배포할 때 Render 화면에서 직접 넣는다
       - key: APP_PASSWORD
         sync: false
+      - key: NAVER_CLIENT_ID      # 선택: 주소 자동 채우기 (네이버 검색 API, 무료). 없으면 그 기능만 꺼짐
+        sync: false
+      - key: NAVER_CLIENT_SECRET
+        sync: false
       - key: GEMINI_MODEL
         value: gemini-flash-latest
       - key: SECRET_KEY

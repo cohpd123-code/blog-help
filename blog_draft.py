@@ -655,6 +655,22 @@ def map_link(info):
 PLACE_MARK = "[장소 넣기"
 
 
+def needs_address(info):
+    """가게 이름은 있는데 주소 칸이 빈 국내 장소 글 → 네이버 지역 검색으로 주소를 채울 대상."""
+    return bool((info.get("대상") or "").strip()) and area(info) in PLACES and has_place(info) and not place_of(info)
+
+
+def pick_address(name, items):
+    """네이버 지역 검색 결과에서 가게 이름의 낱말(2글자 이상)이 모두 이름·주소에 들어 있는 첫 가게의 도로명 주소.
+    '정자동 OO국밥' → 이름 'OO국밥 정자점' + 주소 '…정자동…' 도 맞음. 확신이 없으면 '' (엉뚱한 주소를 넣느니 비워 둔다)."""
+    words = [w for w in re.findall(r"[가-힣A-Za-z0-9]+", name) if len(w) >= 2]
+    for it in items or []:
+        hay = re.sub(r"<[^>]+>|\s", "", f"{it.get('title', '')}{it.get('roadAddress', '')}{it.get('address', '')}")
+        if words and all(w in hay for w in words):
+            return (it.get("roadAddress") or it.get("address") or "").strip()
+    return ""
+
+
 def when(info):
     """가격 기준 날짜: 글을 만드는 달 (가게·서비스에 간 글은 '방문 기준'). 1년 뒤 읽는 사람도 언제 가격인지 안다."""
     now = datetime.now()
@@ -994,15 +1010,21 @@ def parse_settings(text):
     return {k.strip(): v.strip() for k, _, v in (l.partition("=") for l in text.splitlines()) if v.strip()}
 
 
+def settings():
+    """설정.txt 의 모든 '이름=값' (API_KEY, MODEL, NAVER_CLIENT_ID, NAVER_CLIENT_SECRET)."""
+    f = ROOT / "설정.txt"
+    return parse_settings(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
+
+
 def read_settings():
     """(API 키, 모델). 키가 없으면 빈 문자열."""
-    f = ROOT / "설정.txt"
-    s = parse_settings(f.read_text(encoding="utf-8-sig")) if f.exists() else {}
+    s = settings()
     return s.get("API_KEY", ""), s.get("MODEL") or "gemini-flash-latest"
 
 
 def write_settings(key, model):
-    (ROOT / "설정.txt").write_text(f"API_KEY={key}\nMODEL={model}\n", encoding="utf-8")
+    s = {**settings(), "API_KEY": key, "MODEL": model}   # 네이버 키 같은 다른 줄은 그대로 둔다
+    (ROOT / "설정.txt").write_text("".join(f"{k}={v}\n" for k, v in s.items()), encoding="utf-8")
 
 
 def read_info(folder):

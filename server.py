@@ -2,7 +2,7 @@
 
 글·사진은 서버에 저장하지 않는다 (쓰는 기기의 브라우저에 보관). 서버는 제미나이 심부름만 한다.
 내 PC 에서:  py server.py  → http://localhost:8000
-Render 에서: render.yaml 참고 (환경변수 GEMINI_API_KEY, APP_PASSWORD)
+Render 에서: render.yaml 참고 (환경변수 GEMINI_API_KEY, APP_PASSWORD, 선택: NAVER_CLIENT_ID·NAVER_CLIENT_SECRET)
 """
 import hashlib
 import hmac
@@ -29,6 +29,9 @@ import blog_draft as bd
 
 _key, _model = bd.read_settings()  # 내 PC 에서는 설정.txt 를 그대로 쓴다
 KEY = os.environ.get("GEMINI_API_KEY") or _key
+# 네이버 검색 API(지역) — 주소 칸이 비면 가게 이름으로 주소를 찾아 채운다. 무료 하루 25,000번. 없으면 이 기능만 꺼진다.
+NAVER_ID = os.environ.get("NAVER_CLIENT_ID") or bd.settings().get("NAVER_CLIENT_ID", "")
+NAVER_SECRET = os.environ.get("NAVER_CLIENT_SECRET") or bd.settings().get("NAVER_CLIENT_SECRET", "")
 MODEL = os.environ.get("GEMINI_MODEL") or _model
 # ---------- AI 라우터 ----------
 # 무료 한도는 '프로젝트(키) × 모델'마다 따로라(모델당 하루 약 20번), 한 키로 여러 모델을 차례로 쓴다.
@@ -164,10 +167,36 @@ def media_meta(media):
             for i, m in enumerate(media, 1)]
 
 
+def naver_local(q):
+    """네이버 지역 검색 결과 목록 (최대 5개). 키가 없거나 실패하면 [] — 주소 채우기는 덤이라 초안은 그대로 만든다."""
+    if not (NAVER_ID and NAVER_SECRET):
+        return []
+    req = urllib.request.Request("https://openapi.naver.com/v1/search/local.json?display=5&query=" + urllib.parse.quote(q),
+                                 headers={"X-Naver-Client-Id": NAVER_ID, "X-Naver-Client-Secret": NAVER_SECRET})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read()).get("items", [])
+    except Exception as e:
+        print("네이버 주소 찾기 실패:", type(e).__name__)
+        return []
+
+
+def fill_address(info):
+    """주소 칸이 빈 국내 장소 글이면 가게 이름으로 네이버에서 주소를 찾아 info 에 넣는다. 넣은 주소(없으면 '')."""
+    if not bd.needs_address(info):
+        return ""
+    addr = bd.pick_address(info["대상"], naver_local(info["대상"].strip()))
+    if addr:
+        info["지도"] = addr
+        print("네이버에서 주소를 찾아 넣었어요")
+    return addr
+
+
 def do_draft(info, media):
     if not media:
         raise ValueError("사진을 먼저 골라 주세요")
     need_key()
+    filled = fill_address(info)   # 초안의 📍 위치 줄에 들어가고, 화면은 이 값을 주소 칸에 저장한다
     meta = media_meta(media)
     parts = [{"text": bd.build_prompt(info, meta)}]
     for i, (m, mm) in enumerate(zip(media, meta), 1):
@@ -180,8 +209,8 @@ def do_draft(info, media):
     warns = bd.check(draft, info)
     fixed = auto_fix(info, draft, warns) if time.time() - t0 < AUTO_FIX_WITHIN else None
     if fixed:   # 첫 초안은 [되돌리기]로 볼 수 있게 같이 보낸다
-        return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2]}
-    return {"draft": draft, "warns": warns}
+        return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2], **({"filled": filled} if filled else {})}
+    return {"draft": draft, "warns": warns, **({"filled": filled} if filled else {})}
 
 
 ASK = re.compile(r"'([^']+)'라고 요청")
@@ -431,7 +460,7 @@ def login():
 
 @app.get("/api/me")
 def me():
-    return jsonify(ok=True, key=bool(KEY))
+    return jsonify(ok=True, key=bool(KEY), naver=bool(NAVER_ID and NAVER_SECRET))
 
 
 @app.post("/api/draft")

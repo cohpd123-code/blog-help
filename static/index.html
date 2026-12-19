@@ -1358,6 +1358,7 @@ function finish(p, job, res) {
     toast(n ? `가이드에서 ${n}칸을 채웠어요` : '새로 채울 칸이 없었어요', 4000);
     return;
   }
+  if (res.filled && !(p.info.지도 || '').trim()) p.info.지도 = res.filled;   // 주소 칸이 비어 서버가 네이버에서 찾아 넣은 주소
   p.prevDraft = res.first ? { ...res.first, made, revision: 0 } : p.draft; p.undone = false;
   p.draft = { ...res.draft, made, revision: job.kind === 'revise' ? (p.draft?.revision || 0) + 1 : 0, auto: res.auto || 0 };
   p.warns = res.warns; p.copied = p.copiedText = p.savedPhotos = p.titleCopied = false; p.dirty = false;
@@ -1365,7 +1366,8 @@ function finish(p, job, res) {
   sel = null;
   if (job.kind === 'draft' && cur === p) tab = 'draft';
   if (navigator.vibrate) navigator.vibrate(60);
-  toast(job.kind === 'revise' ? '고쳤어요 · 마음에 안 들면 되돌리기' : res.auto ? `초안이 나왔어요 · 고칠 것 ${res.auto}건은 자동으로 고쳤어요 (처음 초안은 되돌리기)` : '초안이 나왔어요', 5000);
+  toast((job.kind === 'revise' ? '고쳤어요 · 마음에 안 들면 되돌리기' : res.auto ? `초안이 나왔어요 · 고칠 것 ${res.auto}건은 자동으로 고쳤어요 (처음 초안은 되돌리기)` : '초안이 나왔어요') +
+    (res.filled ? ` · 주소는 네이버에서 찾아 넣었어요 (${res.filled}) — 다르면 정보 칸에서 고쳐 주세요` : ''), res.filled ? 8000 : 5000);
 }
 async function recheck(p, d = p.draft) {
   try {
@@ -1691,6 +1693,7 @@ async function boot() {
   const slow = setTimeout(() => toast('서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요', 60000), 2500);
   try {
     const r = await api('/api/me');
+    if (r.naver) FIELDS.지도[1] += '. 비워 두면 초안 만들 때 가게 이름으로 네이버에서 찾아 넣어요';
     if (!r.key) toast('서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요', 8000);
     else if ($('#toast').textContent.startsWith('서버를')) $('#toast').classList.remove('on');
     posts.forEach(poll); igRefresh();
