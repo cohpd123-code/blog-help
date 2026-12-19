@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.0",
-     "buildVersion": "8",
-     "date": "2026-12-20T03:14:32+09:00",
-     "localizedDescription": "새 앱 아이콘(MNK 말풍선)\n글 골라 지우기 + 휴지통(2일 뒤 자동 삭제)\n로그인하면 다른 기기와 글·사진 동기화(준비되면 켜짐)",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.0/BlogDoumi.ipa",
-     "size": 4114921,
+     "version": "4.1",
+     "buildVersion": "9",
+     "date": "2026-12-20T04:34:21+09:00",
+     "localizedDescription": "보안 강화: 로그아웃 직후 다른 계정 로그인 때 예전 글이 섞이지 않게\n보안 강화: 동기화 주소를 우리 서버 하나로 고정\n보안 강화: 로그인 정보 저장·로그 정리",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.1/BlogDoumi.ipa",
+     "size": 4123455,
      "minOSVersion": "17.0"
     }
    ],
