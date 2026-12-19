@@ -69,6 +69,68 @@ function monthly(list, extra, ym) {   // G-05 월간 돌아보기: 그달 발행
   return { rows, n, views, coupang: +e.coupang || 0, apply, picked, rate: apply ? Math.round(picked / apply * 100) : null,
     focus: best ? `다음 달은 글당 조회수가 가장 높은 '${best[0]}' 분야를 한 편 더 써 보세요` : n ? '발행 7일 뒤 조회수를 적으면 잘 되는 분야를 골라 드려요' : '이번 달 발행한 글이 아직 없어요' };
 }
+const won = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const kindOf = p => (p.draft && p.draft.kind === 'reels') || (!p.draft && p.info.채널 === '인스타') ? 'reels' : 'blog';
+const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+function perf(list, extra, ym, span, kind) {   // 성과 페이지 (네이버 블로그 통계·인스타 인사이트·유튜브 스튜디오 참고). ym 까지 span(기본 6)개월, kind = all·blog·reels
+  // 발행·조회수는 발행한 달, 선정은 체험단·제품리뷰 글을 만든 달로 자동(블로그+릴스 짝 글은 한 번만). 수익·신청은 직접 적은 값(채널 공통)
+  span = span || 6; kind = kind || 'all';
+  const yms = [...Array(span)].map((_, k) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - span + k, 1)).toISOString().slice(0, 7));
+  const ex = extra || {}, months = yms.map(m => { const e = ex[m] || {}; return { ym: m, n: 0, blog: 0, reels: 0, views: 0, counted: 0, noViews: 0, picked: 0,
+    reach: 0, saved: 0, shares: 0, apply: +e.apply || 0, coupang: +e.coupang || 0, adpost: +e.adpost || 0 }; });
+  const at = Object.fromEntries(months.map(r => [r.ym, r])), areas = {}, types = {}, days = {}, kinds = { blog: [0, 0], reels: [0, 0] }, seen = new Set(), posts = [];
+  for (const p of list) {
+    const k = kindOf(p);
+    if (kind !== 'all' && k !== kind) continue;
+    const made = p.created && kst(p.created).slice(0, 7), key = made + '|' + [p.info.유형, p.info.대상, p.info.플랫폼].join('|');
+    if (at[made] && ['체험단', '제품리뷰'].includes(p.info.유형) && (p.info.대상 || p.draft || (p.media || []).length) && !seen.has(key)) { seen.add(key); at[made].picked++; }
+    const r = p.url && p.doneAt && at[kst(p.doneAt).slice(0, 7)];
+    if (!r) continue;
+    const s = p.stats || {}, v = +s.views || 0, a = areaOf(p.info) || '기타', t = p.info.유형 || '기타', d = DAYS[new Date(p.doneAt + 9 * 36e5).getUTCDay()];
+    r.n++; r[k]++; r.views += v; r.reach += +s.reach || 0; r.saved += +s.saved || 0; r.shares += +s.shares || 0;
+    const ar = areas[a] = areas[a] || { area: a, n: 0, views: 0, counted: 0 };
+    ar.n++; ar.views += v;
+    if (v) {
+      r.counted++; ar.counted++; kinds[k][0] += v; kinds[k][1]++;
+      (types[t] = types[t] || [0, 0])[0] += v; types[t][1]++; (days[d] = days[d] || [0, 0])[0] += v; days[d][1]++;
+    } else r.noViews++;
+    posts.push({ id: p.id, title: (p.draft && p.draft.title) || p.info.대상 || '이름 없는 글', area: a, type: t, kind: k, date: kst(p.doneAt), url: p.url,
+      views: v || null, reach: +s.reach || null, saved: +s.saved || null, shares: +s.shares || null });
+  }
+  for (const r of months) { r.income = r.coupang + r.adpost; r.avg = r.counted ? Math.round(r.views / r.counted) : 0; r.rate = r.apply ? Math.round(Math.min(r.picked, r.apply) / r.apply * 100) : null; }
+  // 글별 순위: 조회수 많은 순. '평소'= 조회수를 적은 글의 가운뎃값 (유튜브 스튜디오의 '평소 성과' 비교)
+  const vs = posts.filter(x => x.views).map(x => x.views).sort((x, y) => x - y), mid = vs.length ? (vs.length % 2 ? vs[(vs.length - 1) / 2] : (vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2) : 0;
+  posts.sort((x, y) => (y.views || -1) - (x.views || -1) || (x.date < y.date ? 1 : -1));
+  posts.forEach((x, i) => { x.rank = x.views ? i + 1 : null; x.x = x.views && mid && vs.length >= 3 ? Math.round(x.views / mid * 10) / 10 : null; x.hot = x.x !== null && x.x >= 1.5; });
+  const byArea = Object.values(areas).map(s => ({ ...s, avg: s.counted ? Math.round(s.views / s.counted) : null })).sort((x, y) => (y.avg || 0) - (x.avg || 0) || y.n - x.n);
+  const now = months[span - 1], prev = months[span - 2] || { n: 0, views: 0, avg: 0 }, tips = [], sum = f => months.reduce((t, r) => t + r[f], 0);
+  const name = kind === 'reels' ? '릴스' : kind === 'blog' ? '블로그 글' : '글', ga = kind === 'reels' ? '가' : '이', avg = ([v, n]) => won(v / n);
+  tips.push(`이번 달 ${name} ${now.n}편 발행 (지난달 ${prev.n}편)` + (kind === 'reels' ? '' : now.n >= 8 ? '. 월 8편(주 2편) 목표를 채웠어요' : `. 월 8편(주 2편) 목표까지 ${8 - now.n}편 남았어요`));
+  const best = posts[0] && posts[0].views ? posts[0] : null;
+  if (best) tips.push(`가장 잘 된 ${name}: '${best.title}' ${won(best.views)}회${best.x ? ` (평소의 ${best.x}배)` : ''}`);
+  const top = posts.filter(x => x.views).slice(0, 3);
+  if (top.length === 3) {
+    const most = f => Object.entries(top.reduce((c, x) => (c[x[f]] = (c[x[f]] || 0) + 1, c), {})).sort((x, y) => y[1] - x[1])[0];
+    const [a, an] = most('area'), [t, tn] = most('type');
+    if (an >= 2 || tn >= 2) tips.push(`조회수 상위 3편 중 ${an >= tn ? `${an}편이 '${a}' 분야` : `${tn}편이 '${t}' 글`}예요. 잘 되는 주제를 이어 가세요`);
+  }
+  const rated = byArea.filter(s => s.avg !== null);
+  if (rated.length > 1) tips.push(`'${rated.at(-1).area}' 분야는 글당 ${won(rated.at(-1).avg)}회로 가장 낮아요. 제목에 검색할 말(지역·메뉴·제품명)을 넣어 보세요`);
+  if (now.avg && prev.avg) tips.push(`이번 달 글당 조회수 ${won(now.avg)}회 — 지난달(${won(prev.avg)}회)보다 ${now.avg >= prev.avg ? Math.round((now.avg / prev.avg - 1) * 100) + '% 늘었어요' : Math.round((1 - now.avg / prev.avg) * 100) + '% 줄었어요'}`);
+  if (kind === 'all' && kinds.blog[1] && kinds.reels[1]) tips.push(`글당 조회수: 블로그 ${avg(kinds.blog)}회 · 릴스 ${avg(kinds.reels)}회`);
+  const ty = Object.entries(types).filter(([, c]) => c[1]);
+  if (ty.length > 1) tips.push('글 종류별 글당 조회수: ' + ty.sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1]).map(([t, c]) => `${t} ${avg(c)}회`).join(' · '));
+  const dy = Object.entries(days).filter(([, c]) => c[1] >= 2).sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1]);
+  if (vs.length >= 6 && dy.length > 1) tips.push(`${dy[0][0]}요일에 올린 ${name}${ga} 글당 ${avg(dy[0][1])}회로 가장 많이 읽혔어요. 다음 글도 ${dy[0][0]}요일에 올려 보세요`);
+  const rs = posts.filter(x => x.kind === 'reels' && x.reach !== null);
+  if (kind !== 'blog' && rs.length) tips.push(`릴스 1편당 저장 ${won(rs.reduce((t, x) => t + (x.saved || 0), 0) / rs.length)} · 보내기 ${won(rs.reduce((t, x) => t + (x.shares || 0), 0) / rs.length)}. 저장·보내기가 많을수록 추천에 더 잘 떠요`);
+  const ap = months.filter(r => r.apply), apN = ap.reduce((t, r) => t + r.apply, 0), apP = ap.reduce((t, r) => t + r.picked, 0);   // 신청 수를 적은 달만
+  if (kind === 'all' && apN) tips.push(`체험단 선정률 ${Math.round(Math.min(apP, apN) / apN * 100)}% (신청 수를 적은 ${ap.length}개월: 신청 ${apN} · 선정 ${apP})${apP / apN < .3 ? '. [포트폴리오 복사]로 신청서에 최근 리뷰를 붙여 보세요' : ''}`);
+  else if (kind === 'all' && sum('picked')) tips.push(`체험단 신청 수를 적으면 선정률을 계산해 드려요 (선정 ${sum('picked')}건은 자동으로 셌어요)`);
+  if (kind === 'all' && sum('income')) { const b = months.reduce((b, r) => r.income > b.income ? r : b); tips.push(`${span}개월 수익 ${won(sum('income'))}원 · 가장 많이 번 달 ${+b.ym.slice(5)}월 ${won(b.income)}원`); }
+  if (sum('noViews')) tips.push(`조회수를 안 적은 ${name}${ga} ${sum('noViews')}편 있어요. 발행 7일 뒤 적어 두면 분석이 정확해져요`);
+  return { kind, months, areas: byArea, posts, typical: vs.length >= 3 ? mid : 0, tips };
+}
 function portfolio(list) {   // G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개)
   const pub = list.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 10);
   return ['[최근 리뷰]', ...pub.map(p => `- ${areaOf(p.info) || '기타'} · ${p.draft?.title || p.info.대상 || ''}${p.stats?.views ? ` (조회 ${p.stats.views})` : ''}\n  ${p.url}`)].join('\n');
@@ -98,10 +160,11 @@ function numParts(l) {
   if (last < l.length) out.push([l.slice(last), false]);
   return out;
 }
-function exportCaption(d) {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게)
+function exportCaption(d, me = '') {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게). me = 연결한 내 인스타 아이디 (내 계정 태그는 뺀다)
   const [first, ...rest] = String(d.caption ?? '').split('\n'), lead = d.notice.length === 1 && first.trim() ? `${d.notice[0]} · ${first.trim()}` : '';
   const head = lead && lead.length <= 60 ? [lead, rest.join('\n')] : [...d.notice, d.caption];   // [광고] 줄 + 핵심 한 줄을 한 줄로 (T4·R-01)
-  const out = [...head, '', d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
+  const mine = me && String(d.account || '').replace(/^@/, '').trim().toLowerCase() === String(me).replace(/^@/, '').toLowerCase();
+  const out = [...head, '', mine ? '' : d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
   return (out.join('\n') + '\n\n' + d.hashtags.join(' ')).replace(/\n{3,}/g, '\n\n').trim();
 }
 // 네이버 블로그 카테고리 추천 = blog.naver.com/cohpd 카테고리 (카테고리안_V01.md, 두 앱 categoryOf 와 같게)
@@ -161,6 +224,6 @@ function pieces(d) {   // P1-4 한 조각씩 붙이기: 제목 / (사진 번호 
 const pieceName = c => c.title ? '제목' : (c.photos.length ? `사진 ${pad(c.photos[0].n)}${c.photos.length > 1 ? '~' + pad(c.photos.at(-1).n) : ''} + ` : '') + (c.end ? '위치·해시태그' : '문단');
 
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------
-const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly,
+const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }

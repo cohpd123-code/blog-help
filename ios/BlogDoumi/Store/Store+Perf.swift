@@ -75,19 +75,31 @@ extension Store {
         show("글 끝 인스타 안내를 껐어요")
     }
 
-    // ---------- 월간 돌아보기 (G-05): 직접 적는 숫자는 이 폰에만 {ym: {coupang, apply, picked}} ----------
+    // ---------- 성과 보기 (웹 perfPage): 직접 적는 숫자는 이 폰에만 {ym: {coupang, adpost, apply}} (예전 picked 는 남겨 둠) ----------
     var monthAll: [String: [String: String]] {
         guard let s = UserDefaults.standard.string(forKey: "monthly"), let d = s.data(using: .utf8) else { return [:] }
         return (try? JSONDecoder().decode([String: [String: String]].self, from: d)) ?? [:]
     }
 
-    func saveMonth(_ ym: String, coupang: String, apply: String, picked: String) {
+    func choosePerfKind(_ k: String) {
+        perfKind = k
+        UserDefaults.standard.set(k, forKey: "perfKind")
+    }
+
+    /// 성과 보기의 글별 성과 줄 → 시트를 닫고 그 글 열기 (닫으면 성과 보기로 돌아옴)
+    func openFromPerf(_ id: String) {
+        perfBack = monthOpen
+        monthOpen = nil
+        Task { try? await Task.sleep(for: .milliseconds(350)); self.open(id) }   // 시트가 내려간 뒤에 밀어 넣기
+    }
+
+    func saveMonth(_ ym: String, coupang: String, adpost: String, apply: String) {
         func n(_ s: String) -> String {
             let digits = String(s.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) && $0.isASCII })
             return String(digits.prefix(15))
         }
         var all = monthAll
-        all[ym] = ["coupang": n(coupang), "apply": n(apply), "picked": n(picked)]
+        all[ym, default: [:]].merge(["coupang": n(coupang), "adpost": n(adpost), "apply": n(apply)]) { _, new in new }
         if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "monthly") }
         objectWillChange.send()
         show("이달 숫자를 저장했어요")

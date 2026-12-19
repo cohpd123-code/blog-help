@@ -54,8 +54,9 @@ struct Block: Codable, Equatable {
     var sec: Double?          // 릴스만, 없으면 2 로 봄
     var cap: String?          // 블로그 사진 설명 (사진 있는 블록만, 없으면 키를 쓰지 않음)
     var start: Double?        // 릴스 영상 장면을 몇 초부터 쓸지 (R-03, 0 이면 키 없음)
+    var whole: Bool?          // 릴스 메뉴판처럼 글씨를 끝까지 보여야 하는 장면 → 꽉 채워 훑기 (서버가 true 일 때만 키를 씀)
 
-    enum CodingKeys: String, CodingKey { case media, text, sec, cap, start }
+    enum CodingKeys: String, CodingKey { case media, text, sec, cap, start, whole }
 }
 
 struct Draft: Codable, Equatable {
@@ -217,6 +218,7 @@ extension Block {
         sec = c.soft(Double.self, .sec)
         cap = c.soft(String.self, .cap)
         start = c.soft(Double.self, .start)
+        whole = c.soft(Bool.self, .whole)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -230,6 +232,7 @@ extension Block {
         try c.encodeIfPresent(sec, forKey: .sec)
         try c.encodeIfPresent(cap, forKey: .cap)
         try c.encodeIfPresent(start, forKey: .start)
+        try c.encodeIfPresent(whole, forKey: .whole)
     }
 }
 

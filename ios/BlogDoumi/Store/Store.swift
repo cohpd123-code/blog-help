@@ -53,7 +53,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var lastBackup: Int? = nil
     @Published var myInsta = UserDefaults.standard.string(forKey: "myInsta") ?? ""   // G-04 블로그 글 끝 인스타 안내 계정 ('@id', 빈칸 = 끔)
     @Published var myInstaOpen = false
-    @Published var monthOpen: String? = nil            // G-05 월간 돌아보기 창 ('YYYY-MM')
+    @Published var perfKind = UserDefaults.standard.string(forKey: "perfKind") ?? "all"   // 성과 보기 채널: all · blog · reels
+    var perfBack: String? = nil                         // 성과 보기에서 연 글을 닫으면 돌아갈 달
+    @Published var monthOpen: String? = nil            // 성과 보기 창 ('YYYY-MM')
     @Published var minIOS: Int? = nil                  // F-02 /api/me minApp.ios (이 앱 빌드가 더 낮으면 재서명·업데이트 카드)
     @Published var lastAutoBackup: Int? = UserDefaults.standard.string(forKey: "lastAutoBackup").flatMap { Int($0) }   // 3.6 S-02 주 1회 자동 백업
     // 인스타 바로 올리기 (Store+Ig.swift)
@@ -197,6 +199,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
         let target = id.flatMap { post($0) }
         curID = target?.id
+        if target == nil, let b = perfBack { perfBack = nil; monthOpen = b }   // 성과 보기에서 연 글을 닫으면 성과 보기로
         sel = nil
         mSel = nil
         tab = target?.draft != nil ? .draft : .info
@@ -545,7 +548,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         guard let p = cur, let d = p.draft else { return }
         if Rules.needsCopyConfirm(p.warns) && !confirmed { copyConfirm = true; return }
         let reel = d.isReels, what = reel ? "캡션" : "본문", again = p.copiedText
-        UIPasteboard.general.string = reel ? Rules.exportCaption(d) : Rules.exportText(d)
+        UIPasteboard.general.string = reel ? Rules.exportCaption(d, me: igUser) : Rules.exportText(d)
         edit(p.id) { q in q.copiedText = true; q.copied = true }
         show(again ? "\(what)을 다시 복사했어요"
              : reel ? "캡션을 복사했어요 · 인스타 캡션 칸에 붙여넣으세요" : "본문을 복사했어요 · 네이버 본문 칸에 붙여넣으세요", 4000)

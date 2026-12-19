@@ -82,7 +82,7 @@ extension Store {
         let id = p.id
         Task {
             do {
-                let r = try await API.json("/api/ig/check", ["token": token, "caption": Rules.exportCaption(d)])
+                let r = try await API.json("/api/ig/check", ["token": token, "caption": Rules.exportCaption(d, me: self.igUser)])
                 guard let f = r["found"] as? [String: Any] else {
                     self.show("최근 게시물에 이 릴스가 없어요. 아직 처리 중이면 1~2분 뒤 다시 확인해 주세요", 6000)
                     return
@@ -140,7 +140,7 @@ extension Store {
         Task {
             do {
                 let thumb: Int = Int((Reel.secOf(d.blocks.first ?? Block()) * 500).rounded())   // 표지 = 첫 장면 가운데 (ms)
-                let fields = ["token": token, "caption": Rules.exportCaption(d),
+                let fields = ["token": token, "caption": Rules.exportCaption(d, me: self.igUser),
                               "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb)]
                 let r = try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")
                 let jid = r["job"] as? String ?? ""

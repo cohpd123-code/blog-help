@@ -76,7 +76,7 @@ extension Store {
     #if DEBUG
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
     /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id,
-    /// SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id. 서버에는 묻지 않는다.
+    /// SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -119,13 +119,38 @@ extension Store {
         }
         if env["SHOT_EXPIRE"] != nil { expireDays = 2 }   // 서명 만료 카드 견본
         if env["SHOT_OLD"] != nil { minIOS = AppInfo.build + 1 }   // F-02 '앱을 업데이트해 주세요' 카드 견본
-        if env["SHOT_MONTH"] != nil { monthOpen = String(Rules.kst(nowMs).prefix(7)) }   // 월간 돌아보기 창
+        if env["SHOT_MONTH"] != nil { monthOpen = String(Rules.kst(nowMs).prefix(7)) }   // 성과 보기 창
         if env["SHOT_RULES"] != nil {   // 3.7 rules.js 가 앱에 들어가 켜졌는지 (안 켜지면 이유가 보이게)
             show(RulesJS.ready ? "규칙 엔진 준비됨 · 웹과 같은 rules.js 로 내보내요" : "규칙 엔진 꺼짐 — \(RulesJS.lastError) · 예전 규칙으로 내보내요", 600_000)
         }
         if env["SHOT_IGSETUP"] != nil { igSetupOpen = true }   // 인스타 연결 안내 창
         if let id = env["SHOT_IGJOB"], let i = posts.firstIndex(where: { $0.id == id }) {   // 목록 카드 '인스타에 올리는 중…' (저장하지 않음, igWatch 는 촬영 땐 안 돎)
             posts[i].igJob = IgJob(id: "shot", at: nowMs)
+        }
+        if env["SHOT_PAN"] != nil, let id = curID, let i = posts.firstIndex(where: { $0.id == id }) {
+            // 릴스 훑기 견본 (릴스첫게시_점검보고_V01): 가로 16:9 사진 하나를 첫 장면과 둘째 장면(메뉴판 whole, 같은 사진 두 번)에 쓰고
+            // 1.5초 뒤 재생 → 둘째 장면이 꽉 채워 훑는 중에 찍힌다. 저장하지 않음 (견본 백업의 사진은 비어 있음)
+            let rel = "media/shot_pan.jpg"
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = 1
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 900), format: fmt).image { c in
+                let cols: [UIColor] = [.systemOrange, .systemYellow, .systemGreen, .systemTeal, .systemBlue, .systemPurple, .systemPink, .systemRed]
+                for (j, col) in cols.enumerated() {
+                    col.setFill()
+                    c.fill(CGRect(x: CGFloat(j) * 200, y: 0, width: 200, height: 900))
+                }
+                for (j, t) in ["← 왼쪽", "가운데", "오른쪽 →"].enumerated() {
+                    NSAttributedString(string: t, attributes: [.font: UIFont.systemFont(ofSize: 90, weight: .black), .foregroundColor: UIColor.white])
+                        .draw(at: CGPoint(x: 60 + CGFloat(j) * 520, y: 400))
+                }
+            }
+            try? img.jpegData(compressionQuality: 0.9)?.write(to: Disk.url(rel), options: .atomic)
+            posts[i].media = [MediaItem(id: "m1", name: "IMG_m1.jpg", kind: "사진", t: "2026:12:18 12:00:00", file: rel, thumb: nil)]
+            if (posts[i].draft?.blocks.count ?? 0) > 1 {
+                posts[i].draft?.blocks[1].media = 1
+                posts[i].draft?.blocks[1].whole = true
+            }
+            Task { try? await Task.sleep(nanoseconds: 1_500_000_000); self.reelPlay() }
         }
         if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
             myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"

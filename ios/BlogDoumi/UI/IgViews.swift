@@ -84,7 +84,7 @@ import UIKit
                         Text(verbatim: "@\(store.igUser) · 약 \(Rules.secs(d))초 · 음악 없음 · 피드에도 보임")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                         Text("캡션").font(.headline)
-                        Text(verbatim: Rules.exportCaption(d)).font(.body).textSelection(.enabled)
+                        Text(verbatim: Rules.exportCaption(d, me: store.igUser)).font(.body).textSelection(.enabled)
                         if !d.notice.isEmpty && p.info["유형"] != "쿠팡" {
                             ShipSheet.rich("올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → **유료 파트너십 레이블 추가**를 켜 주세요. 이 표시는 자동으로 못 켜요.")
                                 .foregroundColor(Theme.warn).font(.subheadline.weight(.semibold))

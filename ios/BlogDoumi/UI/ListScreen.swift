@@ -28,7 +28,7 @@ import UniformTypeIdentifiers
             }
             .sheet(isPresented: $store.igSetupOpen) { IgSetupView().environmentObject(store) }
             .sheet(isPresented: Binding(get: { store.monthOpen != nil }, set: { if !$0 { store.monthOpen = nil } })) {
-                MonthSheet(ym: store.monthOpen ?? "").environmentObject(store)
+                PerfSheet(ym: store.monthOpen ?? "").environmentObject(store)
             }
             .alert("블로그 글 끝 인스타 안내", isPresented: $store.myInstaOpen) {
                 TextField("@내계정", text: $instaText)

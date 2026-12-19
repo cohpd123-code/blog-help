@@ -32,15 +32,24 @@ enum Reel {
         dark.setFill()
         UIRectFill(CGRect(x: 0, y: 0, width: W, height: H))
         if i == d.blocks.count { card(d, src: src, t: t); return }
-        // 릴스화면개선안_V01: 1.8배 디테일 컷은 뺐다. 가로·정사각(가로÷세로 > 0.8)은 전체 보기 + 같은 사진을 흐리게 깐 배경
-        let fit: Bool = src.map { Rules.wideOf(sw: Double($0.width), sh: Double($0.height)) } ?? false
+        // 릴스첫게시_점검보고_V01 (웹 reelFrame): 가로·정사각(가로÷세로 > 0.8)과 메뉴판(whole)은 화면을 꽉 채우고 끝에서 끝까지 천천히 훑는다.
+        // 아주 긴 파노라마(가로 2.2배 넘게)만 예전처럼 전체 보기 + 같은 사진을 흐리게 깐 배경
+        let b0: Block? = (i >= 0 && i < d.blocks.count) ? d.blocks[i] : nil
+        let fit: Bool = src.map { Rules.panoOf(sw: Double($0.width), sh: Double($0.height)) } ?? false
+        let pan: Bool = !fit && ((src.map { Rules.wideOf(sw: Double($0.width), sh: Double($0.height)) } ?? false) || b0?.whole == true)
         if let src = src, src.width > 0, src.height > 0 {
             let sw = CGFloat(src.width), sh = CGFloat(src.height)
             let k = CGFloat(t / max(sec, 0.001))
             let q: CGFloat = 1 - CGFloat(min(1, t / 0.4))
             let punch: CGFloat = i == 0 ? 1 + 0.12 * q * q : 1                                  // 첫 장면 0.4초 살짝 다가오며 시작 (1.12배 → 1배)
-            let move: CGFloat = (isVideo || sec <= 0) ? 1 : (i % 2 == 1 ? 1.06 - 0.06 * k : 1 + 0.06 * k)   // 사진은 다가가기·물러나기를 번갈아 (6%)
-            if fit {
+            let move: CGFloat = (isVideo || pan || sec <= 0) ? 1 : (i % 2 == 1 ? 1.06 - 0.06 * k : 1 + 0.06 * k)   // 사진은 다가가기·물러나기를 번갈아 (6%)
+            if pan {   // 처음·끝은 천천히(smoothstep), 장면마다 방향을 번갈아
+                let s: CGFloat = max(W / sw, H / sh) * punch
+                let kk: CGFloat = min(1, max(0, k))
+                let e: CGFloat = kk * kk * (3 - 2 * kk)
+                let p: CGFloat = i % 2 == 1 ? 1 - e : e                                           // 웹 q
+                UIImage(cgImage: src).draw(in: CGRect(x: -(sw * s - W) * p, y: -(sh * s - H) * p, width: sw * s, height: sh * s))
+            } else if fit {
                 let c: CGFloat = max(W / sw, H / sh) * 1.1
                 if let bg = blurred(src) {
                     UIImage(cgImage: bg).draw(in: CGRect(x: (W - sw * c) / 2, y: (H - sh * c) / 2, width: sw * c, height: sh * c))
@@ -57,7 +66,7 @@ enum Reel {
             }
         }
         // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 26% 또는 60%, 광고 93u)
-        let b: Block? = (i >= 0 && i < d.blocks.count) ? d.blocks[i] : nil
+        let b: Block? = b0
         let sub = b?.text ?? ""
         let cover = i == 0 && !d.title.isEmpty && sub.isEmpty   // 첫 장면은 훅 하나만 크게 (R-01). 훅 자막이 없을 때만 커버 문구
         if cover {
@@ -66,7 +75,7 @@ enum Reel {
         let a: CGFloat = i == 0 ? 1 : min(1, CGFloat(t / 0.25))                             // 둘째 장면부터 0.25초 동안 떠오름
         let key = "\(i)|\(sub)|\(d.title)|\(b?.media ?? 0)"
         let at: CGFloat = fit && src != nil
-            ? CGFloat(Rules.fitSub(sw: Double(src?.width ?? 1), sh: Double(src?.height ?? 1)))   // 전체 보기 사진은 사진 바로 위 흐린 띠
+            ? CGFloat(Rules.fitSub(sw: Double(src?.width ?? 1), sh: Double(src?.height ?? 1)))   // 파노라마(전체 보기)만 사진 바로 위 흐린 띠, 훑기는 subY
             : subY(src, cover: cover, key: key)
         let y: CGFloat = H * at + (1 - a) * 12 * u
         let tall: CGFloat = sub.isEmpty ? 0 : say(sub, y: y, a: a, big: i == 0)               // 자막 (첫 장면 훅은 33u 부터)
@@ -324,22 +333,29 @@ enum Reel {
         a.draw(at: CGPoint(x: 36 * u - ts.width / 2, y: 105.5 * u - ts.height / 2))
     }
 
-    // ---------- MP4 (H.264, 720×1280, 30fps, 6Mbps). 영상 장면은 그 영상의 현장음을 같은 자리에 (R-02) ----------
+    // 녹화 해상도 (웹 recordReel: PC 1080×1920·12Mbps, 폰 720×1280·6Mbps). 아이폰은 메모리 4GB 급 이상(iPhone XS·11 이후, XR·SE2 의 3GB 제외)이고
+    // 저전력 모드가 아니면 인스타 권장 1080×1920. 그리기 좌표는 늘 720×1280 이라 1.5배로 늘려 그린다 (글자·도형은 벡터라 선명)
+    static var hd: Bool { ProcessInfo.processInfo.physicalMemory >= 3_500_000_000 && !ProcessInfo.processInfo.isLowPowerModeEnabled }
+
+    // ---------- MP4 (H.264, 1080×1920·12Mbps 또는 720×1280·6Mbps, 30fps). 영상 장면은 그 영상의 현장음을 같은 자리에 (R-02) ----------
     // sources 는 d.media 순서(초안 사진 번호 b.media 가 1부터 가리킴, Store.reelSave 와 같음). 못 찾은 사진은 nil.
     // music = 배경 음악 파일(Music.url, 없으면 nil). progress 는 배경에서 불림(퍼센트가 바뀔 때만).
     static func makeMP4(_ d: Draft, sources: [MediaItem?], music: URL? = nil, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         guard !d.blocks.isEmpty else { throw ReelFail() }
         let url = Disk.tempURL(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let big: Bool = hd
+        let pw: Int = big ? 1080 : 720, ph: Int = big ? 1920 : 1280
+        let zoom: CGFloat = CGFloat(pw) / W
         let settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 720, AVVideoHeightKey: 1280,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000, AVVideoExpectedSourceFrameRateKey: 30,
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: pw, AVVideoHeightKey: ph,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: big ? 12_000_000 : 6_000_000, AVVideoExpectedSourceFrameRateKey: 30,
                                               AVVideoMaxKeyFrameIntervalKey: 30] as [String: Any]]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = false
         let attrs: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-            kCVPixelBufferWidthKey as String: 720, kCVPixelBufferHeightKey as String: 1280,
+            kCVPixelBufferWidthKey as String: pw, kCVPixelBufferHeightKey as String: ph,
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true]
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attrs)
@@ -359,11 +375,12 @@ enum Reel {
             var pb: CVPixelBuffer? = nil
             guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pb) == kCVReturnSuccess, let buf = pb else { throw ReelFail() }
             CVPixelBufferLockBaseAddress(buf, [])
-            guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buf), width: 720, height: 1280, bitsPerComponent: 8,
+            guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buf), width: pw, height: ph, bitsPerComponent: 8,
                                       bytesPerRow: CVPixelBufferGetBytesPerRow(buf), space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
             else { CVPixelBufferUnlockBaseAddress(buf, []); throw ReelFail() }
-            ctx.translateBy(x: 0, y: 1280); ctx.scaleBy(x: 1, y: -1)              // UIKit 좌표로
+            ctx.translateBy(x: 0, y: CGFloat(ph)); ctx.scaleBy(x: 1, y: -1)       // UIKit 좌표로
+            ctx.scaleBy(x: zoom, y: zoom)                                            // 720×1280 좌표 → 실제 크기
             autoreleasepool {
                 UIGraphicsPushContext(ctx); Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec); UIGraphicsPopContext()
             }
@@ -384,7 +401,7 @@ enum Reel {
                 if let no = b.media, no >= 1, no <= sources.count { m = sources[no - 1] }
                 if let m = m, m.kind == "영상" {
                     let at: Double = Double(frame) / 30
-                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: b.start ?? 0, put: put)
+                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: b.start ?? 0, side: big ? 1920 : 1280, put: put)
                     lastSrc = r.last
                     clips.append(SoundClip(url: Disk.url(m.file), from: r.start, len: Double(n) / 30, at: at))
                 } else {
@@ -490,12 +507,12 @@ enum Reel {
     // 영상 장면: 30fps 로 한 장씩 뽑아 그대로 쓴다 (3.6 B-06: 예전엔 15fps 로 뽑아 두 번씩 써서 끊겨 보였음).
     // start 초부터 (R-03, 웹 currentTime = max(0, min(start, duration - sec))). 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8).
     // 마지막으로 쓴 그림과 실제 시작 초를 돌려줌 (현장음을 같은 구간에서 가져오게)
-    private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double, start: Double,
+    private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double, start: Double, side: CGFloat,
                                    put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws -> (last: CGImage?, start: Double) {
         let asset = AVURLAsset(url: Disk.url(m.file))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 1280, height: 1280)
+        gen.maximumSize = CGSize(width: side, height: side)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)   // 반 프레임: 이웃 프레임과 겹치지 않게
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
         let dur: Double = (try? await asset.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0

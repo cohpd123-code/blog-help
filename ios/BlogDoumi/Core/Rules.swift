@@ -47,7 +47,7 @@ enum Rules {
         ("제목키워드", "제목에 꼭 넣을 키워드", "쉼표로 구분"),
         ("영상필수", "영상 필수", "필수면 예"),
         ("금지사항", "가이드 금지 사항", "예) 다른 업체 언급 금지"),
-        ("계정태그", "인스타 계정 태그", "예) @pangyo_pasta (가이드에 있으면 채워져요)"),
+        ("계정태그", "인스타 계정 태그", "가게·브랜드 계정 예) @pangyo_pasta (가이드에 있으면 채워져요. 내 계정은 넣지 않아도 돼요)"),
         ("필수첨부", "가이드 필수 첨부", "예) 지도, 배너 (올리기 창에서 넣었는지 체크해요)"),
         ("사용기간", "써 본 기간", "예) 3개월 (알면 제목·소제목에 들어가요)")]
     static let BLOG_ONLY = ["최소글자수", "키워드횟수", "제목키워드"]
@@ -262,8 +262,10 @@ enum Rules {
 
     // 전체 보기 사진 (릴스화면개선안_V01, 웹 wideOf·fitSub·FIT_Y·FIT_ZOOM). 720×1280 기준
     static let FIT_Y = 0.47, FIT_ZOOM = 1.15   // 사진 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
-    /// 세로 3:4 보다 넓은 사진·영상(가로÷세로 > 0.8)은 꽉 채우면 절반 넘게 잘려서 전체 보기
+    /// 세로 3:4 보다 넓은 사진·영상(가로÷세로 > 0.8) → 꽉 채워 끝에서 끝까지 훑기 (웹 wideOf 가 true 또는 'pano')
     static func wideOf(sw: Double, sh: Double) -> Bool { sw > 0 && sh > 0 && sw / sh > 0.8 }
+    /// 가로 2.2배 넘는 파노라마 (웹 wideOf === 'pano') → 예전처럼 전체 보기 + 흐린 배경 + fitSub
+    static func panoOf(sw: Double, sh: Double) -> Bool { sw > 0 && sh > 0 && sw / sh > 2.2 }
     /// 전체 보기 사진의 자막 높이(화면 비율): 사진 윗변 바로 위, 단 [광고] 표시 아래(24.5%)보다 위로는 안 올림
     static func fitSub(sw: Double, sh: Double, w: Double = 720, h: Double = 1280) -> Double {
         let top = FIT_Y - sh * w * FIT_ZOOM / sw / h / 2
@@ -524,8 +526,8 @@ enum Rules {
         return s + (c.end ? "위치·해시태그" : "문단")
     }
 
-    static func exportCaption(_ d: Draft) -> String {   // 표시 문구가 캡션 첫 줄 ('더 보기' 전)
-        if let v: String = RulesJS.call("exportCaption", [d]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
+    static func exportCaption(_ d: Draft, me: String = "") -> String {   // 표시 문구가 캡션 첫 줄 ('더 보기' 전). me = 연결한 내 인스타 아이디 (같으면 계정 태그를 뺌)
+        if let v: String = RulesJS.call("exportCaption", [d, me]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         // 표시 문구가 한 줄이고 캡션 첫 줄이 있으면 '[광고] … · 핵심 한 줄' 로 합침 (60자 이하일 때만, 웹 T4·R-01)
         let cu = (d.caption ?? "").unicodeScalars
         let nl: String.UnicodeScalarView.Index? = cu.firstIndex(of: "\n")

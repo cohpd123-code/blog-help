@@ -102,6 +102,13 @@ for (name, want) in expected.exportCaption.sorted(by: { $0.key < $1.key }) {
     guard let d = drafts[name] else { fails.append("실패: exportCaption 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
     same(Rules.exportCaption(d), want, "실패: exportCaption '\(name)'")
 }
+if let d = drafts["reels_exp"], let acc = d.account, !acc.isEmpty {   // me = 연결한 내 인스타 아이디와 같은 계정 태그는 뺀다 (웹 exportCaption(d, me))
+    let mine = Rules.exportCaption(d, me: acc.uppercased())
+    check(!mine.contains(acc), "실패: exportCaption 이 내 계정 태그(me)를 빼지 않았어요")
+    same(Rules.exportCaption(d, me: "someone_else"), expected.exportCaption["reels_exp"] ?? "", "실패: exportCaption 다른 계정 me 는 그대로")
+} else {
+    fails.append("실패: exportCaption me 견본 reels_exp(account) 가 inputs.json 에 없어요")
+}
 check(!expected.categoryOf.isEmpty, "실패: expected.json 의 categoryOf 가 비어 있어요")
 for (name, want) in expected.categoryOf.sorted(by: { $0.key < $1.key }) {
     guard let i = infos[name] else { fails.append("실패: categoryOf 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
@@ -176,6 +183,10 @@ same(Rules.CARD_SEC, 2.2, "실패: CARD_SEC 2.2 (R-03, 웹과 같게)")
 same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 꽉 채우기 (wideOf)")
 same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 꽉 채우기")
 same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각 사진은 전체 보기")
+// 릴스첫게시_점검보고_V01: 가로 2.2배 넘는 파노라마만 전체 보기, 나머지 가로·정사각은 꽉 채워 훑기 (웹 wideOf === 'pano')
+same(Rules.panoOf(sw: 2300, sh: 1000), true, "실패: 가로 2.3배 파노라마는 전체 보기 (panoOf)")
+same(Rules.panoOf(sw: 2000, sh: 1000), false, "실패: 가로 2:1 은 훑기 (panoOf)")
+same(Rules.panoOf(sw: 1000, sh: 1000), false, "실패: 정사각은 훑기 (panoOf)")
 check(abs(Rules.fitSub(sw: 2100, sh: 900) - 0.28138) < 0.28138 * 0.02, "실패: 가로 21:9 사진 자막 높이 (웹 0.2814)")
 check(abs(Rules.fitSub(sw: 4000, sh: 3000) - 0.245) < 0.245 * 0.02, "실패: 가로 4:3 사진 자막 높이는 24.5% 아래로 (웹 0.245)")
 check(abs(Rules.fitSub(sw: 2000, sh: 1000) - 0.25828) < 0.25828 * 0.02, "실패: 가로 2:1 사진 자막 높이 (웹 0.2583)")
@@ -474,6 +485,11 @@ same(Rules.TIPS.first(where: { $0.id == "feel" })?.text,
 let blk = encoded(Block(media: nil, text: "글만"))
 check(blk["media"] is NSNull, "실패: Block media nil 이 null 로 써지지 않았어요")
 check(blk["sec"] == nil, "실패: Block sec 가 없는데 써졌어요")
+check(blk["whole"] == nil, "실패: Block whole 이 없는데 써졌어요")
+let wh = try? JSONDecoder().decode(Draft.self, from: Data("{\"blocks\":[{\"media\":1,\"text\":\"메뉴판\",\"whole\":true},{\"media\":1,\"text\":\"\",\"whole\":\"x\"}]}".utf8))
+same(wh?.blocks.first?.whole, true, "실패: Block whole(메뉴판 훑기) 읽기")
+same(wh?.blocks.last?.whole, nil, "실패: Block whole 형이 다르면 nil")
+same(wh?.blocks.first.flatMap { encoded($0)["whole"] as? Bool }, true, "실패: Block whole 다시 쓰기")
 let lenient = try? JSONDecoder().decode(Draft.self, from: Data("{\"title\":\"t\",\"blocks\":[{\"text\":null}],\"revision\":null}".utf8))
 same(lenient?.blocks.first?.text, "", "실패: Draft 읽기 text null")
 same(lenient?.revision, 0, "실패: Draft 읽기 revision null")

@@ -577,7 +577,7 @@ private struct ShipCheck: View {
                 let shares: String = s.shares.map { (v: Int) -> String in String(v) } ?? "-"
                 ShipNote(text: "도달 " + reach + " · 저장 " + saved + " · 보내기 " + shares + watch + at)
             }
-            ShipNote(text: "발행 7일 뒤 조회수를 적어 두면 [월간 돌아보기]가 잘 되는 분야를 알려 줘요.")
+            ShipNote(text: "발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.")
         }
         .onAppear { views = post.stats?.views.map { (v: Int) -> String in String(v) } ?? "" }
         .onChange(of: post.stats?.views) { _, v in views = v.map { (n: Int) -> String in String(n) } ?? "" }
