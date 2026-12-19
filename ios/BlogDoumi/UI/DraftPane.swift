@@ -242,15 +242,22 @@ struct SelectBox: ViewModifier {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             } else {
-                Label("이 사진은 보관함에서 지워졌어요", systemImage: "photo.slash")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill)   // 사진 자리 크기(4:3)는 지켜 「대표 사진」 표시와 겹치지 않게
                     .aspectRatio(4 / 3, contentMode: .fit)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.fill))
+                    .frame(maxWidth: .infinity)
+                    .overlay {
+                        Label("이 사진은 보관함에서 지워졌어요", systemImage: "photo.slash")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center).padding(12)
+                    }
             }
         }
         .overlay(alignment: .topLeading) { if rep { RepBadge(text: "대표 사진").padding(4) } }
         .accessibilityLabel(rep ? Text("\(kind) \(n), 대표 사진") : Text("\(kind) \(n)"))
+        if let c = b.cap, !c.isEmpty {   // 사진 설명 (웹 figcaption '▲ …')
+            Text(verbatim: "▲ " + c).font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }
     }
 
     private func tools(_ b: Block) -> some View {

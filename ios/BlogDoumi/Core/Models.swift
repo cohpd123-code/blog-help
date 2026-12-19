@@ -52,8 +52,9 @@ struct Block: Codable, Equatable {
     var media: Int?           // 1부터 세는 번호 또는 nil(JSON null)
     var text: String = ""
     var sec: Double?          // 릴스만, 없으면 2 로 봄
+    var cap: String?          // 블로그 사진 설명 (사진 있는 블록만, 없으면 키를 쓰지 않음)
 
-    enum CodingKeys: String, CodingKey { case media, text, sec }
+    enum CodingKeys: String, CodingKey { case media, text, sec, cap }
 }
 
 struct Draft: Codable, Equatable {
@@ -185,6 +186,7 @@ extension Block {
         media = c.softInt(.media)
         text = c.soft(String.self, .text) ?? ""
         sec = c.soft(Double.self, .sec)
+        cap = c.soft(String.self, .cap)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -196,6 +198,7 @@ extension Block {
         }
         try c.encode(text, forKey: .text)
         try c.encodeIfPresent(sec, forKey: .sec)
+        try c.encodeIfPresent(cap, forKey: .cap)
     }
 }
 

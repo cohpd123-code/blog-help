@@ -370,7 +370,11 @@ enum Rules {
                 n += 1
                 run.append((n: n, kind: (m >= 1 && m <= d.media.count) ? d.media[m - 1].kind : "사진"))
             }
-            if !b.text.isEmpty { flush(); out.append(b.text); out.append("") }
+            if !b.text.isEmpty {
+                flush()
+                if (b.media ?? 0) != 0, let c = b.cap, !c.isEmpty { out.append("▲ " + c) }   // 사진 설명은 사진 자리 바로 아래
+                out.append(b.text); out.append("")
+            }
         }
         flush()
         if let l = d.link, !l.isEmpty { out.append("구매 링크: " + l); out.append("") }
@@ -462,8 +466,10 @@ enum Rules {
         for a in groups("\\[확인 필요:?\\s*([^\\]]*)\\]", all).map({ jsTrim($0) }) where !asks.contains(a) { asks.append(a) }
         return warns.map { (s: String) -> WarnRow in
             var btns: [WarnBtn] = []
-            if let f = groups(REQ, s).first {
-                btns = (s.contains("질문에") ? [.goQa] : []) + [.ask(label: "'\(f)' 요청하기", q: f)]
+            let f: String? = groups(REQ, s).first
+            if f != nil || s.contains("질문에") {
+                if s.contains("질문에") { btns.append(.goQa) }
+                if let f = f { btns.append(.ask(label: "'\(f)' 요청하기", q: f)) }
             } else if s.contains("[확인 필요]") {
                 btns = asks.filter { !$0.isEmpty }.map { WarnBtn.prefill(label: "\($0) 알려 주기", text: "\($0): ") }
                 btns.append(.ask(label: "모르면 빼기", q: "[확인 필요] 표시된 문장은 빼 줘"))

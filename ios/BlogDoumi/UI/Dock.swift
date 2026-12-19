@@ -5,6 +5,7 @@ import Combine
 @MainActor struct Dock: View {
     @EnvironmentObject var store: Store
     @FocusState private var askFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var now = Date()
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -85,14 +86,17 @@ import Combine
         let undoIcon: String = p.undone ? "arrow.uturn.forward" : "arrow.uturn.backward"
         return HStack(spacing: 8) {
             Button { store.undo() } label: {
-                Label(undoTitle, systemImage: undoIcon)
-                    .labelStyle(.titleAndIcon)
-                    .font(.subheadline)
+                if typeSize.isAccessibilitySize {   // 아주 큰 글씨: 글자가 두 줄로 깨지지 않게 아이콘만 (읽어 주기는 이름 그대로)
+                    Label(undoTitle, systemImage: undoIcon).labelStyle(.iconOnly).font(.subheadline)
+                } else {
+                    Label(undoTitle, systemImage: undoIcon).labelStyle(.titleAndIcon).font(.subheadline).lineLimit(1)
+                }
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .disabled(p.prevDraft == nil)
             TextField("고칠 점을 말해 주세요", text: $store.askText)
+                .font(.body)
                 .focused($askFocused)
                 .submitLabel(.send)
                 .onSubmit { store.ask(store.askText) }

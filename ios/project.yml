@@ -2,6 +2,7 @@
 # 순수 네이티브(SwiftUI). 외부 패키지 없음. 권한(entitlement)이 필요한 기능은 넣지 않는다.
 name: BlogDoumi
 options:
+  developmentLanguage: ko        # 시스템 글자(뒤로 버튼 등)를 한국어로
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true

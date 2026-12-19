@@ -381,6 +381,24 @@ same(rbk?.posts.first?.draft?.pin, "신바시역 3분", "실패: 백업 왕복 p
 same(rbk?.posts.first?.draft?.card ?? [], [["메뉴", "돈코츠 980엔"], ["웨이팅", "10분"]], "실패: 백업 왕복 card")
 same(rbk?.posts.first?.draft, reelD, "실패: 백업 왕복 초안 전체")
 
+// ---------- 블로그 디벨롭 (블로그디벨롭안_V01): 사진 설명 cap · '질문에' 경고 버튼 ----------
+let capIn = "{\"title\":\"t\",\"blocks\":[{\"media\":1,\"text\":\"라멘\",\"cap\":\"돈코츠 라멘\"},{\"media\":null,\"text\":\"글만\"}]}"
+let capD = try? JSONDecoder().decode(Draft.self, from: Data(capIn.utf8))
+same(capD?.blocks.first?.cap, "돈코츠 라멘", "실패: Draft 읽기 cap")
+same(capD?.blocks.last?.cap, nil, "실패: cap 없는 블록에 cap 이 생겼어요")
+let capBlocks = ((capD.map { encoded($0) } ?? [:])["blocks"] as? [[String: Any]]) ?? []
+same(capBlocks.first?["cap"] as? String, "돈코츠 라멘", "실패: Draft 쓰기 cap")
+check(capBlocks.count == 2 && capBlocks[1]["cap"] == nil, "실패: cap 이 없는데 써졌어요")
+var cp = post("cap-bk")
+cp.updated = 5
+cp.draft = capD
+let cbk = (try? Backup.make([cp])).flatMap { try? Backup.merge($0, into: []) }
+same(cbk?.posts.first?.draft, capD, "실패: 백업 왕복 cap")
+same(Rules.warnRows(["맛집 글이 짧아요 — 질문에 답하면 더 풍성해져요"], wd),
+     [WarnRow(text: "맛집 글이 짧아요", buttons: [.goQa])], "실패: warnRows '질문에' 만 있으면 [질문에 답하러 가기] 버튼만")
+same(Rules.warnRows(["글이 짧아요 — 질문에 답하거나 '더 길게'라고 요청"], wd),
+     [WarnRow(text: "글이 짧아요", buttons: [.goQa, .ask(label: "'더 길게' 요청하기", q: "더 길게")])], "실패: warnRows '질문에' + 요청")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

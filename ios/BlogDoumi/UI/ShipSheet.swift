@@ -253,10 +253,16 @@ private struct ShipWarnLines: View {
     var body: some View {
         ShipStep(3, done: post.copiedText, title: "이 앱으로 돌아와 본문 복사") {
             ShipNote(text: "표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, **[사진 03~06]** 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 맨 앞 [사진 01]이 목록에 보이는 대표 사진이 돼요."
-                     + place)
+                     + caps + place)
             ShipSheet.act(post.copiedText ? "본문 다시 복사" : "본문 복사", icon: "doc.on.doc",
                           strong: post.savedPhotos && post.titleCopied && !post.copiedText && post.url.isEmpty, wide: true) { store.copyText() }
         }
+    }
+
+    // 사진 설명 안내 (웹 옮기기 ③: 초안에 cap 이 하나라도 있으면)
+    private var caps: String {
+        guard let d = post.draft, d.blocks.contains(where: { !($0.cap ?? "").isEmpty }) else { return "" }
+        return " 사진 자리 아래 **▲ 줄**은 사진 설명이에요. 그대로 두거나, 사진을 누르면 나오는 설명 칸으로 옮기세요."
     }
 
     // 장소 안내 3갈래 (웹 index.html 옮기기 ③과 같음): [장소 넣기] 줄 있음 / 지도 링크만 있음 / 없음
