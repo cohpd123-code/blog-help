@@ -1,4 +1,5 @@
-// 옮기기 창 (확정_V01 2-5·5-1 H0, 아이폰 V01 H0~H14). 화면명세 12-1(네이버)·12-2(인스타) 문구 그대로.
+// 올리기 창 (확정_V01 2-5·5-1 H0, 아이폰 V01 H0~H14). 문구는 웹 shipDialog·shipReels·shipPieces (P1-3·P1-4·P1-5).
+// 단계마다 설명은 2~3줄, 나머지는 [자세히]에 접어 둔다. 블로그 ③은 [한 조각씩 붙이기](주 버튼) + [본문 전체 복사].
 // 시트가 루트를 덮으므로 토스트·따라하기·'표시 문구 없이 복사' 확인창은 이 시트 안에 단다.
 // 영상을 만드는 동안에는 닫히지 않는다(끌어 내리기·[닫기] 모두).
 import SwiftUI
@@ -34,7 +35,10 @@ import UIKit
         .interactiveDismissDisabled(store.reelProgress != nil)
     }
 
-    private var title: String { store.cur?.draft?.isReels == true ? "인스타로 옮기기" : "네이버로 옮기기" }
+    private var title: String {
+        guard let p = store.cur else { return "" }
+        return "\(Rules.upTo(p))에 올리기" + (store.pieceOpen && p.draft?.isReels != true ? " · 한 조각씩" : "")
+    }
 
     // 끝난 단계 수 (늘면 성공 햅틱)
     private var doneCount: Int {
@@ -47,8 +51,12 @@ import UIKit
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ShipWarnLines(post: p)
-                    steps(p, d).coach("shipSteps")
-                    ShipFoot(reels: d.isReels)
+                    if store.pieceOpen && !d.isReels {
+                        PieceCard(post: p, draft: d)
+                    } else {
+                        steps(p, d).coach("shipSteps")
+                        ShipFoot(reels: d.isReels)
+                    }
                 }
                 .padding(16)
             }
@@ -158,6 +166,28 @@ private struct ShipNote: View {   // 설명 문단
     }
 }
 
+// 접는 칸 (웹 <details><summary>자세히</summary>): 단계 설명을 2~3줄로 줄이고 나머지는 여기에
+private struct ShipMore<Content: View>: View {
+    let title: String
+    let content: Content
+    @State private var open = false
+
+    init(_ title: String = "자세히", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 8) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+        } label: {
+            Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).frame(minHeight: 44)
+        }
+    }
+}
+
 // ---------- 맨 위 빨간 경고 카드 · 가이드 금지 사항 ----------
 private struct ShipWarnLines: View {
     let post: Post
@@ -201,12 +231,15 @@ private struct ShipWarnLines: View {
         let used: [MediaItem?] = Rules.usedMedia(draft).map { (mm: DraftMedia) -> MediaItem? in post.media.first(where: { $0.id == mm.file }) }
         let vids = used.contains(where: { $0?.kind == "영상" })
         ShipStep(1, done: post.savedPhotos, title: "사진 \(used.count)개 저장") {
-            ShipNote(text: "글 순서대로 01, 02… 이름이 붙고 위치정보는 지워져요\(vids ? " (영상은 위치정보가 남을 수 있어요)" : ""). 사진 앱 '최근 항목' 맨 끝에 순서대로 들어가요.")
+            ShipNote(text: "글 순서대로 01, 02… 번호가 붙어요.")
             strip(used)
             ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos && post.url.isEmpty) { store.savePhotos() }
                 .disabled(used.isEmpty)
             if let f = store.stepFail["photo"] { StepFailLine(text: f) { store.savePhotos() } }
-            CoverRow()
+            ShipMore {
+                ShipNote(text: "위치정보는 지워져요\(vids ? " (영상은 남을 수 있어요)" : ""). 사진 앱 '최근 항목' 맨 끝에 순서대로 들어가요.")
+                CoverRow()
+            }
         }
     }
 
@@ -239,41 +272,46 @@ private struct ShipWarnLines: View {
             Text(verbatim: draft.title).font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
-            ShipNote(text: "네이버 글쓰기가 열리면 제목 칸에 붙여넣으세요.")
-            ShipNote(text: "발행할 때 고를 카테고리: **\(Rules.categoryOf(post.info))**")
+            ShipNote(text: "네이버 제목 칸에 붙여넣어요. 카테고리: **\(Rules.categoryOf(post.info))**")
             ShipSheet.act("제목 복사 + 네이버 열기", icon: "arrow.up.right.square",
                           strong: post.savedPhotos && !post.titleCopied && post.url.isEmpty) { store.copyTitle() }
         }
     }
 }
 
-// ---------- 네이버 3: 본문 복사 ----------
+// ---------- 네이버 3: 본문 붙여넣기 ([한 조각씩 붙이기] 주 버튼 + [본문 전체 복사]) ----------
 @MainActor private struct ShipBodyStep: View {
     @EnvironmentObject var store: Store
     let post: Post
 
     var body: some View {
-        ShipStep(3, done: post.copiedText, title: "이 앱으로 돌아와 본문 복사") {
-            ShipNote(text: "표시 문구부터 해시태그까지 복사돼요. 네이버 본문 칸에 붙여넣은 뒤, **[사진 03~06]** 자리마다 사진 넣기로 그 번호 사진들을 순서대로 골라 한 번에 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 맨 앞 [사진 01]이 목록에 보이는 대표 사진이 돼요."
-                     + caps + place)
-            ShipSheet.act(post.copiedText ? "본문 다시 복사" : "본문 복사", icon: "doc.on.doc",
-                          strong: post.savedPhotos && post.titleCopied && !post.copiedText && post.url.isEmpty, wide: true) { store.copyText() }
+        let n: Int = post.draft.map { Rules.pieces($0).count } ?? 0
+        let from: String = (post.piece ?? 0) > 0 ? " (\((post.piece ?? 0) + 1)/\(n)부터)" : ""
+        let next: Bool = post.savedPhotos && post.titleCopied && !post.copiedText && post.url.isEmpty
+        ShipStep(3, done: post.copiedText, title: "본문 붙여넣기") {
+            ShipNote(text: "**폰은 [한 조각씩 붙이기]**: 사진 넣기 → 문단 붙여넣기를 차례대로 해요.")
+            ShipSheet.act("한 조각씩 붙이기" + from, icon: "square.stack", strong: next, wide: true) { store.piece() }
+            ShipSheet.act(post.copiedText ? "본문 다시 복사" : "본문 전체 복사", icon: "doc.on.doc", strong: false, wide: true) { store.copyText() }
+            ShipMore {
+                ShipNote(text: "[본문 전체 복사]는 표시 문구부터 해시태그까지 한 번에 복사해요. **[사진 03~06]** 자리마다 그 번호 사진을 넣으세요. 맨 앞 [협찬]·쿠팡 문구는 지우지 마세요. 첫 사진이 목록에 보이는 대표 사진이 돼요."
+                         + caps + place)
+            }
         }
     }
 
     // 사진 설명 안내 (웹 옮기기 ③: 초안에 cap 이 하나라도 있으면)
     private var caps: String {
         guard let d = post.draft, d.blocks.contains(where: { !($0.cap ?? "").isEmpty }) else { return "" }
-        return " 사진 자리 아래 **▲ 줄**은 사진 설명이에요. 그대로 두거나, 사진을 누르면 나오는 설명 칸으로 옮기세요."
+        return " **▲ 줄**은 사진 설명이에요. 사진을 누르면 나오는 설명 칸에 넣어도 돼요."
     }
 
     // 장소 안내 3갈래 (웹 index.html 옮기기 ③과 같음): [장소 넣기] 줄 있음 / 지도 링크만 있음 / 없음
     private var place: String {
         guard let d = post.draft else { return "" }
         if d.blocks.contains(where: { $0.text.hasPrefix("[장소 넣기") }) {
-            return " 글 끝 **[장소 넣기]** 줄은 네이버 글쓰기 위쪽 **[장소]** 버튼 → 가게 이름 검색 → [추가]로 지도 카드를 넣은 뒤 지우세요."
+            return " 글 끝 **[장소 넣기]** 줄은 네이버 위쪽 [장소] 버튼으로 지도 카드를 넣은 뒤 지우세요."
         }
-        return (d.map ?? "").isEmpty ? "" : " 가게 지도 카드도 넣으려면 네이버 글쓰기 위쪽의 **[장소]** 버튼 → 가게 이름 검색 → [추가]를 누르세요."
+        return (d.map ?? "").isEmpty ? "" : " 지도 카드도 넣으려면 네이버 위쪽 **[장소]** 버튼 → 가게 이름 검색 → [추가]."
     }
 }
 
@@ -287,7 +325,7 @@ private struct ShipWarnLines: View {
         let ad = !(draft.ad ?? "").isEmpty
         let making = store.reelProgress != nil
         ShipStep(1, done: post.savedPhotos, title: "릴스 영상 만들기 (약 \(Rules.secs(draft))초)") {
-            ShipNote(text: "사진·영상에 자막\(ad ? "과 [광고] 표시" : "")를 넣은 세로 영상을 만들어 저장해요. **보통 몇 초~1분 걸리니 이 화면을 켜 둔 채 기다려 주세요.** 음악은 인스타에서 넣으면 돼요.")
+            ShipNote(text: "자막\(ad ? "과 [광고] 표시" : "")를 넣은 세로 영상을 저장해요. **만드는 동안 화면을 켜 두세요.**")
             if let v = store.reelProgress {
                 let f: Double = min(max(v, 0), 1)
                 VStack(alignment: .leading, spacing: 6) {
@@ -304,8 +342,10 @@ private struct ShipWarnLines: View {
             }
             if let f = store.stepFail["reel"] { StepFailLine(text: f) { store.reelSave() } }
             if let f = store.stepFail["photo"] { StepFailLine(text: f) { store.savePhotos() } }
-            ShipNote(text: "인스타 편집기에서 직접 만들고 싶으면 [사진만 저장]을 누르세요. 장면 순서대로 01, 02… 이름이 붙어요.")
-            CoverRow()
+            ShipMore {
+                ShipNote(text: "보통 몇 초~1분 걸려요. 음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.")
+                CoverRow()
+            }
         }
     }
 }
@@ -317,7 +357,7 @@ private struct ShipWarnLines: View {
 
     var body: some View {
         ShipStep(2, done: post.copiedText, title: "캡션 복사") {
-            ShipNote(text: "표시 문구 → 캡션 → 계정 태그 → 해시태그 순서로 복사돼요. 맨 앞 [광고] 줄은 지우지 마세요.")
+            ShipNote(text: "맨 앞 [광고] 줄은 지우지 마세요.")
             ShipSheet.act(post.copiedText ? "캡션 다시 복사" : "캡션 복사", icon: "doc.on.doc",
                           strong: post.savedPhotos && !post.copiedText && post.url.isEmpty, wide: true) { store.copyText() }
         }
@@ -343,7 +383,7 @@ private struct ShipWarnLines: View {
                 ShipSheet.act("인스타 연결", icon: nil, strong: false) { setup = true }
             }
             if store.igOn, let f = store.stepFail["ig"] { StepFailLine(text: f) { store.igReview() } }
-            ShipNote(text: "음악을 넣고 싶으면 아래처럼 인스타 앱에서 직접 올려 주세요 (올린 뒤에는 음악을 못 넣어요).")
+            ShipNote(text: "음악을 넣으려면 아래 [인스타에서 직접 올리기]로 (올린 뒤에는 못 넣어요).")
         }
         .sheet(isPresented: $setup) { IgSetupView().environmentObject(store) }
     }
@@ -357,7 +397,7 @@ private struct ShipWarnLines: View {
 
     var body: some View {
         ShipStep(4, done: false, title: "또는 인스타에서 직접 올리기") {
-            VStack(alignment: .leading, spacing: 6) {
+            ShipMore("순서 보기") {
                 ForEach(Array(lines.enumerated()), id: \.offset) { k, s in
                     HStack(alignment: .top, spacing: 6) {
                         Text(verbatim: "\(k + 1))").font(.subheadline.weight(.bold)).monospacedDigit().foregroundColor(.secondary)
@@ -394,10 +434,10 @@ private struct ShipWarnLines: View {
 
     var body: some View {
         let done = !post.url.isEmpty
-        let title = reels ? (done ? "게시 완료" : "게시한 릴스 주소 넣기") : (done ? "발행 완료" : "발행한 글 주소 넣기")
+        let title = reels ? (done ? "게시 완료" : "릴스 주소 넣기") : (done ? "발행 완료" : "글 주소 넣기")
         let keep = Rules.GUIDE.contains(post.info["유형"]) ? " 체험단 사이트에 낼 주소로 보관돼요." : ""
         ShipStep(reels ? 5 : 4, done: done, title: title) {
-            ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "네이버에서 발행한 뒤 글 주소를 복사해 오세요.") + keep)
+            ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "발행한 뒤 글 주소를 복사해 와요.") + keep)
             field
             Flow(spacing: 8) {
                 ShipSheet.act("주소 저장", icon: nil, strong: false) { store.saveUrl(Rules.jsTrim(text)) }
@@ -461,6 +501,76 @@ private struct ShipWarnLines: View {
                 Text("닫기").frame(maxWidth: .infinity, minHeight: 44)
             }
             .disabled(store.reelProgress != nil)
+        }
+        .padding(.top, 4)
+    }
+}
+
+// ---------- 한 조각씩 붙이기 (P1-4, 웹 shipPieces) ----------
+// 제목 → (사진 번호 + ▲설명) + 문단 … → 위치·해시태그. [복사하고 다음으로]를 누르면 복사 후 네이버 블로그 앱으로 넘어간다.
+// 진행(post.piece)은 글에 저장돼 네이버에 다녀와도, 창을 닫았다 열어도 이어진다.
+@MainActor private struct PieceCard: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    let draft: Draft
+
+    var body: some View {
+        let all: [Rules.Piece] = Rules.pieces(draft)
+        let k: Int = max(0, min(post.piece ?? 0, all.count - 1))
+        let c: Rules.Piece = all[k]
+        let used: [MediaItem?] = Rules.usedMedia(draft).map { (mm: DraftMedia) -> MediaItem? in post.media.first(where: { $0.id == mm.file }) }
+        let nums: String = c.photos.map { Rules.pad($0) }.joined(separator: ", ")
+        let last: Bool = k == all.count - 1
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: "\(k + 1) / \(all.count) · \(Rules.pieceName(c))").font(.subheadline.weight(.bold)).monospacedDigit()
+                Spacer(minLength: 8)
+                if k > 0 { Text(verbatim: "✓ \(k)조각 붙임").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+            }
+            ProgressView(value: Double(k), total: Double(max(all.count, 1)))
+                .tint(Theme.ink)
+                .accessibilityLabel(Text(verbatim: "\(all.count)조각 중 \(k)조각 붙임"))
+            if !c.photos.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(c.photos, id: \.self) { n in
+                            FileImage(rel: (n >= 1 && n <= used.count) ? used[n - 1]?.thumb : nil, maxSide: 168)
+                                .frame(width: 56, height: 56)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(alignment: .topLeading) {
+                                    Text(verbatim: Rules.pad(n)).font(.caption2.weight(.bold)).monospacedDigit()
+                                        .foregroundColor(.white).padding(.horizontal, 4)
+                                        .background(Capsule().fill(Color.black.opacity(0.55))).padding(3)
+                                }
+                                .accessibilityLabel(Text(verbatim: "사진 \(Rules.pad(n))"))
+                        }
+                    }
+                }
+                ShipNote(text: "**① 사진 \(nums)번 넣기** — 네이버 사진 버튼 → 저장한 사진 \(nums)번" + (c.cap.isEmpty ? "" : "\n사진 설명 칸: ▲ \(c.cap)"))
+            }
+            ShipNote(text: (c.photos.isEmpty ? "" : "② ") + (c.title ? "네이버 **제목 칸**에 붙여넣기" : "이 문단 붙여넣기"))
+            Text(verbatim: c.text)
+                .font(.subheadline)
+                .textSelection(.enabled)   // 복사가 막히면 길게 눌러 복사
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
+            HStack(spacing: 8) {
+                ShipSheet.act("이전", icon: nil, strong: false) { store.pieceGo(-1) }
+                    .disabled(k == 0)
+                ShipSheet.act(last ? "복사하고 끝내기" : "복사하고 다음으로", icon: "doc.on.doc", strong: true, wide: true) { store.pieceGo(1) }
+            }
+            ShipNote(text: k + 1 < all.count ? "다음 \(k + 2)/\(all.count): \(Rules.pieceName(all[k + 1]))"
+                                             : "마지막 조각이에요. 붙여넣고 발행하면 글 주소를 넣어 주세요.")
+            ShipNote(text: "복사하면 네이버 블로그 앱으로 넘어가요. 붙여넣은 뒤 왼쪽 위 ◀ 로 돌아오면 이어서 할 수 있어요.")
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+        VStack(spacing: 10) {
+            ShipSheet.act("전체 단계로", icon: nil, strong: false, wide: true) { store.pieceOpen = false }
+            Button { store.closeShip() } label: {
+                Text("닫기").frame(maxWidth: .infinity, minHeight: 44)
+            }
         }
         .padding(.top, 4)
     }

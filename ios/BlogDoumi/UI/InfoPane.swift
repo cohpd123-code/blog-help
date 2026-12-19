@@ -1,5 +1,6 @@
-// 화면 C — 정보·사진 탭 (확정_V01 2-5 순서, 아이폰 V01 C1~C27).
-// 사진 → 촬영 팁 → 올릴 곳 → 글 종류·이름·분야·사이트 → 느낀 점 → 질문 → 기억한 말투 → 가이드·세부 정보 → 이 글 지우기
+// 화면 C — 정보·사진 탭 (P1-1, 웹 infoPane 순서).
+// 사진 → 촬영 팁 → 가게·제품(이름·가이드 붙여넣기·'채운 칸' 한 줄·달력) → 느낀 점 → 질문 → 기억한 말투
+// → 올릴 곳·글 종류·세부 칸(기본 접힘: 펼친 걸 기억하거나, 글이 하나뿐이고 초안이 없을 때만 펼침) → 이 글 지우기
 import SwiftUI
 import CoreTransferable
 
@@ -11,12 +12,11 @@ import CoreTransferable
         VStack(alignment: .leading, spacing: 24) {
             PhotoSection(post: post)
             ShotTips(post: post)
-            ChannelSection(post: post)
-            TypeSection(post: post)
+            TargetSection(post: post)
             FeelSection(post: post).id("feel")
             QaSection(post: post).id("qa")
             StyleSection(post: post)
-            if !Rules.showOf(post).isEmpty { DetailSection(post: post) }
+            SettingsSection(post: post).id("settings")
             Button(role: .destructive) { store.delete() } label: {
                 Text("이 글 지우기").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
@@ -40,9 +40,7 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         let need: Int = Rules.needPhotos(post)
         let note: String = need > 0 ? "가이드 기준 \(Rules.num(post.info["최소사진수"]))장 · \(need)장 더 필요"
             : post.media.isEmpty ? "글 순서대로 들어가요" : "\(post.media.count)개 · 촬영 순서"
-        let cp: Bool = post.info["유형"] == "쿠팡"
-        let order: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고 넣을 자리의 사진을 누르거나, 꾹 눌러 끌어다 놓으세요. 꾹 누르면 [얼굴 흐리게]도 있어요." : ""
-        let foot: String = [order, cp ? Rules.DATA_NOTE : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let foot: String = post.media.count > 1 && store.mSel == nil ? "순서를 바꾸려면 옮길 사진을 누르고 넣을 자리의 사진을 누르거나, 꾹 눌러 끌어다 놓으세요. 꾹 누르면 [얼굴 흐리게]도 있어요." : ""
         FormSection("사진·영상", note: note, noteColor: need > 0 ? Theme.warn : Color.secondary, footer: foot) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dts.isAccessibilitySize ? 120 : 96), spacing: 8)], spacing: 8) {
                 ForEach(post.media.indices, id: \.self) { i in cell(i) }
@@ -172,7 +170,112 @@ private struct NumberBadge: View {
     }
 }
 
-// ③ 어디에 올릴까요 (블로그 | 릴스 | 둘 다 + 설명). 아주 큰 글씨면 체크 줄 3개
+// ③ 가게·제품 (웹 P1-1 둘째 칸): 이름 · 가이드 붙여넣기 · '칸이름 ✓ · …' + [고치기] · 내돈내산 안내 · 달력 넣기
+@MainActor private struct TargetSection: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+
+    var body: some View {
+        let t: String = post.info["유형"]
+        let guide: Bool = Rules.GUIDE.contains(t)
+        let got: [String] = Rules.showOf(post).filter { !post.info[$0].isEmpty }
+        let title: String = guide ? "가이드" : t == "쿠팡" ? "제품" : "가게·제품"
+        let note: String = !got.isEmpty ? "자동으로 채운 칸 \(got.count)개" : guide ? "붙여넣으면 칸이 저절로 채워져요" : "이름만 적어도 돼요"
+        FormSection(title, note: note) {
+            FieldBox(key: "대상", label: fieldInfo("대상").label,
+                     hint: guide ? "가이드를 붙여넣으면 저절로 채워져요" : fieldInfo("대상").hint)
+            if guide { GuidePaste() }
+            if !got.isEmpty { FilledLine(names: got.map { fieldInfo($0).label }) }
+            if t == "내돈내산" {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                    Hint("내 돈으로 간 곳이라 [협찬] 표시는 넣지 않아요. **할인·서비스를 받았다면 아래 세부 칸 '제공받은 것'에 적어 주세요.**")
+                }
+            }
+            CalRow(value: post.info["마감일"])
+        }
+    }
+}
+
+// '가게 소개 ✓ · 마감일 ✓ …' + [고치기] (웹 .filled → openSet). 아주 큰 글씨면 버튼을 아래로
+@MainActor private struct FilledLine: View {
+    @EnvironmentObject var store: Store
+    let names: [String]
+
+    var body: some View {
+        let text: String = names.map { $0 + " ✓" }.joined(separator: " · ")
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) { label(text); Spacer(minLength: 4); fix }
+            VStack(alignment: .leading, spacing: 4) { label(text); fix }
+        }
+    }
+
+    private func label(_ t: String) -> some View {
+        Text(verbatim: t).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var fix: some View {
+        Button("고치기") { store.openSet() }
+            .font(.footnote.weight(.semibold))
+            .frame(minHeight: 44)
+            .accessibilityHint("올릴 곳·글 종류·세부 칸을 펼쳐요")
+    }
+}
+
+// ⑧ 올릴 곳·글 종류·세부 칸 (웹 #settings details). 머리 줄 = 요약 '블로그 · 체험단(레뷰) · 맛집 · 3칸 채움'
+@MainActor private struct SettingsSection: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    @State private var touched = false   // 한 번 누른 뒤에는 '처음 쓰는 사람이면 펼침' 기본값을 쓰지 않는다
+
+    var body: some View {
+        let first: Bool = store.posts.count == 1 && post.draft == nil   // 처음 쓰는 사람은 펼쳐서 보여 준다
+        let open: Bool = post.openFields || (first && !touched)
+        VStack(alignment: .leading, spacing: 24) {
+            Button {
+                touched = true
+                store.setOpenFields(!open)
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("올릴 곳·글 종류·세부 칸").font(.headline).foregroundStyle(Color.primary)
+                        Text(verbatim: summary).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "펼침" : "접힘")
+            .accessibilityHint(open ? "누르면 접어요" : "누르면 펼쳐요")
+            if open {
+                ChannelSection(post: post)
+                TypeSection(post: post)
+                DetailSection(post: post)
+            }
+        }
+    }
+
+    private var summary: String {
+        let c: String = post.info["채널"]
+        let t: String = post.info["유형"], plat: String = post.info["플랫폼"]
+        let filled: Int = Rules.showOf(post).filter { !post.info[$0].isEmpty }.count
+        let area: String = Rules.areaOf(post.info)
+        let parts: [String] = [c == "둘다" ? "블로그+인스타" : c.isEmpty ? "블로그" : c,
+                               t + (t == "체험단" && !plat.isEmpty ? "(\(plat))" : ""),
+                               area.isEmpty ? "기타" : area]
+        return parts.joined(separator: " · ") + (filled > 0 ? " · \(filled)칸 채움" : "")
+    }
+}
+
+// 어디에 올릴까요 (블로그 | 릴스 | 둘 다 + 설명). 아주 큰 글씨면 체크 줄 3개
 @MainActor private struct ChannelSection: View {
     @EnvironmentObject var store: Store
     @Environment(\.dynamicTypeSize) private var dts
@@ -252,7 +355,7 @@ private struct CheckRow: View {
     }
 }
 
-// ④ 글 종류(체크 줄 4개) · 가게·제품 이름 · 분야 · 체험단 사이트
+// 글 종류(체크 줄 4개) · 분야 · 체험단 사이트 (가게·제품 이름은 위 TargetSection)
 @MainActor private struct TypeSection: View {
     @EnvironmentObject var store: Store
     let post: Post
@@ -272,8 +375,6 @@ private struct CheckRow: View {
             .coach("type")
             .sensoryFeedback(.selection, trigger: t)
             Divider()
-            FieldBox(key: "대상", label: fieldInfo("대상").label,
-                     hint: t != "쿠팡" ? "가이드를 붙여넣으면 저절로 채워져요" : fieldInfo("대상").hint)
             MenuRow(title: "분야", value: Rules.areaOf(post.info), options: Rules.AREAS + [""], empty: "기타") {
                 store.setRadio("분야", $0)
             }
@@ -426,38 +527,19 @@ private struct MenuRow: View {
     }
 }
 
-// ⑧ 가이드·세부 정보 (가이드 붙여넣기 · 칸 직접 보기·고치기 · 마감일 · 달력 · 지도)
+// 세부 칸 (웹 #settings 안 '세부 정보'): 칸을 바로 보여 준다. 가이드 붙여넣기는 위 TargetSection
 @MainActor private struct DetailSection: View {
     @EnvironmentObject var store: Store
     let post: Post
-    @State private var open: Bool? = nil
     @State private var dayOpen = false
 
     var body: some View {
         let t: String = post.info["유형"]
         let show: [String] = Rules.showOf(post)
-        let filled: Int = show.filter { !post.info[$0].isEmpty }.count
-        let guide: Bool = Rules.GUIDE.contains(t)
-        let title: String = t == "쿠팡" ? "링크·제공받은 것" : guide ? "가이드·세부 정보" : "세부 정보"
-        let note: String = filled > 0 ? "\(filled)칸 채움" : guide ? "가이드가 없으면 건너뛰어도 돼요" : "비워 둬도 돼요"
-        let long: String = guide ? "체험단 캠페인 화면을 **업체 소개부터 가이드까지 통째로** 복사한 뒤 위 버튼을 누르면 가게 소개·키워드·사진 수 같은 칸이 저절로 채워져요. 링크는 AI 가 열어 볼 수 없어서 글을 복사해 와야 해요. 버튼이 안 되면 위 칸에 길게 눌러 붙여넣으세요." : ""
-        let foot: String = [long, t != "쿠팡" ? Rules.DATA_NOTE : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        FormSection(title, note: note, footer: foot) {
-            if t == "내돈내산" {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "info.circle").foregroundStyle(.secondary)
-                    Hint("내 돈으로 간 곳이라 [협찬] 표시 문구는 넣지 않아요. 가게에서 **할인·서비스를 받았다면 '제공받은 것'에 적어 주세요**. 그러면 표시 문구가 자동으로 들어가요.")
-                }
-            }
-            if guide { GuidePaste() }
-            DisclosureGroup(isExpanded: Binding(get: { open ?? (filled > 0 || !guide || post.openFields) }, set: { open = $0 })) {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(show, id: \.self) { k in field(k) }
-                }
-                .padding(.top, 12)
-            } label: {
-                Text("칸 직접 보기·고치기").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
-            }
+        let title: String = t == "쿠팡" ? "링크·제공받은 것" : "세부 정보"
+        let note: String = Rules.GUIDE.contains(t) ? "가이드에서 채워져요" : "비워 둬도 돼요"
+        FormSection(title, note: note, footer: Rules.DATA_NOTE) {
+            ForEach(show, id: \.self) { k in field(k) }
         }
         .sheet(isPresented: $dayOpen) {
             DaySheet(start: Rules.dayDate(post.info["마감일"]) ?? Date()).environmentObject(store).tint(Theme.ink)
@@ -467,8 +549,7 @@ private struct MenuRow: View {
     @ViewBuilder private func field(_ k: String) -> some View {
         let f = fieldInfo(k)
         if k == "마감일" {
-            DayRow(label: f.label, value: post.info["마감일"]) { dayOpen = true }
-            CalRow(value: post.info["마감일"])
+            DayRow(label: f.label, value: post.info["마감일"]) { dayOpen = true }   // [달력에 넣기]는 위 가게·제품 칸에
         } else {
             FieldBox(key: k, label: f.label,
                      hint: k == "지도" && store.naverFill ? f.hint + ". 비워 두면 초안 만들 때 가게 이름으로 네이버에서 찾아 넣어요" : f.hint,
@@ -486,7 +567,7 @@ private struct MenuRow: View {
     var body: some View {
         let s: Store = store
         VStack(alignment: .leading, spacing: 10) {
-            Hint("체험단 캠페인 화면을 통째로 복사한 뒤 아래 [붙여넣기]를 누르세요")
+            Hint("체험단 캠페인 화면을 **업체 소개부터 가이드까지 통째로** 복사한 뒤 아래 [붙여넣기]를 누르세요. 버튼이 안 되면 그 아래 칸에 길게 눌러 붙여넣으세요.")
             PasteButton(payloadType: String.self) { items in
                 let text: String = items.first ?? ""
                 Task { @MainActor in s.guide(text) }
@@ -537,7 +618,7 @@ private struct DayRow: View {
     }
 }
 
-// 마감일이 YYYY-MM-DD 꼴이면 '마감일 MM/DD 달력에 넣기' (마감일 줄 바로 아래, 따라하기 cal)
+// 마감일이 YYYY-MM-DD 꼴이면 '마감일 MM/DD 달력에 넣기' (가게·제품 칸 아래, 따라하기 cal)
 @MainActor private struct CalRow: View {
     @EnvironmentObject var store: Store
     let value: String

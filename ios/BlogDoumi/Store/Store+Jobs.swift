@@ -64,7 +64,7 @@ extension Store {
 
     #if DEBUG
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
-    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft. 서버에는 묻지 않는다.
+    /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -75,6 +75,12 @@ extension Store {
         if let id = env["SHOT_OPEN"] { open(id) }
         if env["SHOT_TAB"] == "info" { tab = .info }
         if env["SHOT_SHIP"] != nil { ship() }
+        if let k = env["SHOT_PIECE"], let id = curID {   // 올리기 창 [한 조각씩 붙이기] 화면, 값 = 조각 번호(0부터)
+            edit(id) { $0.piece = Int(k) ?? 0 }
+            shipOpen = true
+            pieceOpen = true
+        }
+        if env["SHOT_SET"] != nil, let id = curID { edit(id) { $0.openFields = true } }   // 정보 탭 '올릴 곳·글 종류·세부 칸' 펼침
         if env["SHOT_UPDATE"] != nil {   // 업데이트 카드 견본
             update = AppUpdate(build: 99, name: "3.5", notes: ["글을 지워도 8초 안에 되돌릴 수 있어요", "초안이 다 되면 알림으로 알려 드려요", "서버 연결 안내를 쉽게 바꿨어요"])
         }

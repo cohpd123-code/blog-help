@@ -1,6 +1,7 @@
 // 인스타 바로 올리기 창 두 개 (웹 igSetup·igReview 와 같은 내용). 인스타자동등록안_V01.md
 import AVKit
 import SwiftUI
+import UIKit
 
 /// ⋯ → [인스타 연결] / 옮기기 ③ [인스타 연결]: 처음 한 번 토큰 붙여넣기
 @MainActor struct IgSetupView: View {
@@ -49,7 +50,17 @@ import SwiftUI
             .overlay(alignment: .top) { ToastView() }
         }
         .tint(Theme.ink)   // 겹친 시트라 강조색을 직접 건다
-        .onChange(of: store.igUser) { dismiss() }   // 연결·끊기가 되면 닫힌다
+        .onChange(of: store.igUser) { if !store.igClipAsk { dismiss() } }   // 연결·끊기가 되면 닫힌다 (클립보드 질문이 있으면 답한 뒤)
+        .alert("클립보드에 토큰이 남아 있어요. 지울까요?", isPresented: $store.igClipAsk) {
+            Button("지우기", role: .destructive) {
+                UIPasteboard.general.items = []
+                store.show("클립보드를 비웠어요")
+                dismiss()
+            }
+            Button("그대로 두기", role: .cancel) { dismiss() }
+        } message: {
+            Text("토큰은 인스타 계정 열쇠와 같아요. 다른 앱이 클립보드를 읽을 수 있어요.")
+        }
     }
 }
 

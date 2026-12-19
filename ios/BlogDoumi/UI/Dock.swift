@@ -61,11 +61,12 @@ import Combine
         .onAppear { now = Date() }
     }
 
-    // 2. 초안 탭: 빠른 버튼줄(가로로 밀기, 입력칸에 포커스가 있으면 숨김) + 고치기 입력줄
+    // 2. 초안 탭: 빠른 버튼줄(가로로 밀기, 입력칸에 포커스가 있거나 고칠 것이 남아 있으면 숨김) + 고치기 입력줄
+    // P1-2: 고칠 것이 있으면 위 [모두 고치기] 하나로만 (웹 dock 과 같게)
     private func askArea(_ p: Post) -> some View {
         let quick: [String] = p.draft?.isReels == true ? Rules.QUICK_REELS : Rules.QUICK
         return VStack(alignment: .leading, spacing: 10) {
-            if !askFocused {
+            if !askFocused && p.warns.isEmpty {
                 if typeSize.isAccessibilitySize {   // 아주 큰 글씨: 가로 줄 대신 메뉴 하나 (고도화안 P1-7)
                     Menu {
                         ForEach(quick, id: \.self) { q in

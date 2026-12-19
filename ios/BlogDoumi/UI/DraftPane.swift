@@ -62,20 +62,22 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
     private var list: some View {
         let rows: [WarnRow] = Rules.warnRows(post.warns, draft)
         let reqs: [String] = Rules.requests(post.warns)
+        // P1-2 고치는 길 하나로: AI 가 고칠 수 있는 경고는 맨 위 [모두 고치기] 하나 (경고마다 요청 버튼 없음)
         return VStack(alignment: .leading, spacing: 14) {
             Label("올리기 전에 고칠 것 \(post.warns.count)건", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(Theme.warn)
-            ForEach(rows.indices, id: \.self) { i in
-                Divider()
-                WarnRowView(row: rows[i])
-            }
-            if reqs.count > 1 {
+            if !reqs.isEmpty {
                 Button { store.ask(reqs.joined(separator: " / ")) } label: {
-                    Text("요청 \(reqs.count)개 한 번에 고치기").frame(maxWidth: .infinity)
+                    Label(reqs.count > 1 ? "모두 고치기 (\(reqs.count)건)" : "모두 고치기", systemImage: "checkmark")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.ink)
                 .controlSize(.large)
+            }
+            ForEach(rows.indices, id: \.self) { i in
+                Divider()
+                WarnRowView(row: rows[i])
             }
         }
         .padding(16)
@@ -355,7 +357,7 @@ private struct PlaceSpot: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("여기에 네이버 [장소] 카드가 들어가요").font(.subheadline)
                 if !name.isEmpty { Text(verbatim: name).font(.body.weight(.bold)) }
-                Text("옮기기 ③에서 [장소] 버튼으로 넣고 이 줄은 지워요").font(.footnote).foregroundStyle(.secondary)
+                Text("네이버에 올리기 ③에서 [장소] 버튼으로 넣고 이 줄은 지워요").font(.footnote).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

@@ -19,6 +19,8 @@ extension Store {
                 let u = r["username"] as? String ?? ""
                 let d = UserDefaults.standard
                 Keychain.write("igToken", t); d.set(u, forKey: "igUser"); d.set(Date().timeIntervalSince1970, forKey: "igAt")
+                // 붙여넣은 토큰이 클립보드에 남아 있을 수 있어 지울지 묻는다 (hasStrings 는 '붙여넣기 허용' 창을 띄우지 않음). 창을 닫기 전에 켠다
+                self.igClipAsk = UIPasteboard.general.hasStrings
                 self.igUser = u
                 self.show("@\(u) 계정을 연결했어요", 4000)
             } catch {

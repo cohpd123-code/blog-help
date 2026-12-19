@@ -1,4 +1,4 @@
-// 화면 B — 글 화면 (확정_V01 2-5, 아이폰 V01 B1~B9): 시스템 바(가운데 가게 이름, 오른쪽 [옮기기]) ·
+// 화면 B — 글 화면 (확정_V01 2-5, 아이폰 V01 B1~B9): 시스템 바(가운데 가게 이름, 오른쪽 [네이버에 올리기]/[인스타에 올리기]) ·
 // 위 고정 줄(초안 있을 때 [정보·사진 | 초안] + 진행 6칸 + 안내 한 줄) · 본문 · 아래 고정 영역(Dock)
 import SwiftUI
 import UIKit
@@ -23,15 +23,9 @@ import UIKit
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    HStack(alignment: .center, spacing: 8) {   // 테이프(글 종류) + 회색 No. (확정 D3)
-                        TapeLabel(post.info["유형"])
-                        Text(verbatim: "No.\(Rules.noOf(post))")
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 4)
-                    .id("top")
+                    TapeLabel(post.info["유형"])   // 테이프(글 종류). No. 번호는 없앰 (P1-5)
+                        .padding(.horizontal, 4)
+                        .id("top")
                     if !post.error.isEmpty {
                         let s: Store = store
                         let id: String = post.id
@@ -56,6 +50,7 @@ import UIKit
             }
             .onChange(of: store.feelFocus) { withAnimation { proxy.scrollTo("feel", anchor: .top) } }
             .onChange(of: store.qaFocus) { withAnimation { proxy.scrollTo("qa", anchor: .top) } }
+            .onChange(of: store.settingsFocus) { withAnimation { proxy.scrollTo("settings", anchor: .top) } }
         }
         .navigationTitle(shortName)
         .navigationBarTitleDisplayMode(.inline)
@@ -81,12 +76,13 @@ import UIKit
 
     private var shipButton: some View {
         Button { store.ship() } label: {
-            Label("옮기기", systemImage: "paperplane").labelStyle(.titleAndIcon)
+            Text("\(Rules.upTo(post))에 올리기").lineLimit(1)   // P1-5: '옮기기' 대신 (바가 좁아 아이콘 없이)
         }
         .controlSize(.small)
+        .accessibilityLabel("\(Rules.upTo(post))에 올리기")
     }
 
-    // 가운데는 가게 이름만 (긴 초안 제목은 본문 맨 위에). 길면 한 줄로 줄여 [옮기기]와 겹치지 않게
+    // 가운데는 가게 이름만 (긴 초안 제목은 본문 맨 위에). 길면 한 줄로 줄여 오른쪽 올리기 버튼과 겹치지 않게
     private var shortName: String {
         let n = post.info["대상"].trimmingCharacters(in: .whitespaces)
         return n.isEmpty ? "이름 없는 글" : n
@@ -98,7 +94,7 @@ import UIKit
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: 180)
+                .frame(maxWidth: 150)
                 .accessibilityAddTraits(.isHeader)
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -144,7 +140,7 @@ import UIKit
         .overlay(alignment: .bottom) { Divider() }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)   // 아주 큰 글씨에서도 본문이 보이게 (아래 고정 영역처럼 상한)
         .overlay(alignment: .topTrailing) {
-            // 바 오른쪽 [옮기기] 바로 아래 자리. 바(toolbar) 안 뷰의 위치는 본문으로 전달되지 않아 여기서 대신 가리킨다
+            // 바 오른쪽 올리기 버튼 바로 아래 자리. 바(toolbar) 안 뷰의 위치는 본문으로 전달되지 않아 여기서 대신 가리킨다
             if post.draft != nil { Color.clear.frame(width: 96, height: 6).coach("ship") }
         }
     }

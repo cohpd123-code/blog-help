@@ -103,6 +103,20 @@ for w in inputs.wraps {
     same(Rules.wrapText(w.text, max: w.max, measure: fakeWidth), want, "실패: wrapText '\(w.name)'")
 }
 
+// 한 조각씩 붙이기 (P1-4): 웹 pieces → {name, photos:[n], cap, text}
+struct GPiece: Decodable, Equatable { let name: String; let photos: [Int]; let cap: String; let text: String }
+struct PiecesWant: Decodable { let pieces: [String: [GPiece]] }
+if let pw = try? JSONDecoder().decode(PiecesWant.self, from: expectedData), !pw.pieces.isEmpty {
+    for (name, want) in pw.pieces.sorted(by: { $0.key < $1.key }) {
+        guard let d = drafts[name] else { fails.append("실패: pieces 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
+        let got: [GPiece] = Rules.pieces(d).map { GPiece(name: Rules.pieceName($0), photos: $0.photos, cap: $0.cap, text: $0.text) }
+        same(got, want, "실패: pieces '\(name)'")
+        check(Rules.pieces(d).first?.title == true && Rules.pieces(d).last?.end == true, "실패: pieces '\(name)' 첫 조각은 제목, 끝 조각은 end")
+    }
+} else {
+    fails.append("실패: expected.json 에 pieces 가 없어요 (tools\\golden.bat 다시 실행)")
+}
+
 // 서버로 보낼 때 모양: 블로그 초안에 kind·ad·caption·account 키 없음, 블록마다 media·text 키, 필수 키 늘 있음
 for g in inputs.drafts {
     let o = encoded(g.draft)
@@ -122,7 +136,7 @@ for g in inputs.drafts {
 // ---------- 2) 웹 백업 읽기 → 다시 쓰기 → 다시 읽기 ----------
 let POST_KEYS: Set<String> = ["id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job",
                               "error", "url", "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty",
-                              "mediaChanged", "openFields"]
+                              "mediaChanged", "openFields", "piece"]
 
 func nullBlocks(_ d: Any?) -> Int {   // 블록 media 가 null 인 수
     guard let o = d as? [String: Any], let bs = o["blocks"] as? [[String: Any]] else { return 0 }
@@ -249,9 +263,21 @@ sp.media = [MediaItem(id: "a", name: "a.jpg", kind: "사진", t: "", file: "medi
 sp.draft = Draft(title: "제목")
 sp.warns = ["a", "b"]
 same(Rules.steps(sp).now, 3, "실패: steps 경고 있음")
-same(Rules.trackNote(sp), "고칠 것 **2건** — 버튼 한 번으로 고쳐요", "실패: trackNote 경고")
+same(Rules.trackNote(sp), "고칠 것 **2건** — [모두 고치기] 한 번이면 돼요", "실패: trackNote 경고")
+same(Rules.progress(sp).text, "4/6 검사", "실패: progress 검사 단계")
+sp.warns = []
+same(Rules.trackNote(sp), "오른쪽 위 [네이버에 올리기]를 누를 차례예요", "실패: trackNote 올리기 (upTo 네이버)")
+sp.copied = true
+same(Rules.trackNote(sp), "발행했으면 [네이버에 올리기] → **④ 글 주소**에 넣어 주세요", "실패: trackNote 글 주소")
+sp.draft = Draft(kind: "reels", title: "릴스")
+same(Rules.upTo(sp), "인스타", "실패: upTo 릴스 초안")
+same(Rules.trackNote(sp), "게시했으면 [인스타에 올리기] → **⑤ 릴스 주소**에 넣어 주세요", "실패: trackNote 릴스 주소")
+sp.draft = Draft(title: "제목")
+sp.copied = false
+sp.warns = ["a", "b"]
 sp.job = Job(id: "j", kind: "revise", at: 0, msg: "고칠 곳을 반영하는 중이에요 — 잠시만")
 same(Rules.steps(sp).now, 3, "실패: steps 고치는 중")
+same(Rules.progress(sp).text, "4/6 검사 중", "실패: progress 작업 중")
 same(Rules.trackNote(sp), "**고치는 중** — 고칠 곳을 반영하는 중이에요", "실패: trackNote 작업 중")
 sp.job = nil
 sp.url = "https://blog.naver.com/x/1"
@@ -259,6 +285,11 @@ sp.info["유형"] = "체험단"
 same(Rules.steps(sp).done, [true, true, true, true, true, true], "실패: steps 발행")
 same(Rules.steps(sp).now, -1, "실패: steps 발행 now")
 same(Rules.trackNote(sp), "**발행 완료** — 체험단 사이트에 글 주소를 제출하세요", "실패: trackNote 발행")
+same(Rules.progress(sp).text, "6/6 발행 완료", "실패: progress 발행")
+same(Rules.progress(sp).bar, 1.0, "실패: progress 발행 막대")
+same(Rules.progress(post("pg")).text, "1/6 접수", "실패: progress 빈 글")
+same(Rules.upTo(post("u1", ["채널": "인스타"])), "인스타", "실패: upTo 초안 없는 인스타 글")
+same(Rules.upTo(post("u2", ["채널": "둘다"])), "네이버", "실패: upTo 초안 없는 둘다 글")
 
 if let base = Rules.dayDate("2026-12-18") {
     let today = base.addingTimeInterval(8.5 * 3600)   // 오전 8시 30분에도 같은 날
@@ -285,7 +316,7 @@ let warns = ["필수 키워드 '판교맛집' 가 제목·본문에 없어요 �
              "쿠팡 링크 칸이 비어 있어요",
              "'제공받은 것' 칸이 비어 표시 문구에 '서비스'로 들어가요 — 실제로 받은 것을 적어 주세요"]
 same(Rules.warnRows(warns, wd), [
-    WarnRow(text: "필수 키워드 '판교맛집' 가 제목·본문에 없어요", buttons: [.ask(label: "'판교맛집 넣어 줘' 요청하기", q: "판교맛집 넣어 줘")]),
+    WarnRow(text: "필수 키워드 '판교맛집' 가 제목·본문에 없어요", buttons: []),
     WarnRow(text: "[확인 필요] 2곳", buttons: [.prefill(label: "메뉴 가격 알려 주기", text: "메뉴 가격: "),
                                             .ask(label: "모르면 빼기", q: "[확인 필요] 표시된 문장은 빼 줘")]),
     WarnRow(text: "사진이 8장이에요. 최소 10장 필요", buttons: [.pickMore]),
@@ -304,7 +335,7 @@ same(filled, 2, "실패: applyGuide 채운 칸 수")
 same(gp.info["대상"], "내가 적은 이름", "실패: applyGuide 사람이 적은 칸을 덮음")
 same(gp.info["플랫폼"], "디너의여왕", "실패: applyGuide 플랫폼 맞춤")
 same(gp.info["분야"], "", "실패: applyGuide 분야 목록 밖 값")
-same(gp.openFields && gp.dirty, true, "실패: applyGuide openFields·dirty")
+same(!gp.openFields && gp.dirty, true, "실패: applyGuide dirty (P1-1: 가이드로 채워도 세부 칸을 펼치지 않음)")
 var gp2 = post("g2", ["플랫폼": "레뷰"])
 same(Rules.applyGuide(&gp2, ["플랫폼": "리뷰노트", "분야": "맛집"]), 1, "실패: applyGuide 두 번째")
 same(gp2.dirty, false, "실패: applyGuide 초안 없으면 dirty 아님")
@@ -397,7 +428,21 @@ same(cbk?.posts.first?.draft, capD, "실패: 백업 왕복 cap")
 same(Rules.warnRows(["맛집 글이 짧아요 — 질문에 답하면 더 풍성해져요"], wd),
      [WarnRow(text: "맛집 글이 짧아요", buttons: [.goQa])], "실패: warnRows '질문에' 만 있으면 [질문에 답하러 가기] 버튼만")
 same(Rules.warnRows(["글이 짧아요 — 질문에 답하거나 '더 길게'라고 요청"], wd),
-     [WarnRow(text: "글이 짧아요", buttons: [.goQa, .ask(label: "'더 길게' 요청하기", q: "더 길게")])], "실패: warnRows '질문에' + 요청")
+     [WarnRow(text: "글이 짧아요", buttons: [.goQa])], "실패: warnRows '질문에' + 요청 (요청은 [모두 고치기]로)")
+same(Rules.requests(["글이 짧아요 — 질문에 답하거나 '더 길게'라고 요청"]), ["더 길게"], "실패: requests '질문에' + 요청")
+
+// ---------- P1-4·P1-5: 조각 진행 piece 백업 왕복 · '첫장면' 말투 키 ----------
+var pc = post("piece-bk")
+pc.updated = 5
+pc.piece = 3
+let pbk = (try? Backup.make([pc])).flatMap { try? Backup.merge($0, into: []) }
+same(pbk?.posts.first?.piece, 3, "실패: 백업 왕복 piece")
+check(encoded(post("np"))["piece"] == nil, "실패: piece 가 없는데 써졌어요 (웹은 조각 붙이기 전엔 키 없음)")
+var st2: [String: [String: String]] = [:]
+same(Rules.learnStyle(&st2, key: "reels", q: "첫 장면을 더 강하게"), true, "실패: learnStyle 첫 장면")
+same(st2["reels"]?["첫장면"], "첫 장면을 더 강하게", "실패: 말투 키 '첫장면' (웹 STYLE 과 같게)")
+check(Rules.QUICK_REELS.contains("첫 장면을 더 강하게"), "실패: QUICK_REELS '첫 장면을 더 강하게'")
+same(Rules.TIPS.map { $0.id }, ["new", "photos", "guide", "feel", "chan", "type", "cal", "draft", "warns", "blk", "ask", "ship", "shipSteps"], "실패: TIPS 순서 (웹 TIPS 와 같게)")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

@@ -36,6 +36,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var playKey = 0
     @Published var feelFocus = 0
     @Published var qaFocus = 0   // 바뀌면 정보 탭이 인터뷰 질문으로 스크롤
+    @Published var settingsFocus = 0   // 바뀌면 정보 탭이 '올릴 곳·글 종류·세부 칸'으로 스크롤 (P1-1 [고치기])
+    @Published var pieceOpen = false   // 올리기 창 안 [한 조각씩 붙이기] 화면 (P1-4)
+    @Published var igClipAsk = false   // 인스타 토큰을 붙여넣어 연결한 뒤 '클립보드 지울까요?'
     @Published var tick = 0                            // Store 는 올리지 않음 (§7.6-4: Dock 이 Timer.publish 로 직접)
     @Published var picking = false
     @Published var pickItems: [PhotosPickerItem] = []
@@ -433,11 +436,12 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         playKey += 1
     }
 
-    // ---------- 옮기기 창 (화면명세 12장) ----------
+    // ---------- 올리기 창 (화면명세 12장, P1-3 '옮기기' → '네이버(인스타)에 올리기') ----------
     func ship() {
         coachNext("ship")
         guard let p = cur, p.draft != nil else { return }
         stepFail = [:]
+        pieceOpen = false   // 열 때는 늘 전체 단계부터 (조각 진행은 [한 조각씩 붙이기 (k/N부터)]로 이어짐)
         if !p.dirty { shipOpen = true; return }
         let id = p.id
         Task {   // dirty 면 먼저 다시 검사, 실패하면 오류 상자만
@@ -447,14 +451,84 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
     }
 
-    func closeShip() { shipOpen = false }
+    func closeShip() { shipOpen = false; pieceOpen = false }
+
+    // ---------- 한 조각씩 붙이기 (P1-4, 웹 shipPieces·pieceGo) ----------
+    /// [한 조각씩 붙이기]: 올리기 창 안에서 조각 화면으로. 진행(piece)은 글에 저장돼 다른 앱에 다녀와도 이어진다
+    func piece() {
+        guard cur?.draft != nil else { return }
+        pieceOpen = true
+    }
+
+    /// [이전](-1) / [복사하고 다음으로](+1). 복사하면 네이버 블로그 앱으로 넘어간다 (아이폰은 화면 나누기가 없어서)
+    func pieceGo(_ dir: Int) {
+        guard let p = cur, let d = p.draft else { return }
+        let all: [Rules.Piece] = Rules.pieces(d)
+        let k: Int = Swift.max(0, Swift.min(p.piece ?? 0, all.count - 1))
+        if dir < 0 { edit(p.id) { $0.piece = Swift.max(0, k - 1) }; return }
+        let c: Rules.Piece = all[k]
+        copyRich(c.text)
+        if k == all.count - 1 {
+            edit(p.id) { q in
+                if c.title { q.titleCopied = true }
+                q.piece = 0; q.copiedText = true; q.copied = true
+            }
+            pieceOpen = false
+            show("마지막 조각을 복사했어요 · 붙여넣고 발행한 뒤 글 주소를 넣어 주세요", 5000)
+        } else {
+            edit(p.id) { q in
+                if c.title { q.titleCopied = true }
+                q.piece = k + 1
+            }
+            show("\(c.title ? "제목" : "문단")을 복사했어요 · 네이버에 붙여넣으세요", 2500)
+        }
+        openNaver()
+    }
+
+    /// 서식 포함 복사 (웹 copyRich): 소제목(첫 줄이 30자 이하이고 뒤에 빈 줄)은 굵게. 글자만 받는 앱은 plain 을 쓴다
+    func copyRich(_ text: String) {
+        func esc(_ x: String) -> String {
+            x.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+        }
+        let parts: [String] = text.components(separatedBy: "\n\n")
+        let html: String = parts.enumerated().map { pair -> String in
+            let i: Int = pair.offset, x: String = pair.element
+            let bold: Bool = i == 0 && parts.count > 1 && x.count <= 30 && !x.contains("\n")
+            return "<p>" + (bold ? "<b>" + esc(x) + "</b>" : esc(x).replacingOccurrences(of: "\n", with: "<br>")) + "</p>"
+        }.joined()
+        let item: [String: Any] = ["public.utf8-plain-text": text, "public.html": html]
+        UIPasteboard.general.setItems([item], options: [:])
+    }
+
+    /// 네이버 블로그 앱 열기 (없으면 웹 글쓰기). 앱 스킴은 열어 보고 안 열리면 웹으로 (Info.plist 등록 불필요)
+    func openNaver() {
+        let s: Store = self
+        guard let app = URL(string: "naverblog://") else { openURL("https://blog.naver.com/GoBlogWrite.naver"); return }
+        UIApplication.shared.open(app, options: [:]) { ok in
+            if !ok { Task { @MainActor in s.openURL("https://blog.naver.com/GoBlogWrite.naver") } }
+        }
+    }
+
+    /// 정보 탭 [고치기]: 세부 칸을 펼치고 그리로 (웹 openSet)
+    func openSet() {
+        guard let p = cur else { return }
+        edit(p.id) { $0.openFields = true }
+        settingsFocus += 1
+    }
+
+    /// 세부 칸 펼침·접힘 기억 (웹 toggle → openFields)
+    func setOpenFields(_ v: Bool) {
+        guard let p = cur, p.openFields != v else { return }
+        edit(p.id) { $0.openFields = v }
+    }
 
     func copyTitle() {
         guard let p = cur, let d = p.draft else { return }
         UIPasteboard.general.string = d.title
         edit(p.id) { $0.titleCopied = true }
         show("제목을 복사했어요 · 네이버 제목 칸에 붙여넣으세요", 4000)
-        openURL("https://blog.naver.com/GoBlogWrite.naver")
+        openNaver()   // 네이버 블로그 앱이 있으면 앱으로, 없으면 웹 글쓰기
     }
 
     func copyText(confirmed: Bool = false) {
@@ -640,13 +714,24 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func setServer(_ v: String) {
         var s = Rules.jsTrim(v)
         while s.hasSuffix("/") { s.removeLast() }
-        guard s.range(of: "^https?://", options: .regularExpression) != nil else {
+        // 암호화 안 된 http 는 이 폰 시험 서버(localhost·127.0.0.1)만 (안드로이드와 같게)
+        guard s.range(of: "^(https://|http://(localhost|127\\.0\\.0\\.1)(:|/|$))", options: [.regularExpression, .caseInsensitive]) != nil,
+              let newHost = URL(string: s)?.host?.lowercased() else {
             show("주소는 https:// 로 시작해야 해요", 4000)
             return
         }
+        let oldHost: String = API.base.host?.lowercased() ?? ""
         defaults.set(s, forKey: "server")
         server = s
-        show("서버 주소를 바꿨어요", 4000)
+        if newHost != oldHost {   // 보안: 다른 서버로 옮기면 예전 서버의 로그인 쿠키·인스타 토큰을 보내지 않게 지운다 (같은 호스트면 그대로)
+            Keychain.write("session", nil)
+            Keychain.write("igToken", nil)
+            ["igUser", "igAt"].forEach { defaults.removeObject(forKey: $0) }
+            igUser = ""
+            show("서버가 바뀌어서 다시 로그인해야 해요. 인스타도 다시 연결해 주세요", 6000)
+        } else {
+            show("서버 주소를 바꿨어요", 4000)
+        }
         Task { await self.checkMe() }
     }
 

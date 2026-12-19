@@ -217,8 +217,8 @@ import UniformTypeIdentifiers
     }
 }
 
-// 목록 한 줄 (확정 2-2·D3·D5): 테이프(글 종류) + 회색 채널·사이트 / 썸네일 56 + 제목 2줄 + 「분야 · 안내」 /
-// 마감 막대(마감일 있을 때) / 단계 6칸. 아주 큰 글씨면 썸네일 위·글자 아래
+// 목록 한 줄 (P1-6, 웹 card): 테이프(글 종류) + 회색 채널·사이트 · 오른쪽 D-day 배지만 / 썸네일 56 + 제목 2줄 + 「분야 · 사진 N장」 /
+// '4/6 검사' + 막대 하나 (6단계 칸은 글 화면 머리에만). 아주 큰 글씨면 썸네일 위·글자 아래
 @MainActor private struct PostRow: View {
     @Environment(\.dynamicTypeSize) private var dts
     let post: Post
@@ -229,8 +229,9 @@ import UniformTypeIdentifiers
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
                 TapeLabel(post.info["유형"])
-                Spacer(minLength: 8)
                 Text(verbatim: chan).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 8)
+                if let d = Rules.dday(post, today: Date()) { DdayBadge(n: d) }
             }
             layout {
                 thumb
@@ -239,8 +240,7 @@ import UniformTypeIdentifiers
                     note
                 }
             }
-            if let d = Rules.dday(post, today: Date()) { DeadlineBar(n: d, day: post.info["마감일"]) }
-            ProgressLine(post: post)
+            ProgressMini(post: post)
         }
         .padding(.vertical, 6)
     }
@@ -261,17 +261,17 @@ import UniformTypeIdentifiers
         .accessibilityHidden(true)
     }
 
-    // '인스타 · 리뷰노트' (채널은 테이프가 아니라 회색 글자, 확정 D3)
+    // '인스타 · 리뷰노트 · 발행 완료' (채널은 테이프가 아니라 회색 글자, 확정 D3)
     private var chan: String {
         let plat = post.info["플랫폼"]
         let site: String = post.info["유형"] == "체험단" && !plat.isEmpty ? " · \(plat)" : ""
-        return (Rules.isReels(post) ? "인스타" : "블로그") + site
+        return (Rules.isReels(post) ? "인스타" : "블로그") + site + (post.url.isEmpty ? "" : " · 발행 완료")
     }
 
-    // 「분야 · 안내」 (분야가 없으면 안내만)
+    // 「분야 · 사진 N장」 (분야가 없으면 사진 수만). 할 일 안내는 글 화면 머리에서
     private var line: AttributedString {
         let area = Rules.areaOf(post.info)
-        return boldText((area.isEmpty ? "" : area + " · ") + Rules.trackNote(post))
+        return AttributedString((area.isEmpty ? "" : area + " · ") + "사진 \(post.media.count)장")
     }
 
     @ViewBuilder private var note: some View {

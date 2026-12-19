@@ -222,81 +222,45 @@ struct ProgressLine: View {
     }
 }
 
-// 마감 막대 (확정 D5, 목록 줄에만): 채움 = 1 − D/14 (0~1), 마감 지남 = 꽉 참. D-3 이하·지남 = 빨강, 그 밖 = 잉크.
-// 한 줄에 안 들어가면(큰 글씨) 글자 줄 아래 막대 줄. 읽어 주기는 한 덩어리
-struct DeadlineBar: View {
+// 목록 카드 띠 오른쪽 마감 배지 (P1-6, 웹 ddayTag): D-n / D-day / 마감 지남. D-3 이하·지남 = 빨강
+struct DdayBadge: View {
     let n: Int          // Rules.dday
-    let day: String     // YYYY-MM-DD
 
     var body: some View {
         let hot: Bool = n <= 3
-        let color: Color = hot ? Theme.warn : Theme.ink
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                left(color)
-                bar(color)
-                right(hot)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    left(color)
-                    right(hot)
-                }
-                bar(color)
-            }
-            VStack(alignment: .leading, spacing: 6) {   // 아주 큰 글씨: D-n / 날짜 / 막대
-                left(color)
-                right(hot)
-                bar(color)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spoken))
-    }
-
-    static func fill(_ n: Int) -> Double { n < 0 ? 1 : min(max(1 - Double(n) / 14, 0), 1) }
-
-    private var md: (m: Int, d: Int)? {
-        guard let date = Rules.dayDate(day) else { return nil }
-        let c = Rules.calendar().dateComponents([.month, .day], from: date)
-        guard let m = c.month, let d = c.day else { return nil }
-        return (m, d)
-    }
-
-    private var spoken: String {
-        let when: String = md.map { "\($0.m)월 \($0.d)일" } ?? day
-        if n < 0 { return "마감이 지났어요, \(when)" }
-        return n == 0 ? "오늘 마감, \(when)" : "마감까지 \(n)일, \(when)"
-    }
-
-    private func left(_ color: Color) -> some View {
         Text(verbatim: n < 0 ? "마감 지남" : n == 0 ? "D-day" : "D-\(n)")
             .font(.footnote.weight(.bold))
             .monospacedDigit()
-            .foregroundStyle(color)
+            .foregroundStyle(hot ? Theme.warn : Theme.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .overlay(Capsule().strokeBorder(hot ? Theme.warn : Theme.ink, lineWidth: 1.5))
             .fixedSize()
+            .accessibilityLabel(Text(verbatim: n < 0 ? "마감이 지났어요" : n == 0 ? "오늘 마감" : "마감까지 \(n)일"))
     }
+}
 
-    @ViewBuilder private func right(_ hot: Bool) -> some View {
-        if let v = md {
-            Text(verbatim: "\(v.m)/\(v.d) 마감")
-                .font(.caption.weight(hot ? .bold : .regular))
-                .monospacedDigit()
-                .foregroundStyle(hot ? Theme.warn : Color.secondary)
-                .fixedSize()
-        }
-    }
+// 목록 카드 진행: '4/6 검사' 글자 + 막대 하나 (P1-6, 웹 progress. 색만으로 알리지 않게 글자를 함께)
+struct ProgressMini: View {
+    let post: Post
 
-    private func bar(_ color: Color) -> some View {
-        Capsule()
-            .fill(Color(uiColor: .systemFill))
-            .overlay(alignment: .leading) {
-                GeometryReader { g in
-                    Capsule().fill(color).frame(width: g.size.width * Self.fill(n))
+    var body: some View {
+        let g = Rules.progress(post)
+        HStack(spacing: 10) {
+            Text(verbatim: g.text).font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            Capsule()
+                .fill(Color(uiColor: .systemFill))
+                .overlay(alignment: .leading) {
+                    GeometryReader { geo in
+                        Capsule().fill(Theme.ink).frame(width: geo.size.width * min(max(g.bar, 0), 1))
+                    }
                 }
-            }
-            .frame(minWidth: 32, maxWidth: .infinity)
-            .frame(height: 6)
+                .frame(minWidth: 32, maxWidth: .infinity)
+                .frame(height: 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("진행 상황")
+        .accessibilityValue(Text(verbatim: g.text))
     }
 }
 
