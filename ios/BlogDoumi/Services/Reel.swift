@@ -353,21 +353,21 @@ enum Reel {
         return url
     }
 
-    // 영상 장면: 15fps 로 뽑아 두 번씩 쓴다. 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8). 마지막으로 쓴 그림을 돌려줌
+    // 영상 장면: 30fps 로 한 장씩 뽑아 그대로 쓴다 (3.6 B-06: 예전엔 15fps 로 뽑아 두 번씩 써서 끊겨 보였음).
+    // 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8). 마지막으로 쓴 그림을 돌려줌
     private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double,
                                    put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws -> CGImage? {
         let asset = AVURLAsset(url: Disk.url(m.file))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: 1280, height: 1280)
-        gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 30)
-        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 30)
+        gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)   // 반 프레임: 이웃 프레임과 겹치지 않게
+        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
         let dur: Double = (try? await asset.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0
-        let pairs = (n + 1) / 2
         var times: [CMTime] = []
-        for j in 0..<pairs {
-            let t = Double(j) * 2 / 30
-            if dur.isFinite && t < dur { times.append(CMTime(value: CMTimeValue(j * 2), timescale: 30)) }
+        for j in 0..<n {
+            let t = Double(j) / 30
+            if dur.isFinite && t < dur { times.append(CMTime(value: CMTimeValue(j), timescale: 30)) }
         }
         var last: CGImage? = nil
         var k = 0
@@ -377,7 +377,7 @@ enum Reel {
                 case .success(requestedTime: _, image: let img, actualTime: _): last = img
                 case .failure: break
                 }
-                for _ in 0..<2 where k < n {
+                if k < n {
                     try await put(i, last, true, Double(k) / 30, sec)
                     k += 1
                 }

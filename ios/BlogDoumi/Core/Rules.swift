@@ -182,6 +182,17 @@ enum Rules {
     // ---------- 글 상태 ----------
     static func isReels(_ p: Post) -> Bool { p.info["채널"] == "인스타" }
     static func both(_ p: Post) -> Bool { p.info["채널"] == "둘다" }
+    /// 3.6 S-02 주 1회 자동 백업 ('파일' 앱 › 나의 iPhone › 먹놀키 › 자동백업). 한 번도 안 했거나 7일 지났으면(시계가 뒤로 갔어도) 할 때
+    static let AUTO_BACKUP_DAYS = 7
+    static func autoBackupDue(last: Int?, now: Int) -> Bool {
+        guard let l = last, l > 0 else { return true }
+        return now - l >= AUTO_BACKUP_DAYS * 86_400_000 || now < l
+    }
+    /// 자동백업 폴더에서 지울 옛 파일 (이름에 날짜가 있어 이름순 = 날짜순). 최근 4개(약 한 달)만 남김. 다른 파일은 건드리지 않음
+    static func oldBackups(_ names: [String], keep: Int = 4) -> [String] {
+        let mine: [String] = names.filter { $0.hasPrefix("블로그도우미_백업_") && $0.hasSuffix(".json") }.sorted()
+        return Array(mine.dropLast(keep))
+    }
     /// 세부 칸 기본 펼침으로 바꾸기 (3.5, 한 번만): 예전 앱이 저장한 openFields=false 는 사용자가 고른 값이 아니라서
     /// 기본(nil = 펼침, 웹 openFields ?? true)으로 되돌린다. 바꾼 글 id 를 돌려준다 (updated 는 건드리지 않음)
     static func openFieldsDefault(_ posts: inout [Post]) -> [String] {

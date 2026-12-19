@@ -16,8 +16,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.blogdoumi.app   # 바꾸지 말 것: 7일 재서명 때 같은 ID 여야 글·사진이 남는다
-        MARKETING_VERSION: "3.5"         # SideStore 는 이 값(semver)이 커져야 업데이트로 본다 → 배포마다 올릴 것
-        CURRENT_PROJECT_VERSION: "3"     # 앱 안 업데이트 확인(app/version.json 의 ios.build)과 비교
+        MARKETING_VERSION: "3.6"         # SideStore 는 이 값(semver)이 커져야 업데이트로 본다 → 배포마다 올릴 것
+        CURRENT_PROJECT_VERSION: "4"     # 앱 안 업데이트 확인(app/version.json 의 ios.build)과 비교
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
@@ -32,3 +32,5 @@ targets:
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 글 순서대로 번호를 붙인 사진, 표지 이미지, 릴스 영상을 사진 앱에 저장할 때 써요.
         INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription: 리뷰 마감일을 캘린더에 넣을 때 써요.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_UIFileSharingEnabled: YES              # 3.6 자동 백업: '파일' 앱 › 나의 iPhone › 먹놀키 에 Documents 가 보이게
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

@@ -111,7 +111,29 @@ extension Store {
     /// 앱이 뒤로 갈 때: 기다리던 삭제 마무리, 서버 작업이 있으면 30초쯤 더 기다려 본다
     func onBackground() {
         commitTrash()
+        autoBackup()
         if posts.contains(where: { $0.job != nil }) { bgBegin("poll") }
+    }
+
+    /// 3.6 S-02: 앱을 나갈 때(그 사이 고친 글까지 담기고, 앱이 뒤에 있어 알림이 실제로 뜸) 지난 자동 백업이 7일 넘었으면
+    /// 기존 백업 형식 그대로 '파일' 앱에 저장하고 알림. 실패하면(공간 부족 등) 조용히 다음에 다시
+    func autoBackup() {
+        let now = nowMs
+        guard !posts.isEmpty, Rules.autoBackupDue(last: lastAutoBackup, now: now) else { return }
+        do {
+            try Disk.autoBackup(try Backup.make(posts), name: Backup.fileName(Date()))
+        } catch { return }
+        lastAutoBackup = now
+        UserDefaults.standard.set(String(now), forKey: "lastAutoBackup")
+        Notify.now("autobackup", title: "글 \(posts.count)개를 자동 백업했어요",
+                   body: "'파일' 앱 › 나의 iPhone › 먹놀키 › 자동백업 에 있어요. 폰을 바꾸기 전엔 [백업 받기]로 따로 보관하세요.", post: "")
+    }
+
+    /// ⋯ 메뉴 한 줄: '마지막 자동 백업: 12월 19일' / '자동 백업: 아직 없음 (주 1회)'
+    var autoBackupLine: String {
+        guard let ms = lastAutoBackup, ms > 0 else { return "자동 백업: 아직 없음 (주 1회)" }
+        let c = Rules.calendar().dateComponents([.month, .day], from: Date(timeIntervalSince1970: Double(ms) / 1000))
+        return "마지막 자동 백업: \(c.month ?? 0)월 \(c.day ?? 0)일"
     }
 
     func bgBegin(_ name: String) {

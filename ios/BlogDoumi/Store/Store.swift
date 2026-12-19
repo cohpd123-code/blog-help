@@ -50,6 +50,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var coachOff = false
     @Published var server = ""
     @Published var lastBackup: Int? = nil
+    @Published var lastAutoBackup: Int? = UserDefaults.standard.string(forKey: "lastAutoBackup").flatMap { Int($0) }   // 3.6 S-02 주 1회 자동 백업
     // 인스타 바로 올리기 (Store+Ig.swift)
     @Published var igUser = UserDefaults.standard.string(forKey: "igUser") ?? ""
     @Published var igReviewOpen = false

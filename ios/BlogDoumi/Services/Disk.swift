@@ -81,6 +81,19 @@ enum Disk {
         return rel
     }
 
+    /// 3.6 S-02 자동 백업: 앱 Documents/자동백업 ('파일' 앱 › 나의 iPhone › 먹놀키 › 자동백업). 옛 파일은 Rules.oldBackups 로 정리.
+    /// 앱을 지우면 함께 지워진다 → 폰을 바꿀 땐 [백업 받기]로 따로 보관
+    static func autoBackup(_ data: Data, name: String) throws {
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { throw CocoaError(.fileNoSuchFile) }
+        let dir = docs.appendingPathComponent("자동백업", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: dir.appendingPathComponent(name), options: .atomic)
+        for old in Rules.oldBackups((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []) {
+            try? fm.removeItem(at: dir.appendingPathComponent(old))
+        }
+    }
+
     // 임시 폴더 안 새 하위 폴더/이름 (내보낼 사진·릴스·백업 파일). 같은 이름이 겹치지 않게 폴더를 새로 만든다.
     static func tempURL(_ name: String) -> URL {
         let fm = FileManager.default

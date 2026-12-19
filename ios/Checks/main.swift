@@ -460,6 +460,15 @@ var ofp = post("of-bk")
 ofp.updated = 5
 ofp.openFields = false
 same((try? Backup.make([ofp])).flatMap { try? Backup.merge($0, into: []) }?.posts.first?.openFields, false, "실패: 백업 왕복 openFields 접음")
+// 3.6 S-02 주 1회 자동 백업
+let DAY_MS = 86_400_000
+same(Rules.autoBackupDue(last: nil, now: 1_000), true, "실패: 자동 백업 처음")
+same(Rules.autoBackupDue(last: 10 * DAY_MS, now: 16 * DAY_MS), false, "실패: 자동 백업 6일째엔 안 함")
+same(Rules.autoBackupDue(last: 10 * DAY_MS, now: 17 * DAY_MS), true, "실패: 자동 백업 7일째")
+same(Rules.autoBackupDue(last: 10 * DAY_MS, now: 9 * DAY_MS), true, "실패: 자동 백업 시계가 뒤로 감")
+same(Rules.oldBackups(["블로그도우미_백업_20261201.json", "메모.txt", "블로그도우미_백업_20261219.json", "블로그도우미_백업_20261208.json",
+                       "블로그도우미_백업_20261124.json", "블로그도우미_백업_20261117.json"]),
+     ["블로그도우미_백업_20261117.json"], "실패: 자동 백업 옛 파일 정리 (최근 4개만, 다른 파일은 그대로)")
 var st2: [String: [String: String]] = [:]
 same(Rules.learnStyle(&st2, key: "reels", q: "첫 장면을 더 강하게"), true, "실패: learnStyle 첫 장면")
 same(st2["reels"]?["첫장면"], "첫 장면을 더 강하게", "실패: 말투 키 '첫장면' (웹 STYLE 과 같게)")

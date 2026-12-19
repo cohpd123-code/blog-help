@@ -75,6 +75,7 @@ import UniformTypeIdentifiers
                 Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
                     .disabled(store.posts.isEmpty)
                 Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
+                Text(store.autoBackupLine)   // 3.6 S-02 (누를 수 없는 안내 줄)
                 Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
                 Toggle(isOn: $store.dark) { Label("다크모드", systemImage: "moon") }
                 Button { igSetup = true } label: {
@@ -305,7 +306,7 @@ import UniformTypeIdentifiers
         let bg: Color? = stale ? Color.yellow.opacity(0.18) : nil
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("글은 이 폰에만 있어요. 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.")
+                Text("글은 이 폰에만 있어요. 일주일마다 '파일' 앱(나의 iPhone › 먹놀키)에도 자동으로 저장하지만, 앱을 지우면 함께 지워져요. 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.")
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(lastLine).font(.footnote).foregroundStyle(stale ? Color.primary : Color.secondary)
