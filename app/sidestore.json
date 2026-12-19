@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "3.9",
-     "buildVersion": "7",
-     "date": "2026-12-20T01:55:49+09:00",
-     "localizedDescription": "인스타 올리기를 누르면 창이 바로 닫히고, 다 올라가면 알려 줘요 (앱을 껐다 켜도 이어서 확인)\n가로 사진·메뉴판은 꽉 채워 옆으로 훑고, 좋은 폰은 1080 화질로 만들어요\n성과 보기: 월별 발행·조회수·수익과 글별 순위를 한눈에",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v3.9/BlogDoumi.ipa",
-     "size": 3658934,
+     "version": "4.0",
+     "buildVersion": "8",
+     "date": "2026-12-20T03:14:32+09:00",
+     "localizedDescription": "새 앱 아이콘(MNK 말풍선)\n글 골라 지우기 + 휴지통(2일 뒤 자동 삭제)\n로그인하면 다른 기기와 글·사진 동기화(준비되면 켜짐)",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.0/BlogDoumi.ipa",
+     "size": 4114921,
      "minOSVersion": "17.0"
     }
    ],
