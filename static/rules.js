@@ -1,0 +1,166 @@
+// 블로그도우미 공통 규칙 (웹규칙공유_설계_V01.md): 웹 화면(app.js)과 두 폰 앱이 같은 파일을 그대로 실행한다.
+// 여기에는 화면(DOM)·저장소를 쓰지 않는 함수·표만 둔다. document·window·localStorage·navigator·matchMedia 금지 (make_golden.js 가 검사).
+// 바꾸면 tools\golden.bat 를 다시 돌려 정답 파일과 두 앱의 rules.js 사본을 맞춘다.
+const ALIAS = { 가전: '제품', 육아: '육아템' };   // 예전 글의 분야
+const areaOf = i => { const f = (i.분야 || '').trim(); return ALIAS[f] || f; };
+const FOOD = ['맛집', '카페·디저트', '아기랑 맛집'], PLACES = [...FOOD, '아이랑 갈 곳', '다이빙', '골프'];
+// 인터뷰 질문: 답한 만큼 글이 길어지고, 내 경험이라 지어낼 필요가 없다 (상용화_부족한점_V01 B1)
+const QA = {
+  맛집: [['주문한 메뉴와 가격', '예) 크림파스타 18,000원, 마르게리타 피자'], ['가장 맛있던 메뉴와 맛', '예) 크림이 꾸덕하고 면이 쫄깃했어요'],
+    ['누구와, 어떤 날', '예) 남편과 금요일 저녁 데이트'], ['웨이팅·예약·주차', '예) 7시에 10분 기다림, 건물 주차 2시간 무료'],
+    ['아쉬웠던 점 하나', '예) 피자가 조금 짰어요'], ['다시 갈지, 누구에게 추천할지', '예) 데이트로 또 갈래요']],
+  방문: [['받은 서비스·프로그램', '예) 60분 전신 관리'], ['가장 좋았던 순간', '예) 어깨 뭉친 곳을 오래 풀어 주셨어요'],
+    ['누구와, 언제', '예) 혼자 토요일 오전'], ['예약·대기·주차', '예) 네이버 예약, 대기 없음'],
+    ['아쉬웠던 점 하나', '예) 샤워실이 좁았어요'], ['다시 갈지, 누구에게 추천할지', '예) 거북목 직장인에게 추천']],
+  제품: [['쓰게 된 계기·쓰는 상황', '예) 아침마다 바빠서 / 원룸 주방에서'], ['써 본 기간', '예) 2주 동안 매일'],
+    ['가장 좋았던 점 (구체적으로)', '예) 5분이면 세척 끝'], ['아쉬웠던 점 하나', '예) 생각보다 무거워요'],
+    ['누구에게 추천할지', '예) 1~2인 가구']],
+  '아이랑 갈 곳': [['아이 나이와 같이 간 사람', '예) 30개월 아들, 남편과'], ['입장료·예약', '예) 어른 1만 원, 36개월 미만 무료, 네이버 예약'],
+    ['아이가 가장 좋아한 것', '예) 모래 놀이터에서 1시간'], ['편의시설 (수유실·유모차·주차·식당)', '예) 수유실 깨끗, 유모차 대여 무료'],
+    ['머문 시간·붐빔', '예) 2시간, 주말 오전이라 한산'], ['아쉬웠던 점 하나', '예) 그늘이 부족해요'], ['몇 살에게 추천할지', '예) 3~6세']],
+  '육아 일상': [['오늘 있었던 일', '예) 처음으로 혼자 다섯 걸음 걸었어요'], ['아이 나이(개월)', '예) 13개월'],
+    ['기억하고 싶은 순간·말', '예) 넘어지고도 웃으며 다시 일어났어요'], ['내 마음·느낀 점', '예) 뭉클하고 대견했어요'],
+    ['다른 부모에게 나누고 싶은 팁', '예) 걸음마 신발은 바닥이 얇은 게 좋았어요']],
+  다이빙: [['간 곳·포인트', '예) 가평 다이빙풀 / 세부 모알보알'], ['함께한 사람·업체·강사', '예) 동호회 4명, OO다이브'],
+    ['비용 (입장·장비 대여·강습)', '예) 입장 4만 원, 장비 대여 2만 원'], ['수심·시야·수온', '예) 최대 15m, 시야 좋음, 26도'],
+    ['가장 좋았던 순간', '예) 거북이를 만났어요'], ['아쉬웠던 점·다음 목표', '예) 이퀄라이징이 어려웠어요']],
+  골프: [['간 곳 (골프장·연습장·스크린)', '예) OO CC 레이크 코스'], ['함께한 사람·날씨', '예) 회사 동료 4명, 맑고 바람 약간'],
+    ['비용 (그린피·카트·캐디)', '예) 주말 그린피 22만 원, 카트 2.5만 원'], ['코스·그린 상태', '예) 페어웨이 넓고 그린 빠른 편'],
+    ['내 스코어·잘된 샷 (원할 때만)', '예) 98타, 첫 파'], ['아쉬웠던 점·다음 목표', '예) 100타 깨기']],
+};
+const QA_MORE = {
+  '카페·디저트': [['자리·분위기 (뷰·콘센트·좌석)', '예) 창가 통창 뷰, 콘센트 자리 많음']],
+  '아기랑 맛집': [['아기 의자·수유실·기저귀 갈 곳', '예) 아기 의자 2개, 화장실에 기저귀 갈이대'], ['아이가 먹은 메뉴·반응', '예) 맵지 않은 돈가스를 잘 먹었어요'], ['유모차·좌석 (턱·좌식·룸)', '예) 입구 턱 없음, 좌식 룸 있음']],
+  육아템: [['아이 나이(개월)·반응', '예) 18개월, 혼자서도 잘 써요'], ['세척·소재·크기', '예) 실리콘이라 열탕 소독 가능, 기저귀 가방에 쏙']],
+  제품: [['놓은 곳·크기 느낌', '예) 원룸 주방 선반에 딱 맞아요']],
+  뷰티: [['내 피부 타입·고민', '예) 수부지, 볼에 붉은기']],
+};
+const questions = p => {
+  const i = p.info, a = areaOf(i);
+  const kind = FOOD.includes(a) ? '맛집' : QA[a] ? a : a !== '육아템' && a !== '제품' && (i.유형 === '체험단' || (i.지도 || '').trim()) ? '방문' : '제품';
+  return [...QA[kind], ...(QA_MORE[a] || [])];
+};
+const answers = p => questions(p).map(([q]) => [q, (p.info.답 || {})[q]]).filter(([, a]) => a);
+const pad = n => String(n).padStart(2, '0');
+const kst = t => new Date(t + 9 * 36e5).toISOString().slice(0, 10);   // 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이 같게)
+const BUY = '👉 가격 확인하기: ';   // 쿠팡 링크 문구 (서버 blog_draft.BUY 와 같게, W-05)
+const isHead = s => /^\p{Extended_Pictographic}/u.test(s) && !s.startsWith('✔');
+const headOf = t => { const [f, ...r] = t.split('\n'); return isHead(f.trim()) ? [f.trim(), r.join('\n').trim()] : ['', t]; };   // 문단 첫 줄 소제목 → [소제목, 나머지] (W-03: 소제목은 사진 위)
+const yesOf = v => !!(v = String(v || '').trim()) && !/^(아니|없|해당\s*없|-|x$)/i.test(v);
+function attachList(i) {   // 가이드 필수 첨부 (B-04): '필수첨부' 칸 + 영상 필수
+  const a = String(i.필수첨부 || '').split(/\s*[,，、·\/]\s*|\s+및\s+/).map(s => s.trim()).filter(Boolean);
+  return [...new Set(yesOf(i.영상필수) ? [...a, '영상'] : a)];
+}
+function rhythm(list, now) {   // G-02 발행 리듬: 이번 주(월요일부터, 한국 날짜) 발행 수 · 분야별 마지막 발행일 · 마지막 발행 뒤 지난 날 (14일 넘으면 경고)
+  const day = t => Math.floor((t + 9 * 36e5) / 864e5), today = day(now), monday = today - (today + 3) % 7;
+  const pub = list.filter(p => p.url && p.doneAt), last = {};
+  for (const p of pub) { const a = areaOf(p.info) || '기타'; if (!last[a] || p.doneAt > last[a]) last[a] = p.doneAt; }
+  const latest = pub.reduce((m, p) => Math.max(m, p.doneAt), 0), gap = latest ? today - day(latest) : null;
+  return { week: pub.filter(p => day(p.doneAt) >= monday).length, last: Object.fromEntries(Object.entries(last).map(([a, t]) => [a, kst(t)])), gap, warn: gap !== null && gap >= 14 };
+}
+function monthly(list, extra, ym) {   // G-05 월간 돌아보기: 그달 발행 글의 분야별 편수·조회수, 직접 적은 쿠팡 수익·체험단 선정률, 다음 달 집중 분야
+  const rows = {}, e = extra || {};
+  for (const p of list) if (p.url && p.doneAt && kst(p.doneAt).slice(0, 7) === ym) {
+    const r = rows[areaOf(p.info) || '기타'] ||= { n: 0, views: 0 }; r.n++; r.views += +(p.stats?.views) || 0;
+  }
+  const best = Object.entries(rows).filter(([, r]) => r.views).sort((x, y) => y[1].views / y[1].n - x[1].views / x[1].n)[0];
+  const n = Object.values(rows).reduce((a, r) => a + r.n, 0), views = Object.values(rows).reduce((a, r) => a + r.views, 0);
+  const apply = +e.apply || 0, picked = +e.picked || 0;
+  return { rows, n, views, coupang: +e.coupang || 0, apply, picked, rate: apply ? Math.round(picked / apply * 100) : null,
+    focus: best ? `다음 달은 글당 조회수가 가장 높은 '${best[0]}' 분야를 한 편 더 써 보세요` : n ? '발행 7일 뒤 조회수를 적으면 잘 되는 분야를 골라 드려요' : '이번 달 발행한 글이 아직 없어요' };
+}
+function portfolio(list) {   // G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개)
+  const pub = list.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 10);
+  return ['[최근 리뷰]', ...pub.map(p => `- ${areaOf(p.info) || '기타'} · ${p.draft?.title || p.info.대상 || ''}${p.stats?.views ? ` (조회 ${p.stats.views})` : ''}\n  ${p.url}`)].join('\n');
+}
+function resultReport(p) {   // G-03 업체에 보내는 결과 보고 문구 (보내기는 직접)
+  return [`안녕하세요. ${p.info.플랫폼 ? p.info.플랫폼 + ' ' : ''}체험단으로 ${p.info.대상 || ''} 리뷰를 발행했어요.`, `글 주소: ${p.url}`,
+    p.doneAt ? `발행일: ${kst(p.doneAt)}` : '', p.stats?.views ? `조회수: ${p.stats.views}${p.stats.at ? ` (${kst(p.stats.at)} 기준)` : ''}` : '', '좋은 기회 주셔서 감사합니다.'].filter(Boolean).join('\n');
+}
+const feeling = p => [...(p.info.느낌칩 || []).map(c => c + '.'), p.info.느낌 || '', ...answers(p).map(([q, a]) => `\n${q}: ${a}`)].join(' ').trim();
+function wrapText(ctx, text, max) {   // 한글은 띄어쓰기가 없어도 글자 단위로 줄을 나눈다
+  const lines = [];
+  let line = '';
+  for (const ch of text) {
+    if (ctx.measureText(line + ch).width > max && line) { lines.push(line); line = ch.trimStart(); } else line += ch;
+  }
+  return line ? [...lines, line] : lines;
+}
+// 숫자 강조 조각: 숫자(5, 18,000, 7:30) + 단위 2글자까지(단계·원·분). 끝 글자가 조사(라·에·은…)면 뺀다 → '5단계라' 는 '5단계' 만 노랑
+function numParts(l) {
+  const out = []; let last = 0;
+  for (const m of l.matchAll(/\d[\d,.:~]*[가-힣%]{0,2}/g)) {
+    let w = m[0];
+    if (/[가-힣]{2}$/.test(w) && /[에은는이가을를도라로의만]$/.test(w)) w = w.slice(0, -1);
+    if (m.index > last) out.push([l.slice(last, m.index), false]);
+    out.push([w, true]); last = m.index + w.length;
+  }
+  if (last < l.length) out.push([l.slice(last), false]);
+  return out;
+}
+function exportCaption(d) {   // 인스타 캡션: 표시 문구가 첫 줄 ('더 보기' 전에 보이게)
+  const [first, ...rest] = String(d.caption ?? '').split('\n'), lead = d.notice.length === 1 && first.trim() ? `${d.notice[0]} · ${first.trim()}` : '';
+  const head = lead && lead.length <= 60 ? [lead, rest.join('\n')] : [...d.notice, d.caption];   // [광고] 줄 + 핵심 한 줄을 한 줄로 (T4·R-01)
+  const out = [...head, '', d.account, d.place && `📍 위치: ${d.place}`, d.link && `구매 링크: ${d.link}`].filter(x => x !== null && x !== undefined && x !== false);
+  return (out.join('\n') + '\n\n' + d.hashtags.join(' ')).replace(/\n{3,}/g, '\n\n').trim();
+}
+// 네이버 블로그 카테고리 추천 = blog.naver.com/cohpd 카테고리 (카테고리안_V01.md, 두 앱 categoryOf 와 같게)
+const NEAR = /하남|위례|송파|성남|분당|판교/;
+function categoryOf(i) {
+  if (i.유형 === '쿠팡') return '추천템';
+  const f = areaOf(i), addr = (i.지도 || '').trim();
+  if (f === '맛집') return '맛집 기록 → ' + (!addr || NEAR.test(addr) ? '동네 맛집' : /^(서울|경기|인천)/.test(addr) ? '수도권 맛집' : '여행 맛집');
+  if (f === '카페·디저트' || f === '아기랑 맛집') return '맛집 기록 → ' + f;
+  if (f === '아이랑 갈 곳' || f === '육아 일상') return '육아 → ' + f;
+  if (f === '육아템') return '육아 → 육아템 리뷰';
+  if (f === '다이빙' || f === '골프') return '취미생활 → ' + f;
+  return '제품 리뷰';
+}
+function exportText(d) {   // 네이버 본문용: 표시 문구가 첫 줄. 제목은 따로 복사한다.
+  const out = d.notice.length ? [...d.notice, ''] : [], run = [];
+  let n = 0;
+  const flush = () => {   // 이어지는 사진은 [사진 03~06] 한 자리로 (네이버에서 한 번에 여러 장 넣기)
+    if (!run.length) return;
+    const kind = [...new Set(run.map(r => r.kind))].join('·');
+    out.push(`[${kind} ${pad(run[0].n)}${run.length > 1 ? '~' + pad(run.at(-1).n) : ''}]`); run.length = 0;
+  };
+  for (const b of d.blocks) {
+    if (b.media) run.push({ n: ++n, kind: d.media[b.media - 1].kind });
+    if (b.text) {
+      const [hd, rest] = b.media ? headOf(b.text) : ['', b.text];
+      if (hd) out.push(hd, '');   // 소제목은 사진 위 (W-03)
+      flush(); if (b.media && b.cap) out.push('▲ ' + b.cap);   // 사진 설명은 사진 자리 바로 아래 (네이버 사진 설명 칸으로 옮겨도 돼요)
+      if (rest) out.push(rest, '');
+      if (d.link && b.text.startsWith('✅')) out.push(BUY + d.link, '');   // 쿠팡 링크: 한눈에 정리 아래 + 글 끝 (W-05)
+    }
+  }
+  flush();
+  if (d.link) out.push(BUY + d.link, '');
+  if (d.place) out.push(`📍 위치: ${d.place}`, '');
+  if (d.map) out.push(`🗺️ ${d.mapName || '네이버 지도'}: ${d.map}`, '');
+  out.push(d.hashtags.join(' '));
+  return out.join('\n');
+}
+function pieces(d) {   // P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(구매 링크·위치·지도·해시태그). 내용은 exportText 와 같다
+  const out = [{ photos: [], cap: '', text: d.title, title: true }], run = [];
+  let n = 0, head = d.notice.length ? d.notice.join('\n') + '\n\n' : '';   // 표시 문구는 첫 문단 조각 맨 앞
+  for (const b of d.blocks) {
+    if (b.media) run.push({ n: ++n, kind: d.media[b.media - 1].kind });
+    if (b.text) {
+      const [hd, rest] = b.media ? headOf(b.text) : ['', b.text], last = out.at(-1);
+      if (hd && !last.title) last.text += '\n\n' + hd;   // 소제목은 사진 위: 앞 조각 끝에 붙여 사진보다 먼저 붙여넣게 (W-03)
+      else if (hd) { out.push({ photos: [], cap: '', text: head + hd }); head = ''; }
+      out.push({ photos: run.splice(0), cap: b.media && b.cap || '', text: head + rest }); head = '';
+      if (d.link && b.text.startsWith('✅')) out.at(-1).text += '\n\n' + BUY + d.link;
+    }
+  }
+  const tail = [d.link && BUY + d.link, d.place && `📍 위치: ${d.place}`, d.map && `🗺️ ${d.mapName || '네이버 지도'}: ${d.map}`, d.hashtags.join(' ')].filter(Boolean);
+  out.push({ photos: run.splice(0), cap: '', text: head + tail.join('\n\n'), end: true });
+  return out;
+}
+const pieceName = c => c.title ? '제목' : (c.photos.length ? `사진 ${pad(c.photos[0].n)}${c.photos.length > 1 ? '~' + pad(c.photos.at(-1).n) : ''} + ` : '') + (c.end ? '위치·해시태그' : '문단');
+
+// ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------
+const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly,
+  pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
+function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }
