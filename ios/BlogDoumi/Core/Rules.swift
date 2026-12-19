@@ -282,7 +282,8 @@ enum Rules {
         let now = steps(p).now
         let notes = ["느낀 점을 체크해 주세요", "사진을 골라 주세요", "초안을 만들 차례예요",
                      "고칠 것 **\(p.warns.count)건** — 버튼 한 번으로 고쳐요", "오른쪽 위 [옮기기]로 \(whereTo(p))에 옮길 차례예요",
-                     "발행했으면 [옮기기] 창 4번에 **글 주소**를 넣어 주세요"]
+                     p.draft?.isReels == true ? "게시했으면 [옮기기] 창 5번에 **릴스 주소**를 넣어 주세요"
+                                              : "발행했으면 [옮기기] 창 4번에 **글 주소**를 넣어 주세요"]
         if now >= 0 && now < notes.count { return notes[now] }
         return GUIDE.contains(p.info["유형"]) ? "**발행 완료** — 체험단 사이트에 글 주소를 제출하세요" : "**발행 완료**"
     }
