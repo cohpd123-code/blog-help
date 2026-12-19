@@ -8,12 +8,19 @@ import hashlib
 import hmac
 import os
 import re
+import json
 import secrets
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import timedelta
 
 from flask import redirect, Flask, jsonify, request, send_from_directory, session
@@ -44,7 +51,7 @@ TAG = hashlib.sha256(PASSWORD.encode()).hexdigest()[:16]  # 비밀번호를 바�
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config.update(
-    MAX_CONTENT_LENGTH=25_000_000,
+    MAX_CONTENT_LENGTH=80_000_000,   # 릴스 영상(30초 약 25MB)까지
     PERMANENT_SESSION_LIFETIME=timedelta(days=365),  # 한 번 들어오면 그 기기는 1년 기억
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=ON_RENDER,
@@ -99,31 +106,53 @@ def start(fn, *args):
     return jsonify(job=jid)
 
 
-def ask_ai(parts, models=MODELS, timeout=60, budget=170):
-    """모델을 차례로 써 본다. 한도·붐빔·무응답(timeout 초)이면 그 모델을 쉬게 두고 바로 다음으로. 전체 budget 초 안에 끝낸다."""
+def ask_ai(parts, models=MODELS, timeout=60, budget=170, hedge=25):
+    """모델을 차례로 써 본다. 한도·붐빔이면 그 모델을 쉬게 두고 다음으로. 전체 budget 초 안에 끝낸다.
+    한 모델이 hedge 초 넘게 답이 없으면 다음 모델에도 함께 물어보고 먼저 온 답을 쓴다 (최대 2개 동시).
+    느린 모델 하나를 60초 기다렸다가 처음부터 다시 시작하던 낭비를 줄인다."""
     t0, last = time.time(), None
     live = [m for m in models if parked.get(m, 0) <= t0]
     if not live:
         wait_s = min(parked[m] for m in models) - t0
         raise RuntimeError("제미나이가 붐벼요. 1~2분 뒤 다시 눌러 주세요." if wait_s < 300 else
                            "오늘 제미나이 무료 사용량을 모두 썼어요. 한국 시간 오후 5시 이후에 다시 해 주세요.")
-    for i, m in enumerate(live):
-        left = budget - (time.time() - t0)
-        if left < 15:
-            break
-        try:
-            return bd.call_gemini(KEY, m, parts, wait=0, tries=1, timeout=min(timeout, left), think="low")
-        except bd.Busy as e:
-            parked[m] = time.time() + e.retry
-            last = e
-        except RuntimeError as e:
-            if "API 키" in str(e):
-                raise RuntimeError("제미나이 키가 맞지 않아요. Render → Environment 의 GEMINI_API_KEY 를 확인해 주세요.")
-            last = e
-        if i < len(live) - 1:
-            print("제미나이가 붐벼서 다른 모델로 바꿔 쓰고 있어요")
-    raise last or RuntimeError("제미나이가 붐벼요. 1~2분 뒤 다시 눌러 주세요.")
+    todo, running = iter(live), {}
+    pool = ThreadPoolExecutor(max_workers=2)
 
+    def start():
+        left = budget - (time.time() - t0)
+        m = next(todo, None) if left >= 15 else None
+        if m:
+            running[pool.submit(bd.call_gemini, KEY, m, parts, wait=0, tries=1, timeout=min(timeout, left), think="low")] = m
+        return bool(m)
+
+    start()
+    try:
+        while running:
+            left = budget - (time.time() - t0)
+            if left <= 0:
+                break
+            done, _ = wait(running, timeout=min(hedge, left), return_when=FIRST_COMPLETED)
+            if not done:   # 답이 늦다 → 다음 모델에도 함께 물어본다
+                if len(running) < 2 and start():
+                    print("제미나이 답이 늦어 다른 모델에도 함께 물어보는 중이에요")
+                continue
+            for f in done:
+                m = running.pop(f)
+                try:
+                    return f.result()
+                except bd.Busy as e:
+                    parked[m] = time.time() + e.retry
+                    last = e
+                except RuntimeError as e:
+                    if "API 키" in str(e):
+                        raise RuntimeError("제미나이 키가 맞지 않아요. Render → Environment 의 GEMINI_API_KEY 를 확인해 주세요.")
+                    last = e
+            if len(running) < 2 and start():
+                print("제미나이가 붐벼서 다른 모델로 바꿔 쓰고 있어요")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)   # 늦게 오는 답은 버린다 (그 스레드는 제 시간 제한에 끝남)
+    raise last or RuntimeError("제미나이가 붐벼요. 1~2분 뒤 다시 눌러 주세요.")
 
 def need_key():
     if not KEY:
@@ -146,15 +175,17 @@ def do_draft(info, media):
         if m.get("b64"):
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": m["b64"]}})
     print(f"사진·영상 {len(media)}개를 보고 {'릴스를 구성하는' if bd.reels(info) else '글을 쓰는'} 중이에요")
+    t0 = time.time()
     draft = bd.assemble(ask_ai(parts), info, meta)
     warns = bd.check(draft, info)
-    fixed = auto_fix(info, draft, warns)
+    fixed = auto_fix(info, draft, warns) if time.time() - t0 < AUTO_FIX_WITHIN else None
     if fixed:   # 첫 초안은 [되돌리기]로 볼 수 있게 같이 보낸다
         return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2]}
     return {"draft": draft, "warns": warns}
 
 
 ASK = re.compile(r"'([^']+)'라고 요청")
+AUTO_FIX_WITHIN = 60   # 첫 초안이 이보다 오래 걸렸으면 자동 고치기를 건너뛴다 (고칠 것 버튼으로 직접 고치면 됨)
 NO_AUTO = ("더 길게",)   # 길이는 작성자가 내용을 더 줘야 한다 (AI 가 채우면 지어내게 됨)
 
 
@@ -165,7 +196,7 @@ def auto_fix(info, draft, warns):
         return None
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
-        ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], budget=120)
+        ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], budget=60)
     except Exception as e:   # 고치기가 안 되면 첫 초안을 그대로 보여 준다
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
@@ -191,7 +222,7 @@ def do_guide(text):
     print("가이드를 읽는 중이에요")
     prompt = f"""아래는 블로그 체험단·리뷰 캠페인 화면(업체 소개·제공 내역·가이드)을 복사한 글이다. 다음 항목을 찾아 JSON 하나로만 답하라.
 글에 없는 항목은 빈 문자열로 둔다. 추측해서 채우지 않는다.
-{{"플랫폼": "사이트 이름. 리뷰노트·레뷰·디너의여왕·리뷰플레이스·서울오빠·강남맛집·미블·링블·태그바이·투잡커넥트 중 하나면 그 표기 그대로", "분야": "맛집·가전·뷰티·육아 중 하나, 애매하면 빈 문자열",
+{{"플랫폼": "사이트 이름. 리뷰노트·레뷰·디너의여왕·리뷰플레이스·서울오빠·강남맛집·미블·링블·태그바이·투잡커넥트 중 하나면 그 표기 그대로", "분야": "맛집 / 카페·디저트 / 아기랑 맛집 / 아이랑 갈 곳 / 육아템 / 육아 일상 / 제품 / 뷰티 / 다이빙 / 골프 중 하나 (그 표기 그대로, 가전·생활용품은 제품, 아이 용품은 육아템), 애매하면 빈 문자열",
 "대상": "가게·제품 이름", "소개": "업체·제품 소개, 대표 메뉴·특징, 꼭 강조해 달라는 점. 글에 적힌 사실만 3~5문장", "제공받은것": "제공 내역 (예: 2인 식사권, 제품 1개)", "필수키워드": "쉼표로 구분",
 "필수해시태그": "#을 붙여 공백으로 구분", "최소사진수": "숫자만", "최소글자수": "숫자만", "지도": "가게 주소",
 "마감일": "리뷰 등록 마감일, YYYY-MM-DD (연도가 없으면 {time.strftime('%Y')}년, 이미 지난 날이면 다음 해)",
@@ -207,6 +238,127 @@ def do_guide(text):
     return out
 
 
+# ---------- 인스타 릴스 바로 올리기 (공식 API · 'Instagram 로그인' 방식, 페이스북 페이지 없이) ----------
+# 근거: 인스타자동등록안_V01.md. 토큰은 서버에 두지 않고 기기가 보관해 요청마다 보낸다 (60일짜리, 기기가 7일마다 연장).
+# 인스타가 영상을 '공개 주소'에서 직접 가져가므로 Render 처럼 인터넷 주소가 있는 서버에서만 된다.
+IG = "https://graph.instagram.com/v27.0"
+IG_DIR = os.path.join(tempfile.gettempdir(), "mukno_ig")
+IG_POLL, IG_WAIT = 15, 420   # 인스타 처리 상태를 15초마다, 최대 7분 본다
+PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
+AD_MARK = "[광고]"
+
+
+def graph(method, url, **params):
+    """인스타 그래프 API 한 번 부르기. 오류는 한국어로 바꿔 RuntimeError."""
+    data = urllib.parse.urlencode(params).encode()
+    req = urllib.request.Request(url if method == "POST" else f"{url}?{data.decode()}",
+                                 data=data if method == "POST" else None, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read()).get("error") or {}
+        except ValueError:
+            err = {}
+        code, msg = err.get("code"), err.get("error_user_msg") or err.get("message") or f"HTTP {e.code}"
+        if code == 190 or e.code == 401:
+            raise RuntimeError("인스타 연결이 끊겼어요(토큰 만료). ⋮ 메뉴 → [인스타 연결]에서 새 토큰을 넣어 주세요.")
+        if code in (4, 9, 17, 32, 613) or "limit" in msg.lower():
+            raise RuntimeError("인스타가 정한 하루 올리기 횟수를 넘었어요. 내일 다시 올리거나 인스타 앱에서 직접 올려 주세요.")
+        raise RuntimeError(f"인스타가 거절했어요: {msg}")
+    except urllib.error.URLError:
+        raise RuntimeError("인스타 서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요.")
+
+
+def ig_me(token, refresh=False):
+    """토큰 확인(+연장). 전문가(크리에이터·비즈니스) 계정만 올릴 수 있다."""
+    new = None
+    if refresh:   # 60일 토큰은 만든 지 24시간이 지나야 연장된다. 실패해도 지금 토큰은 그대로 쓸 수 있다.
+        try:
+            new = graph("GET", "https://graph.instagram.com/refresh_access_token",
+                        grant_type="ig_refresh_token", access_token=token).get("access_token")
+        except RuntimeError:
+            new = None
+    me = graph("GET", f"{IG}/me", fields="user_id,username,account_type", access_token=new or token)
+    return {"username": me.get("username", ""), "id": str(me.get("user_id") or me.get("id") or ""),
+            "type": me.get("account_type", ""), "token": new}
+
+
+def to_reel_mp4(src, dst):
+    """브라우저가 녹화한 영상(mp4·webm, 프레임 들쭉날쭉, 소리 없음)을 인스타 규격으로 바꾼다:
+    H.264·30fps·4:2:0·AAC(무음 트랙)·moov 앞쪽. ffmpeg 가 없으면 그대로 둔다(mp4 일 때만)."""
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        if not src.endswith(".mp4"):
+            raise RuntimeError("서버에 영상 변환 도구가 없어 이 영상(webm)은 못 올려요. 영상을 저장해 인스타 앱에서 올려 주세요.")
+        os.replace(src, dst)
+        return
+    cmd = [exe, "-y", "-loglevel", "error", "-i", src, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+           "-map", "0:v:0", "-map", "1:a:0", "-shortest", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+           "-pix_fmt", "yuv420p", "-g", "60", "-vf", "scale='min(1080,iw)':-2", "-c:a", "aac", "-b:a", "128k",
+           "-movflags", "+faststart", dst]
+    r = subprocess.run(cmd, capture_output=True, timeout=600)
+    if r.returncode or not os.path.exists(dst):
+        print(r.stderr.decode(errors="replace")[-500:], file=sys.__stderr__)
+        raise RuntimeError("영상을 인스타 규격으로 바꾸지 못했어요. 영상을 저장해 인스타 앱에서 올려 주세요.")
+
+
+def check_caption(caption, ad):
+    caption = caption.strip()
+    if not caption:
+        raise ValueError("캡션이 비어 있어요")
+    if len(caption) > 2200:
+        raise ValueError(f"캡션이 {len(caption)}자예요. 인스타는 2,200자까지라 줄여 주세요.")
+    if len(re.findall(r"#\S+", caption)) > 30:
+        raise ValueError("해시태그가 30개를 넘어요. 인스타는 30개까지예요.")
+    if ad and AD_MARK not in caption.splitlines()[0]:   # 광고 표시는 끌 수 없다
+        raise ValueError(f"대가를 받은 릴스는 캡션 첫 줄에 {AD_MARK} 표시가 있어야 해요.")
+    return caption
+
+
+def do_ig_reel(token, path, caption):
+    os.makedirs(IG_DIR, exist_ok=True)
+    name = secrets.token_hex(16) + ".mp4"   # 추측할 수 없는 이름 (인스타가 가져갈 동안만 열림)
+    out = os.path.join(IG_DIR, name)
+    try:
+        print("영상을 인스타 규격으로 바꾸는 중이에요")
+        to_reel_mp4(path, out)
+        me = ig_me(token)
+        if me["type"] and me["type"].upper() not in ("BUSINESS", "MEDIA_CREATOR", "CREATOR"):
+            raise RuntimeError("개인 계정은 자동으로 올릴 수 없어요. 인스타 설정에서 '프로페셔널 계정(크리에이터)'으로 바꿔 주세요.")
+        print("인스타로 영상을 보내는 중이에요")
+        box = graph("POST", f"{IG}/{me['id']}/media", media_type="REELS", video_url=f"{PUBLIC_URL}/ig-video/{name}",
+                    caption=caption, share_to_feed="true", thumb_offset="0", access_token=token)["id"]
+        t0 = time.time()
+        while True:
+            st = graph("GET", f"{IG}/{box}", fields="status_code,status", access_token=token)
+            code = st.get("status_code")
+            if code == "FINISHED":
+                break
+            if code in ("ERROR", "EXPIRED"):
+                raise RuntimeError(f"인스타가 영상을 처리하지 못했어요 ({st.get('status') or code}). 영상을 저장해 인스타 앱에서 올려 주세요.")
+            if time.time() - t0 > IG_WAIT:
+                raise RuntimeError("인스타 처리가 너무 오래 걸려요. 잠시 뒤 인스타 앱에서 올라갔는지 확인해 주세요.")
+            print("인스타가 영상을 처리하는 중이에요")
+            time.sleep(IG_POLL)
+        print("게시하는 중이에요")
+        mid = graph("POST", f"{IG}/{me['id']}/media_publish", creation_id=box, access_token=token)["id"]
+        try:
+            link = graph("GET", f"{IG}/{mid}", fields="permalink", access_token=token).get("permalink", "")
+        except RuntimeError:
+            link = ""
+        return {"id": mid, "url": link, "username": me["username"]}
+    finally:
+        for f in (path, out):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+
 # ---------- 주소 ----------
 
 @app.before_request
@@ -217,7 +369,7 @@ def gate():
 
 @app.errorhandler(413)
 def too_big(_):
-    return jsonify(error="사진이 너무 많아요. 30장 이하로 줄여 주세요."), 413
+    return jsonify(error="보내는 파일이 너무 커요. 사진은 30장 이하, 릴스는 60초 이하로 줄여 주세요."), 413
 
 
 @app.get("/")
@@ -312,6 +464,43 @@ def api_check():
     info, d = j.get("info") or {}, j["draft"]
     new = bd.assemble(d, info, d["media"], fill_missing=False, kind=d.get("kind") or "blog")   # 초안을 만든 채널 그대로
     return jsonify(draft=new, warns=bd.check(new, info))
+
+
+@app.post("/api/ig/me")
+def api_ig_me():
+    j = request.get_json() or {}
+    token = str(j.get("token", "")).strip()
+    if len(token) < 20:
+        return jsonify(error="토큰을 붙여넣어 주세요"), 400
+    try:
+        return jsonify(ig_me(token, bool(j.get("refresh"))))
+    except RuntimeError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.post("/api/ig/reel")
+def api_ig_reel():
+    """검수한 릴스 영상 + 캡션을 받아 인스타에 올린다 (오래 걸려 작업으로)."""
+    if not PUBLIC_URL.startswith("https://"):
+        return jsonify(error="바로 올리기는 인터넷 주소(Render) 서버에서만 돼요. 내 PC 서버에서는 영상을 저장해 직접 올려 주세요."), 400
+    f, token = request.files.get("video"), request.form.get("token", "").strip()
+    if not f or not token:
+        return jsonify(error="영상과 인스타 연결이 필요해요"), 400
+    try:
+        caption = check_caption(request.form.get("caption", ""), request.form.get("ad") == "1")
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    os.makedirs(IG_DIR, exist_ok=True)
+    src = os.path.join(IG_DIR, "in_" + secrets.token_hex(8) + (".webm" if "webm" in (f.mimetype or f.filename or "") else ".mp4"))
+    f.save(src)
+    return start(do_ig_reel, token, src, caption)
+
+
+@app.get("/ig-video/<name>")
+def ig_video(name):   # 인스타 서버가 가져가는 주소. 로그인 없이 열리지만 이름이 무작위 32자이고 게시가 끝나면 지운다.
+    if not re.fullmatch(r"[0-9a-f]{32}\.mp4", name):
+        return "", 404
+    return send_from_directory(IG_DIR, name, mimetype="video/mp4", max_age=0)
 
 
 @app.get("/api/job/<jid>")

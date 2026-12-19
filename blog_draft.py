@@ -43,8 +43,48 @@ BANNED = DENY + ["최저가", "업계1위", "유일한", "치료", "완치", "�
 # 분야별로만 보는 효능·안전 단정 표현 (맛집 글의 "안전하게 주차" 같은 오탐을 피하려고 분야를 나눔)
 CAUTION = {
     "뷰티": ["저자극", "자극없", "민감성피부도", "무해", "무첨가", "효과", "개선", "예방", "아토피", "재생"],
-    "육아": ["안전", "무해", "무첨가", "아토피", "예방", "효과"],
+    "육아템": ["안전", "무해", "무첨가", "아토피", "예방", "효과"],
 }
+
+# 분야 = 작성자 블로그(blog.naver.com/cohpd) 카테고리 (카테고리안_V01.md). 웹 AREAS·categoryOf 와 같게
+AREAS = ("맛집", "카페·디저트", "아기랑 맛집", "아이랑 갈 곳", "육아템", "육아 일상", "제품", "뷰티", "다이빙", "골프")
+ALIAS = {"가전": "제품", "육아": "육아템"}   # 예전 글의 분야
+FOOD = ("맛집", "카페·디저트", "아기랑 맛집")
+PLACES = FOOD + ("아이랑 갈 곳", "다이빙", "골프")
+
+
+def area(info):
+    f = (info.get("분야") or "").strip()
+    return ALIAS.get(f, f)
+
+
+# 분야별 본문 소제목 (앞부분). 뒤는 모두 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평
+HEADS = {
+    "맛집": ["📍 위치·분위기", "🍽️ 메뉴 이야기"],
+    "카페·디저트": ["📍 위치·분위기", "☕ 메뉴 이야기"],
+    "아기랑 맛집": ["📍 위치·분위기", "👶 아기랑 가 보니", "🍽️ 메뉴 이야기"],
+    "아이랑 갈 곳": ["📍 위치·이용 정보", "🧸 놀아 보니"],
+    "육아템": ["📦 구성·첫인상", "👶 아이랑 써 보니"],
+    "다이빙": ["📍 장소·이용 정보", "🤿 다녀 보니"],
+    "골프": ["📍 골프장·이용 정보", "⛳ 쳐 보니"],
+}
+TAIL = ["🤔 아쉬운 점", "✅ 한눈에 정리", "📝 솔직 한줄평"]
+TITLES = {
+    "맛집": "지역(시·구·동 또는 역) + 메뉴 맛집 + (상황 키워드: 데이트·가족외식 등, 알 때만) + 상호 + 솔직후기",
+    "카페·디저트": "지역(동·역) + 카페 또는 디저트 종류 + (상황: 작업하기 좋은·뷰 맛집 등, 알 때만) + 상호 + 솔직후기",
+    "아기랑 맛집": "지역 + 아기랑 가기 좋은 + 메뉴 맛집 + (아기의자·수유실 등 핵심 편의, 알 때만) + 상호 + 솔직후기",
+    "아이랑 갈 곳": "지역 + 아이랑 갈 만한 곳 종류(실내 놀이터·체험·공원 등) + 장소명 + (추천 나이, 알 때만) + 솔직후기",
+    "육아템": "제품명 + 아이 개월 수(알 때만) + 핵심 특징 + 솔직후기",
+    "다이빙": "지역 + 장소·포인트 이름 + 다이빙 종류(펀다이빙·프리다이빙·강습 등, 알 때만) + 후기",
+    "골프": "지역 + 골프장(연습장·스크린) 이름 + (코스 이름, 알 때만) + 라운딩 후기",
+}
+SENSE = {
+    "아기랑 맛집": "맛·식감 감각 표현과 아이 반응 묘사",
+    "아이랑 갈 곳": "아이 반응을 그린 묘사(신나서 뛰어다닌, 집중한 등)",
+    "다이빙": "물빛·물속 느낌 같은 감각 표현",
+    "골프": "손맛·경치·잔디 느낌 같은 감각 표현",
+}
+DIARY_FLOW = "오늘이 어떤 날이었는지 한두 문장 → 📅 오늘 있었던 일 → 💭 내 마음 → 💡 나누고 싶은 팁(작성자가 말한 팁이 있을 때만) → 📝 오늘의 한 줄"
 
 TEMPLATES = {   # 모두 '결론 먼저'로 시작해 '한눈에 정리 → 솔직 한줄평'으로 끝난다 (글스타일안_V01 「솔직 단골노트」)
     "제품리뷰": "결론 한두 문장 → 받게 된 계기(짧게) → 📦 구성·첫인상 → 🧪 써 보니 → 🤔 아쉬운 점 → ✅ 한눈에 정리 → 📝 솔직 한줄평",
@@ -56,9 +96,15 @@ TEMPLATES = {   # 모두 '결론 먼저'로 시작해 '한눈에 정리 → 솔�
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2B06\u2934\u2935\u3030\u303D\u3297\u3299]")
 POINTS = {
     "맛집": "위치·주차·웨이팅, 메뉴 가격, 양, 구체적인 맛 표현, 좌석·분위기, 재방문 의사",
-    "가전": "구성품, 크기·무게, 실제 사용 장면, 소음·전력·관리 방법, 가격 대비 만족도",
+    "카페·디저트": "위치·주차, 음료·디저트 가격, 맛 표현(산미·단맛·식감), 좌석·콘센트·창가 뷰, 오래 머물기 좋은지",
+    "아기랑 맛집": "아기 의자·수유실·기저귀 갈 곳, 유모차 진입(턱·경사로), 좌석(좌식·룸), 아이가 먹을 수 있는 메뉴(맵기·간), 주차, 메뉴 가격과 맛, 아이 동반 분위기",
+    "아이랑 갈 곳": "추천 나이, 입장료·예약, 놀거리 구성, 아이가 좋아한 것, 수유실·화장실·유모차·주차·식당, 머문 시간·붐비는 때, 준비물",
+    "육아템": "아이 개월 수와 실제 반응, 작성자가 확인한 인증 표시(있으면), 세척·소재·관리, 크기·무게, 실제 쓰는 장면, 가격 대비 만족도",
+    "육아 일상": "아이 개월 수, 그날 있었던 일과 기억하고 싶은 순간, 작성자의 마음, 다른 부모와 나눌 작은 팁(작성자가 말한 것만)",
+    "제품": "구성품, 크기·무게, 실제 사용 장면, 소음·전력·관리 방법, 가격 대비 만족도",
     "뷰티": "피부 타입·체형(작성자 기준), 발림성·착용감, 지속력, 색상 실물 차이, 사이즈 팁",
-    "육아": "아이 개월 수·반려동물 종류/크기, 작성자가 확인한 인증 표시(있으면), 세척·관리, 아이·동물의 실제 반응",
+    "다이빙": "장소·포인트, 업체·강사·동행, 비용(입장·장비 대여·강습), 수심·시야·수온, 기억에 남는 순간, 준비물·안전 수칙(작성자가 말한 것만), 다음 목표",
+    "골프": "골프장·연습장·스크린 종류, 코스·그린·페어웨이 상태, 비용(그린피·카트·캐디), 동반자·날씨, 스코어(작성자가 알려 줄 때만), 클럽하우스·식당, 다음 목표",
 }
 
 
@@ -163,8 +209,7 @@ def rules(info):
 - 사진·정보로 알 수 없는 것(거리, 주차 요금, 웨이팅, 영업시간, 좌석 수, 재료 등)은 아예 꺼내지 않는다.
   "정확한 ~는 모르지만", "~는 확인이 필요하지만" 같은 문장도 쓰지 않는다.
 - "[확인 필요]"는 독자에게 꼭 필요한데(예: 메뉴 가격) 정보에 없는 것에만, 글 전체에서 최대 2번만 쓴다.
-- 아쉬운 점 문단을 꼭 넣는다. 느낀 점에 아쉬운 점이 있으면 그것을 쓰고, 없을 때만 "[확인 필요: 아쉬운 점]"이라고 쓴다.
-{pay_rule(info)}{style_rule(info)}
+{lack_rule(info)}{pay_rule(info)}{style_rule(info)}
 - 치료·개선·예방·안전·무독성·저자극·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다.
   효과는 "제 경우엔 ~느껴졌어요"처럼 작성자 개인 느낌으로만 쓴다.
 - 피부 반응·아이 반응은 "제 경우", "저희 아이는"으로만 쓰고, 다른 사람·모든 아이에게 맞는다거나 안전하다고 일반화하지 않는다.
@@ -176,27 +221,58 @@ def rules(info):
 [출력] 아래 모양의 JSON 하나만 출력한다.
 {{"title": "제목", "blocks": [{{"media": 1, "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
 - media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null.
-- hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서.
+- hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서. 글에 나온 지역·가게·메뉴·상황만 쓴다 (글과 상관없는 다른 음식·방송·유행어 태그 금지).
 - 광고 표시 문구, 쿠팡 고지 문구, 구매 링크, 주소·지도 줄은 프로그램이 따로 넣으니 쓰지 마라."""
 
 
 def signature(info):
     """작성자의 고정 글 스타일 「솔직 단골노트」 (글스타일안_V01.md 팀 회의 결과). 블로그용."""
-    food = info.get("분야") == "맛집"
-    visit = food or info.get("유형") == "체험단" or bool(place_of(info))   # 가게·서비스에 간 글
+    a = area(info)
+    if diary_of(info):
+        return diary()
+    food = a in FOOD
+    visit = food or a in PLACES or info.get("유형") == "체험단" or bool(place_of(info))   # 가게·서비스에 간 글
     mid = "🍽️ 메뉴 이야기" if food else "💁 받아 보니" if visit else "📦 구성·첫인상 / 🧪 써 보니"
-    heads = f"{'📍 위치·분위기 / ' if visit else ''}{mid} / 🤔 아쉬운 점 / ✅ 한눈에 정리 / 📝 솔직 한줄평"
-    feel = "맛·식감 감각 표현(꾸덕한, 쫄깃한, 바삭한 등)" if food else "느낌을 살린 감각 표현(산뜻한, 묵직한, 포근한 등)"
+    heads = " / ".join(HEADS[a] + TAIL) if a in HEADS else f"{'📍 위치·분위기 / ' if visit else ''}{mid} / 🤔 아쉬운 점 / ✅ 한눈에 정리 / 📝 솔직 한줄평"
+    n = len(HEADS.get(a, [])) + 3 if a in HEADS else 5
+    feel = SENSE.get(a) or ("맛·식감 감각 표현(꾸덕한, 쫄깃한, 바삭한 등)" if food else "느낌을 살린 감각 표현(산뜻한, 묵직한, 포근한 등)")
+    title = TITLES.get(a) or ("지역 + 서비스 종류 + 상호 + 솔직후기" if visit else "제품명 + 핵심 특징 + 솔직후기")
     return f"""[글 스타일] 단골 친구가 결론부터 알려 주는 솔직한 노트 (이 스타일 설명·이름은 글에 쓰지 않는다)
-- 제목: {"지역(시·구·동 또는 역) + 메뉴 맛집 + (상황 키워드: 데이트·가족외식 등, 알 때만) + 상호 + 솔직후기" if food else "지역 + 서비스 종류 + 상호 + 솔직후기" if visit else "제품명 + 핵심 특징 + 솔직후기"}. 제목에는 이모지·특수문자를 넣지 않는다.
+- 제목: {title}. 제목에는 이모지·특수문자를 넣지 않는다.
 - 첫 문단(표시 문구 바로 다음)은 결론 한두 문장: 어땠는지 + 누구에게 맞는지. 예) "결론부터 말하면 ~".
-- 내용이 바뀌는 문단의 첫 줄에 소제목 한 줄을 단다. 소제목은 이 다섯 가지만, 이모지까지 그대로 쓴다: {heads}
+- 내용이 바뀌는 문단의 첫 줄에 소제목 한 줄을 단다. 소제목은 이 {n}가지만, 이모지까지 그대로 쓴다: {heads}
   알 수 없는 내용의 소제목은 만들지 않는다 (예: 위치를 모르면 '📍 위치·분위기' 대신 '📍 분위기').
 - 이모지는 소제목 맨 앞과 '✅ 한눈에 정리'의 ✔ 줄에만 쓴다. 본문 문장에는 이모지를 넣지 않는다.
 - 친근한 존댓말("~했어요", "~더라고요"). {feel}을 글 전체에서 2~3번, 사진·느낀 점에 근거가 있을 때만 쓴다.
-- '✅ 한눈에 정리' 문단은 줄마다 ✔ 로 시작: "✔ 좋았던 점: …" "✔ 아쉬운 점: …" "✔ 이런 분께: …" (작성자가 알려 준 메뉴·가격이 있으면 "✔ 메뉴·가격: …" 도).
+- 글에 처음 나오는 사진(결론 문단에 붙는 사진)은 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진으로 고른다. 네이버 목록에 썸네일로 보인다. 외관·간판·메뉴판 사진은 그 내용 문단에 둔다.
+- '✅ 한눈에 정리' 문단은 줄마다 ✔ 로 시작: "✔ 좋았던 점: …" "✔ 아쉬운 점: …" "✔ 이런 분께: …" (작성자가 알려 준 것만 더한다: "✔ 메뉴·가격: …" "✔ 주차·웨이팅: …" "✔ 재방문: …").
+- 한 문장 안에서 같은 말을 되풀이하지 않는다 (예: "아쉬운 점은 김치만 나와서 아쉬웠어요" → "아쉬운 점은 반찬이 김치뿐이라는 거였어요").
 - 마지막 문단은 "📝 솔직 한줄평" 소제목 + 한 문장으로 끝낸다.
 - 재방문 의사·추천 강도는 작성자가 말한 만큼만 쓴다. 작성자가 알려 주지 않은 요령·팁(주문 요령, 간 조절 부탁, 추천 메뉴 등)을 지어내지 않는다."""
+
+
+def diary():
+    """육아 일상 카테고리: 리뷰가 아니라 아이와의 하루 기록."""
+    return """[글 스타일] 아이와의 하루를 솔직하게 남기는 육아 일기 (이 스타일 설명·이름은 글에 쓰지 않는다)
+- 제목: 아이 개월 수(알 때만) + 그날의 순간 + 육아 일기. 제목에는 이모지·특수문자를 넣지 않는다. 예) "○○개월 아기 ○○한 날 육아 일기" (모양만 참고)
+- 첫 문단은 오늘이 어떤 날이었는지 한두 문장.
+- 내용이 바뀌는 문단의 첫 줄에 소제목 한 줄을 단다. 소제목은 이 네 가지만, 이모지까지 그대로 쓴다: 📅 오늘 있었던 일 / 💭 내 마음 / 💡 나누고 싶은 팁 / 📝 오늘의 한 줄
+  '💡 나누고 싶은 팁'은 작성자가 팁을 말했을 때만 쓴다.
+- 이모지는 소제목 맨 앞에만 쓴다. 본문 문장에는 이모지를 넣지 않는다.
+- 친근한 존댓말("~했어요", "~더라고요"). 작성자가 말한 순간·감정만 쓰고, 아이의 말·행동·성장 단계를 지어내지 않는다.
+- 아이 이름·얼굴·다니는 어린이집처럼 아이를 알아볼 수 있는 정보는 쓰지 않는다 (작성자가 이름을 적어도 '우리 아이'로 쓴다).
+- 마지막 문단은 "📝 오늘의 한 줄" 소제목 + 한 문장으로 끝낸다."""
+
+
+def flow(info):
+    """글 순서. 분야별 소제목이 있으면 그 순서로 (쿠팡은 제품 순서 그대로)."""
+    kind, a = info.get("유형", "제품리뷰"), area(info)
+    if kind != "쿠팡" and a == "육아 일상":
+        return DIARY_FLOW
+    if kind != "쿠팡" and a in HEADS:
+        why = "사게 된 계기" if a == "육아템" else "가게 된 계기"
+        return f"결론 한두 문장 → {why}(짧게, 알 때만) → " + " → ".join(HEADS[a] + TAIL)
+    return TEMPLATES.get(kind, TEMPLATES["제품리뷰"])
 
 
 def given(info):
@@ -217,7 +293,18 @@ def style_rule(info):
             if s else "")
 
 
+def lack_rule(info):
+    """리뷰는 아쉬운 점을 꼭 넣는다. 육아 일기는 리뷰가 아니라 넣지 않는다."""
+    return "" if diary_of(info) else '- 아쉬운 점 문단을 꼭 넣는다. 느낀 점에 아쉬운 점이 있으면 그것을 쓰고, 없을 때만 "[확인 필요: 아쉬운 점]"이라고 쓴다.\n'
+
+
+def diary_of(info):
+    return area(info) == "육아 일상" and info.get("유형") != "쿠팡"
+
+
 def pay_rule(info):
+    if diary_of(info) and self_paid(info):
+        return "- 리뷰가 아니라 일기다. '내돈내산' 같은 구매·방문 표현은 쓰지 않는다."
     if self_paid(info):
         return ("- 작성자가 자기 돈으로 방문·구매한 후기다. 자연스러우면 '내돈내산'이라고 밝혀도 된다.\n"
                 "  광고처럼 과하게 칭찬하지 말고, 좋았던 점과 아쉬운 점을 솔직하게 쓴다.")
@@ -257,15 +344,17 @@ def reels_rules(info):
 - 첫 장면(1~2초)은 훅: 가장 맛있어 보이는(눈길 끄는) 사진 + 아래 셋 중 하나의 자막. 인사·자기소개·가게 외관으로 시작하지 않는다.
   질문형("이 ○○ 진짜일까?") / 결론형("○○에서 ○○ 정착") / 숫자형("○○원에 이 양?" — 숫자는 작성자가 알려 준 것만)
 - 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → 아쉬운 점 한 가지 → 마지막 장면 = 솔직 한줄평 자막 (작성자의 느낀 점 그대로. 작성자가 말하지 않은 재방문 의사·추천은 쓰지 않는다).
-- 장면 길이 sec: 사진 1.5~2.5초, 영상 2~5초. 전체 15~25초.
-- 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지.
-- title: 커버(썸네일) 문구, 12자 이내, 이모지 없이.
+- 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초), 영상 2~6초. 전체 15~30초 (맛집 릴스는 보통 15~30초. 첫 장면 훅만 1.5~2초로 짧게).
+- 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지. 그 장면 사진에 보이는 것과 맞는 말만.
+- 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다).
+- 자막은 감탄보다 정보: 메뉴 이름·맵기·양처럼 화면과 작성자 말에 있는 구체적인 것을 쓴다.
+- title: 커버(썸네일) 문구, 12자 이내, 이모지 없이. 첫 장면 자막과 같은 말을 되풀이하지 않는다 (커버 = 가게·메뉴 이름, 첫 자막 = 훅).
 
 [캡션]
 - 첫 줄은 핵심 한 줄(30자 이내). '더 보기' 전에 보이는 부분이다. 영상은 감각, 캡션은 정보.
 - 이어서 정보 목록을 줄마다 이모지 하나로 시작해 한 줄 한 문장(40자 이내)으로 쓴다 (아는 것만, 없는 줄은 뺀다):
   "🍽️ 메뉴: …" "💰 가격: …(작성자가 알려 준 가격만)" "👍 좋았던 점: …" "🤔 아쉬운 점: …" "✔ 꿀팁: …(작성자·가이드가 알려 준 사실만. 없으면 이 줄을 뺀다)"
-- 그다음 "📝 솔직 한줄평: …" 한 줄, 마지막 줄은 저장을 권하는 한 문장 하나만 (공유·태그 요청은 넣지 않는다).
+- 그다음 "📝 솔직 한줄평: …" 한 줄, 마지막 줄은 저장하거나 같이 갈 사람에게 보내 두라는 한 문장 하나만 (예: "○○ 갈 때 꺼내 보게 저장해 두세요" / "같이 갈 사람에게 보내 두세요"). 친구 태그·댓글 요청은 넣지 않는다.
 - 다음 키워드를 캡션에 자연스럽게 1번 이상 넣는다 (인스타 검색은 캡션 글자를 본다): {info.get("필수키워드") or "(없음)"}
 - 친근한 존댓말. 이모지는 줄마다 최대 1개, 줄 맨 앞에. "미쳤다·역대급" 같은 과한 감탄과 숫자 점수는 쓰지 않는다.
 
@@ -306,7 +395,7 @@ def build_prompt(info, media):
     if reels(info):
         return build_reels_prompt(info, media)
     kind = info.get("유형", "제품리뷰")
-    field = info.get("분야", "")
+    field = area(info)
     lines = [f"{i}. {m['kind']}" for i, m in enumerate(media, 1)]
     return f"""너는 네이버 블로그 리뷰 글을 대신 써 주는 작가다. 아래 정보와 사진을 보고 블로그 글 초안을 써라.
 
@@ -320,7 +409,7 @@ def build_prompt(info, media):
 작성자의 느낀 점·알고 있는 사실: {info.get("한줄평") or "(없음)"}
 
 [글 순서]
-{TEMPLATES.get(kind, TEMPLATES["제품리뷰"])}
+{flow(info)}
 
 [이 분야에서 다룰 것 — 사진·정보로 알 수 있는 것만]
 {POINTS.get(field, "독자가 구매·방문 전에 궁금해할 것")}
@@ -508,11 +597,22 @@ def insta_notice(info):
 
 def has_place(info):
     """주소·지도가 들어가는 글: 가게에 간 글(체험단·내돈내산) 또는 분야가 맛집인 글 (쿠팡 제외)."""
-    return info.get("유형") != "쿠팡" and (info.get("유형") in ("체험단", "내돈내산") or info.get("분야") == "맛집")
+    return info.get("유형") != "쿠팡" and (info.get("유형") in ("체험단", "내돈내산") or area(info) in PLACES)
 
 
 def place_of(info):
     return (info.get("지도") or "").strip() if has_place(info) else ""
+
+
+def map_url(info):
+    """주소 칸에 지도 링크(https://…)를 붙여넣은 경우 그 링크."""
+    a = place_of(info)
+    return a if re.match(r"https?://", a) else ""
+
+
+def address(info):
+    """글의 📍 위치 줄에 쓸 주소 (지도 링크는 주소가 아니라 뺀다)."""
+    return "" if map_url(info) else place_of(info)
 
 
 # 구글 지도 한국어 화면에서 해외 주소를 복사하면 "일본 도쿄도 …" 처럼 나라 이름이 앞에 붙는다
@@ -524,11 +624,13 @@ COUNTRIES = ("일본", "중국", "대만", "홍콩", "마카오", "태국", "베
 def abroad(info):
     """해외 주소인지: 한글이 하나도 없거나(현지 주소 그대로) 나라 이름으로 시작하면 해외. 네이버 지도는 해외 가게를 못 찾는다."""
     a = place_of(info)
-    return bool(a) and (not re.search("[가-힣]", a) or a.startswith(COUNTRIES))
+    return bool(a) and not map_url(info) and (not re.search("[가-힣]", a) or a.startswith(COUNTRIES))
 
 
 def map_link(info):
     """(지도 이름, 주소). 국내는 네이버 지도, 해외는 구글 지도. 지도를 넣지 않는 글이면 ("", "")."""
+    if url := map_url(info):   # 지도 앱에서 복사한 링크는 그대로 쓴다
+        return ("구글 지도" if re.search(r"google\.|goo\.gl", url) else "네이버 지도" if "naver" in url else "지도"), url
     if abroad(info):   # 구글은 이름만으로는 세계 곳곳의 같은 이름이 나와서 이름 + 주소로 찾는다
         q = " ".join(x for x in ((info.get("대상") or "").strip(), place_of(info)) if x)
         return "구글 지도", "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(q)
@@ -536,12 +638,42 @@ def map_link(info):
     return ("네이버 지도", url) if url else ("", "")
 
 
+PLACE_MARK = "[장소 넣기"
+
+
+def place_spot(info):
+    """국내 가게 글은 주소·지도 링크 대신 네이버 [장소] 카드(지도·주소·전화가 한 상자)를 넣을 자리를 표시한다.
+    해외(네이버 장소 검색이 약함)·지도 링크를 붙여넣은 글·가게 이름이 없는 글은 예전처럼 주소·지도 줄."""
+    name = (info.get("대상") or "").strip()
+    if not name or map_url(info) or abroad(info) or not naver_map(info):
+        return ""
+    return f"{PLACE_MARK}: {name}] ← 네이버 글쓰기 위쪽 [장소] 버튼 → '{name}' 검색 → 추가. 이 줄은 지우세요"
+
+
+def tidy(text):
+    """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며)."""
+    return re.sub(r"(\d원) (이며|이고|이에요|이었어요|이었고|이라|이니|인데|으로|입니다)", r"\1\2", text)
+
+
 def naver_map(info):
     """네이버 지도 검색 링크. 가게 이름으로 찾아야 가게 정보·리뷰가 나와서 이름을 먼저 쓰고, 없으면 주소."""
-    if not has_place(info) or not (place_of(info) or info.get("분야") == "맛집"):
+    if not has_place(info) or not (place_of(info) or area(info) in PLACES):
         return ""
     q = (info.get("대상") or "").strip() or place_of(info)
     return "https://map.naver.com/p/search/" + urllib.parse.quote(q) if q else ""
+
+
+REEL_MIN = 15   # 맛집 릴스는 보통 15~30초 (릴스분석_V01.md)
+
+
+def stretch(blocks, media):
+    """사진이 적어 15초가 안 되면 사진 장면을 장면당 4초까지 고르게 늘린다 (영상·첫 장면 훅은 그대로)."""
+    photo = [b for k, b in enumerate(blocks) if k and media[b["media"] - 1]["kind"] == "사진"]
+    short = REEL_MIN - sum(b["sec"] for b in blocks)
+    for i, b in enumerate(sorted(photo, key=lambda b: b["sec"])):
+        add = min(4.0 - b["sec"], short / (len(photo) - i))   # 남은 모자람을 남은 사진에 고르게
+        if add > 0:
+            b["sec"] = round(b["sec"] + add, 1); short -= add
 
 
 def assemble_reels(ai, info, media, fill_missing):
@@ -560,7 +692,8 @@ def assemble_reels(ai, info, media, fill_missing):
     if fill_missing:
         for m in range(1, n + 1):
             if m not in used:
-                blocks.append({"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 1.5, "text": ""})
+                blocks.append({"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 2.5, "text": ""})
+    stretch(blocks, media)
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     notice = insta_notice(info)
     return {
@@ -572,7 +705,7 @@ def assemble_reels(ai, info, media, fill_missing):
         "caption": str(ai.get("caption", "")).strip(),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
-        "place": place_of(info),
+        "place": address(info),
         "hashtags": tags[:5],   # 인스타는 해시태그 5개까지 (2025-12 변경)
         "media": media,
     }
@@ -602,14 +735,20 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
             if m not in used:
                 blocks.append({"media": m, "text": ""})
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
+    for b in blocks:
+        b["text"] = tidy(b["text"])
+    blocks = [b for b in blocks if not b["text"].startswith(PLACE_MARK)]   # 고치기 때 AI 가 되돌려 준 자리 표시는 새로 붙인다
+    spot = place_spot(info)
+    if spot:
+        blocks.append({"media": None, "text": spot})
     return {
         "title": str(ai.get("title", "")).strip(),
         "notice": disclosure(info),
         "blocks": blocks,
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
-        "place": place_of(info),
-        "map": map_link(info)[1],
-        "mapName": map_link(info)[0],
+        "place": "" if spot else address(info),
+        "map": "" if spot else map_link(info)[1],
+        "mapName": "" if spot else map_link(info)[0],
         "hashtags": tags,
         "media": media,
     }
@@ -618,6 +757,16 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
 def used_media(draft):
     """글에 실제로 들어간 사진·영상 (글 순서)."""
     return [draft["media"][b["media"] - 1] for b in draft["blocks"] if b["media"]]
+
+
+UNTOLD = {"웨이팅": "웨이팅|줄|대기|기다", "재방문": "재방문|또|다시", "또 갈": "재방문|또|다시", "또 올": "재방문|또|다시"}
+
+
+def untold(text, info):
+    """작성자가 말하지 않았는데 글에 들어간 경험(웨이팅·재방문 의사). 첫 번째 하나만."""
+    said = (info.get("한줄평") or "") + (info.get("소개") or "")
+    flat = re.sub(r"\s", "", text)
+    return next((w for w, ok in UNTOLD.items() if w.replace(" ", "") in flat and not re.search(ok, said)), "")
 
 
 def check_reels(d, info):
@@ -629,8 +778,8 @@ def check_reels(d, info):
     if photos < need:
         warn.append(f"사진이 {photos}장이에요. 최소 {need}장 필요 — 사진을 더 넣어 주세요")
     secs = round(sum(b.get("sec", 2) for b in d["blocks"]), 1)
-    if secs < 7:
-        warn.append(f"릴스가 {secs:g}초라 너무 짧아요. 사진이 4장 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
+    if secs < 12:
+        warn.append(f"릴스가 {secs:g}초라 짧아요. 맛집 릴스는 보통 15~30초라 사진·영상이 5개 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
     elif secs > 90:
         warn.append(f"릴스가 {secs:g}초라 너무 길어요 — '30초 안으로 장면을 줄여 줘'라고 요청")
     if yes(info.get("영상필수")) and not any(m["kind"] == "영상" for m in media):
@@ -649,12 +798,14 @@ def check_reels(d, info):
     if long:
         warn.append(f"장면 {long[0]} 자막이 길어요 (화면에서 읽기 어려움) — '자막을 모두 15자 안으로 줄여 줘'라고 요청")
     flat_all = d["title"] + subs + d.get("caption", "")
+    if w := untold(flat_all, info):
+        warn.append(f"'{w}' 은 작성자가 말하지 않은 내용이에요 — '{w} 이야기는 빼 줘'라고 요청")
     marks = flat_all.count("[확인 필요")
     if marks:
         warn.append(f"[확인 필요] {marks}곳 — 내용을 알려 주며 고쳐 달라고 하거나 인스타에서 직접 고치기")
     flat = re.sub(r"\s", "", flat_all + " ".join(d["hashtags"]))
     banned = [w for w in BANNED if not (self_paid(info) and w in DENY)]
-    for w in banned + CAUTION.get(info.get("분야", ""), []):
+    for w in banned + CAUTION.get(area(info), []):
         if w in flat:
             warn.append(f"광고·과장으로 문제 될 수 있는 표현 '{w}' — '{w} 들어간 표현을 빼 줘'라고 요청")
     if info.get("유형") == "체험단" and not re.sub(r"\s", "", info.get("제공받은것") or ""):
@@ -671,7 +822,7 @@ def check(draft, info):
     if draft.get("kind") == "reels":
         return check_reels(draft, info)
     warn = []
-    text = " ".join(b["text"] for b in draft["blocks"])
+    text = " ".join(b["text"] for b in draft["blocks"] if not b["text"].startswith(PLACE_MARK))
     photos = sum(m["kind"] == "사진" for m in used_media(draft))
     need = num(info.get("최소사진수"))
     if photos < need:
@@ -705,12 +856,12 @@ def check(draft, info):
         warn.append(f"본문 문장 속 이모지가 {body}개예요 (광고처럼 보임) — '본문 문장 속 이모지를 빼 줘'라고 요청")
     flat = re.sub(r"\s", "", draft["title"] + text + " ".join(draft["hashtags"]))
     banned = [w for w in BANNED if not (self_paid(info) and w in DENY)]
-    for w in banned + CAUTION.get(info.get("분야", ""), []):
+    for w in banned + CAUTION.get(area(info), []):
         if w in flat:
             warn.append(f"광고·과장으로 문제 될 수 있는 표현 '{w}' — '{w} 들어간 표현을 빼 줘'라고 요청")
     if info.get("유형") == "체험단" and not re.sub(r"\s", "", info.get("제공받은것") or ""):
         warn.append("'제공받은 것' 칸이 비어 표시 문구에 '서비스'로 들어가요 — 실제로 받은 것을 적어 주세요")
-    if info.get("분야") == "맛집" and has_place(info) and not place_of(info):
+    if area(info) in PLACES and has_place(info) and not place_of(info):
         warn.append("주소 칸이 비어 있어요. 넣으면 글 끝에 위치와 네이버 지도 링크가 들어가요 — 정보 칸에서 주소를 넣어 주세요")
     if info.get("유형") == "쿠팡" and not draft["link"]:
         warn.append("쿠팡 링크 칸이 비어 있어요")

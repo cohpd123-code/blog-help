@@ -1,0 +1,161 @@
+/* 디자인 개편 V01 「모눈 노트와 마스킹테이프」 (디자인개편안_V01.md)
+   index.html 의 기본 스타일 위에 덮어쓴다. 기능·버튼 글자는 그대로, 보이는 모습만 바꾼다.
+   바탕 = 옅은 모눈, 내용 = 흰 종이, 개성 = 테이프 한 가지(색 = 글 종류). 채운 검은 버튼은 지금 누를 것만. */
+:root{
+  --kraft:#F3F4F1; --kraft-2:#ECEEE9; --kraft-ink:#575D64;
+  --paper:#fff; --paper-2:#F6F7F4; --ink:#16181B; --ink-2:#3A3E44; --ink-3:#575D64; --line:#D5D8D2;
+  --rule:#E2E4DF; --hair:#E2E4DF;
+  --exp:#B8441F; --prod:#2F5E9E; --cp:#8A6A00; --own:#2F6B4F; --warn:#C2321F; --ok:#1F7A45; --mark:#FFE38A;
+  --r:12px; --r2:18px; --edge:0 1px 2px rgba(22,24,27,.05),0 6px 18px rgba(22,24,27,.05);
+  --grid:linear-gradient(rgba(20,24,22,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(20,24,22,.045) 1px,transparent 1px);
+}
+/* 테이프 색 (글 종류·채널) */
+.t-exp{--tp:#F4A587} .t-prod{--tp:#A9C8F2} .t-cp{--tp:#F2DA6E} .t-own{--tp:#A6DBC3}
+.t-sample{--tp:#E2E4DF} .t-warn{--tp:#F7C4B9;--tc:var(--warn)}
+.t-blog{--tp:#A6DBC3} .t-ig{--tp:#F4B6CF} .t-both{--tp:#CDBEF0}
+
+html,body{background-color:var(--kraft)}
+body{background-image:var(--grid);background-size:16px 16px}
+::selection{background:#FBE3D9;color:var(--ink)}
+
+/* 머리줄: 검은 띠 → 밝은 바탕 */
+.bar{background:rgba(243,244,241,.96);color:var(--ink);border-bottom:1px solid var(--rule)}
+.brand{display:inline-flex;align-items:center;gap:8px}
+.brand::before{content:"";width:28px;height:28px;border-radius:8px;flex:none;background:#B8441F url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M12 27V14l8 8 8-8v13' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% no-repeat}
+.brand small,.bar-title small{color:var(--ink-3)}
+.icon:hover{background:rgba(22,24,27,.06)}
+.bar .help{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:var(--r)}
+.bar .help:hover{background:var(--paper-2)}
+.bar .ship-btn{background:var(--ink);color:#fff;border-color:var(--ink)}
+.bar .ship-btn:hover{background:#2c2f34}
+
+/* 버튼 */
+.btn{border:1px solid var(--line);border-radius:var(--r);transition:transform .15s var(--ease),background .15s,border-color .15s}
+.btn:hover{border-color:#B9BDB6}
+.btn.primary{border-color:var(--ink)}
+.btn.primary:hover{background:#2c2f34}
+.btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+/* 테이프: 기본 .band 는 제목에 붙인 테이프 한 조각 */
+.band{width:fit-content;margin:16px 16px 4px;padding:4px 12px 5px;background:var(--tp,#E2E4DF);color:var(--ink);font-weight:800;letter-spacing:0;transform:rotate(-1.2deg);
+  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.22) 0 2px,transparent 2px 7px);
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 4px,#000 calc(100% - 4px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 4px,#000 calc(100% - 4px),transparent)}
+dialog .band{font-size:16px;padding:5px 14px 6px;margin:18px 16px 6px}
+.warns .band{margin:14px 16px 6px}
+
+/* 목록 카드 (예전 송장) */
+.side-body{gap:14px}
+.waybill{border:1px solid var(--rule);border-radius:var(--r2);box-shadow:var(--edge)}
+.waybill.sel{outline:2px solid var(--ink);outline-offset:2px}
+.waybill .band{width:auto;margin:0;padding:14px 14px 4px;background:none;transform:none;-webkit-mask-image:none;mask-image:none;align-items:center;font-size:13px}
+.waybill .band>span:first-child{padding:3px 10px 4px;background:var(--tp);transform:rotate(-1.5deg);
+  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.22) 0 2px,transparent 2px 7px);
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 4px,#000 calc(100% - 4px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 4px,#000 calc(100% - 4px),transparent)}
+.waybill .band .no{color:var(--ink-3);opacity:1}
+.cells{border-bottom:0}
+.cell .v{font-size:16px}
+.cell+.cell{border-left:0}
+.waybill .track{padding:6px 14px 14px}
+.dday{background:none;color:var(--warn);font-size:13px;padding:0}
+.dday.late{background:var(--warn);color:#fff;outline:0;padding:1px 8px;border-radius:6px}
+.sample{opacity:1}
+.sample-how{border-top:1px solid var(--rule)}
+.backup{border-top:1px solid var(--rule)}
+
+/* 단계: 끝난 단계 실선 · 지금 단계 테이프 · 남은 단계 점선 (색을 몰라도 모양으로 읽힘) */
+.track{gap:4px}
+.track li{font-size:12px}
+.track li+li::before{display:none}
+.track i{width:100%;height:4px;margin:0 0 6px;border:1.5px dashed #9AA0A6;border-radius:2px;background:transparent;box-sizing:border-box}
+.track li.done i{background:var(--ink);border:0}
+.track li.now i{height:8px;margin-top:-2px;margin-bottom:4px;border:0;border-radius:3px;background:var(--tp,#F4A587);box-shadow:none}
+.track.running li.now i{background:repeating-linear-gradient(90deg,var(--tp,#F4A587) 0 10px,#fff8 10px 14px);background-size:28px 8px;animation:march .6s linear infinite}
+.flow{height:4px!important;border-radius:2px;background:repeating-linear-gradient(90deg,#B8441F 0 10px,#FBE3D9 10px 14px);background-size:28px 4px;animation:march .6s linear infinite}
+@keyframes march{to{background-position:28px 0}}
+@media (prefers-reduced-motion:reduce){.track.running li.now i,.flow{animation:none}}
+
+/* 글 화면 머리: 흰 띠 → 바탕 위, 탭은 나눔 단추 */
+.post-head{background:transparent;border-bottom:0}
+.post-head .track{padding:16px 16px 6px}
+.tabs{width:calc(100% - 32px);max-width:688px;margin:4px auto 0;padding:4px;gap:0;background:#E7E9E4;border-radius:var(--r)}
+.tabs button{min-height:40px;border:0;border-radius:9px;color:var(--ink-3);font-weight:600}
+.tabs button[aria-selected=true]{background:#fff;color:var(--ink);font-weight:800;box-shadow:0 1px 3px rgba(22,24,27,.12)}
+
+/* 종이 칸 */
+.sheet{border:1px solid var(--rule);border-radius:var(--r2);box-shadow:var(--edge)}
+.sheet>h2{border-bottom:1px solid var(--rule)}
+.qa{border-top:1px solid var(--rule)}
+
+/* 칩 (느낀 점 체크) */
+.tick{border-radius:999px;border:1px solid var(--line);padding:6px 14px 6px 10px}
+.tick .box{border-radius:50%;border-color:var(--line)}
+.tick:has(input:checked){background:var(--ink);color:#fff;border-color:var(--ink);box-shadow:none}
+.tick:has(input:checked) .box{background:#fff;border-color:#fff}
+.tick:has(input:checked) .box svg{stroke:var(--ink)}
+
+/* 글 종류·채널 고르기 */
+.type{border:1px solid var(--rule);border-radius:16px;padding:12px 12px 2px}
+.type .band{margin:0;padding:3px 8px 4px;font-size:13px;white-space:nowrap;max-width:100%}
+.chans .band{font-size:12px}
+.type:not(:has(:checked)) .band{background-color:var(--tp);color:var(--ink)}
+.type span.d{padding:8px 2px 10px}
+.type:has(input:checked){border:2px solid var(--ink);outline:0;padding:11px 11px 1px}
+.type:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+
+/* 입력칸 */
+.field input,textarea,.ask input,.ship .url input{border:1px solid var(--line);border-radius:var(--r)}
+.field input:focus,textarea:focus,.ask input:focus{border-color:var(--ink);box-shadow:0 0 0 3px rgba(22,24,27,.08)}
+::placeholder{color:#7A8087}
+
+/* 사진: 맨 앞 사진 = 대표 사진 */
+.ph{border:0;border-radius:var(--r);box-shadow:inset 0 0 0 1px rgba(22,24,27,.06)}
+.ph .n{border-radius:6px;background:rgba(255,255,255,.92);color:var(--ink)}
+.photos>.ph:not(.add):first-child{outline:2px solid var(--ink);outline-offset:2px}
+.photos>.ph:not(.add):first-child::after{content:"대표";position:absolute;right:4px;top:4px;padding:1px 7px;border-radius:6px;background:#F4A587;color:var(--ink);font-size:11px;font-weight:800}
+.ph.sel{outline:2.5px solid #B8441F;outline-offset:2px}
+.ph.add{border:1.5px dashed #9AA0A6;background:#fff;box-shadow:none}
+
+/* 알림 상자 */
+.warns li{border-top:1px solid var(--rule)}
+.warns li .box{border-radius:50%;width:10px;height:10px;margin-top:7px;border:0;background:var(--warn)}
+.warns .all{border-top:1px solid var(--rule);background:var(--paper-2)}
+.okbox{border:1px solid #B5DCC3;background:#EEF8F1;border-radius:14px;box-shadow:none}
+.errbox{border:1px solid #F3C2B8;background:#FDECE8;color:#8E2213;border-radius:14px}
+.notebox{border:1px solid #EBD28A;background:#FFF6DD;color:#5C4400;border-radius:14px}
+
+/* 초안 (네이버 본문처럼) */
+.paper{border:1px solid var(--rule);border-radius:var(--r2);box-shadow:var(--edge)}
+.notice{border:0;background:#F3F4F1;border-radius:10px}
+.blk{border-radius:10px}
+.blk.sel{outline:2px solid var(--ink)}
+.blk img,.blk video{border-radius:10px}
+.blk mark{background:#FDECE8;color:#8E2213;border-bottom:2px solid var(--warn)}
+.gone{border-radius:10px}
+.tags{color:#2F5E9E}
+.caption{border-top:1px solid var(--rule)}
+
+/* 아래 고정 바 */
+.dock{background:rgba(243,244,241,.97);border-top:1px solid var(--rule)}
+@media (min-width:960px){
+  #side{background:var(--kraft-2);border-right:1px solid var(--rule)}
+  .dock{border:1px solid var(--rule);border-bottom:0;border-radius:var(--r2) var(--r2) 0 0}
+}
+.quick .btn{border-radius:999px;border-color:var(--line);background:#fff}
+
+/* 옮기기·인스타 창 */
+dialog{border:0;border-radius:22px;box-shadow:0 24px 60px rgba(22,24,27,.25)}
+dialog::backdrop{background:rgba(22,24,27,.45)}
+.ship li{border-bottom:1px solid var(--rule)}
+.ship li::before{border:1.5px dashed #9AA0A6;color:var(--ink-3)}
+.ship li.did::before{border:0}
+.strip figure{border:0;border-radius:8px}
+.strip span{border-radius:4px}
+.ship .title{border-radius:10px}
+
+/* 따라하기·로그인·알림 */
+.coach-ring{border-radius:14px}
+.coach{border:0;border-radius:18px;box-shadow:0 18px 48px rgba(22,24,27,.25)}
+#login{background-color:var(--kraft);background-image:var(--grid);background-size:16px 16px}
+#login .sheet{border-radius:20px;box-shadow:0 8px 24px rgba(22,24,27,.06)}
+#toast{border-radius:12px}
+.reel-cv{box-shadow:0 8px 24px rgba(22,24,27,.18)}
