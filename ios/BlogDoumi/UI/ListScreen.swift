@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 @MainActor struct ListScreen: View {
     @EnvironmentObject var store: Store
+    @ScaledMetric private var bottomRoom: CGFloat = 88   // 아래 고정 [새 글] 높이만큼 (글씨가 커지면 같이 커짐)
     @State private var importing = false
     @State private var serverAsk = false
     @State private var serverText = ""
@@ -57,6 +58,7 @@ import UniformTypeIdentifiers
             .background(Theme.bg.ignoresSafeArea())
         } else {
             PostList { askServer() }
+                .contentMargins(.bottom, bottomRoom, for: .scrollContent)   // 마지막 카드가 [새 글] 버튼에 가려지지 않게
         }
     }
 
@@ -384,6 +386,8 @@ struct ListCard<Buttons: View>: View {
         self.buttons = buttons()
     }
 
+    private var tinted: Bool { bg != Theme.card }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
@@ -391,7 +395,8 @@ struct ListCard<Buttons: View>: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: title).font(.headline).fixedSize(horizontal: false, vertical: true)
                     ForEach(lines.indices, id: \.self) { i in
-                        Text(verbatim: lines[i]).font(.subheadline).foregroundStyle(.secondary)
+                        // 색 바탕 카드(노란 만료 카드)는 회색 글자가 어두운 화면에서 묻혀서 본문 색으로
+                        Text(verbatim: lines[i]).font(.subheadline).foregroundStyle(tinted ? Color.primary : Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -399,7 +404,7 @@ struct ListCard<Buttons: View>: View {
             .accessibilityElement(children: .combine)
             Flow(spacing: 12) { buttons }
             if !foot.isEmpty {
-                Text(verbatim: foot).font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: foot).font(.footnote).foregroundStyle(tinted ? Color.primary : Color.secondary)
             }
         }
         .padding(16)

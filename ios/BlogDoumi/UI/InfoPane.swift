@@ -100,16 +100,21 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
 
     private var addCell: some View {
         Button { store.pick() } label: {
-            VStack(spacing: 4) {
-                Image(systemName: "plus").font(.title3)
-                Text("추가").font(.footnote.weight(.semibold))
-            }
-            .foregroundStyle(Theme.ink)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(1, contentMode: .fit)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+            // 사진 칸과 같은 방식(색 + aspectRatio)으로 그려야 칸 너비만큼 정사각형이 된다 (글자 크기로 줄어들지 않게)
+            Theme.card
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    VStack(spacing: 4) {
+                        Image(systemName: "plus").font(.title3)
+                        Text("추가").font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(Theme.ink)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("사진·영상 추가")

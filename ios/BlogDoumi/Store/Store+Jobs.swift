@@ -80,7 +80,9 @@ extension Store {
             shipOpen = true
             pieceOpen = true
         }
-        if env["SHOT_SET"] != nil, let id = curID { edit(id) { $0.openFields = true } }   // 정보 탭 '올릴 곳·글 종류·세부 칸' 펼침
+        if env["SHOT_SET"] != nil, curID != nil {   // 정보 탭 '올릴 곳·글 종류·세부 칸' 펼치고 그리로 스크롤 (화면이 뜬 뒤라야 스크롤됨)
+            Task { try? await Task.sleep(nanoseconds: 800_000_000); self.openSet() }
+        }   // 정보 탭 '올릴 곳·글 종류·세부 칸' 펼침
         if env["SHOT_UPDATE"] != nil {   // 업데이트 카드 견본
             update = AppUpdate(build: 99, name: "3.5", notes: ["글을 지워도 8초 안에 되돌릴 수 있어요", "초안이 다 되면 알림으로 알려 드려요", "서버 연결 안내를 쉽게 바꿨어요"])
         }
@@ -211,7 +213,7 @@ extension Store {
             } catch {
                 let f = error as? API.Fail
                 let status = f?.status ?? 0
-                if status == 401 { needLogin = true; return }   // 로그인 뒤 다시 poll
+                if status == 401 { if !shooting { needLogin = true }; return }   // 로그인 뒤 다시 poll
                 if status == 200 {   // 응답은 왔는데 모양이 다름 → 15분 기다리지 않고 바로 알림 (웹과 같음)
                     out = .fail(f?.message ?? API.statusMessage(200))
                 } else if status == 404, let rq = reqs[id], !rq.tried {   // 서버가 다시 켜져 작업이 사라짐 → 한 번만 다시 요청

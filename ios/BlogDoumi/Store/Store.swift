@@ -132,7 +132,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     func failMsg(_ e: Error) -> String {   // 서버명세 1.1 문구. 401 이면 로그인 화면
         guard let f = e as? API.Fail else { return "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요." }
-        if f.status == 401 { needLogin = true }
+        if f.status == 401 && !shooting { needLogin = true }   // 촬영 모드는 서버 없이 찍으니 로그인 화면으로 가지 않게
         return f.message
     }
 

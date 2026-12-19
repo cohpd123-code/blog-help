@@ -440,7 +440,9 @@ private struct ShipWarnLines: View {
             ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "발행한 뒤 글 주소를 복사해 와요.") + keep)
             field
             Flow(spacing: 8) {
-                ShipSheet.act("주소 저장", icon: nil, strong: false) { store.saveUrl(Rules.jsTrim(text)) }
+                // 앞 단계가 다 끝났으면 지금 할 일 = 주소 저장 (릴스는 인스타를 연결했으면 ③ [확인하고 바로 올리기]가 주 버튼)
+                let now: Bool = post.url.isEmpty && post.savedPhotos && post.copiedText && (reels ? !store.igOn : post.titleCopied)
+                ShipSheet.act("주소 저장", icon: nil, strong: now) { store.saveUrl(Rules.jsTrim(text)) }
                 if let label = siteLabel {
                     ShipSheet.act(label, icon: "arrow.up.right.square", strong: true) { store.submit() }
                 }
