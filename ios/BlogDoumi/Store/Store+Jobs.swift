@@ -82,10 +82,11 @@ extension Store {
             pollAll()
         } catch {
             slow.cancel()
+            if toast?.text.hasPrefix("서버를") == true { toast = nil }   // '깨우는 중' 안내가 실패 뒤에 남지 않게
             serverDown = (error as? API.Fail)?.status != 401
             if let f = error as? API.Fail, f.status == 401 {
                 needLogin = true
-            } else {
+            } else if curID != nil {   // 목록에는 맨 위 안내 줄이 같은 말을 하므로 글 화면에서만 (중복·겹침 방지)
                 show("서버에 연결하지 못했어요. 인터넷과 목록 오른쪽 위 ⋯ 메뉴의 [서버 주소]를 확인해 주세요", 8000)
             }
         }
