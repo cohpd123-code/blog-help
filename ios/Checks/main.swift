@@ -165,7 +165,7 @@ do {
         check(extra.isEmpty, "실패: 다시 쓴 글 '\(id)' 에 모르는 키가 남았어요: \(extra.sorted())")
         let info = (row["info"] as? [String: Any]) ?? [:]
         for (k, v) in info {
-            check(k == "느낌칩" ? (v is [Any]) : (v is String), "실패: 다시 쓴 글 '\(id)' 의 info.\(k) 형이 틀렸어요")
+            check(k == "느낌칩" ? (v is [Any]) : k == "답" ? (v is [String: Any]) : (v is String), "실패: 다시 쓴 글 '\(id)' 의 info.\(k) 형이 틀렸어요")
         }
         guard let orig = webByID[id] else { fails.append("실패: 다시 쓴 글 '\(id)' 이 원본에 없어요"); continue }
         let oInfo = (orig["info"] as? [String: Any]) ?? [:]
