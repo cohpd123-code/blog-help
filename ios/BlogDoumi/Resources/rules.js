@@ -241,7 +241,8 @@ function syncTake(local, row) {   // 서버 글로 바꾸기: 사진 목록·순
   const keep = {}, old = {};
   if (local) { for (const k of SYNC_SKIP) if (local[k] !== undefined) keep[k] = local[k]; for (const m of local.media || []) old[m.id] = m; }
   const post = { ...row.data, ...keep, id: row.id, syncRev: row.rev, syncDirty: false };
-  post.media = (row.data.media || []).map(m => ({ ...(old[m.id] || {}), ...m }));
+  const pick = m => Object.fromEntries(MEDIA_KEEP.filter(k => m[k] !== undefined).map(k => [k, m[k]]));   // 받은 사진 칸은 정해진 것만 (보안 점검 7)
+  post.media = (Array.isArray(row.data.media) ? row.data.media : []).filter(m => m && /^[\w-]{1,64}$/.test(m.id)).map(m => ({ ...(old[m.id] || {}), ...pick(m) }));
   post.syncSig = syncSig(post);
   return post;
 }

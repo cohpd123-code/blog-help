@@ -51,7 +51,7 @@ extension Store {
     func igReview() {
         guard reelProgress == nil, igMsg == nil, let p = cur, let d = p.draft else { return }
         if let v = igVideo, igDraft == d, FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
-        let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }
+        let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }
         let music: URL? = Music.url(Music.of(p))
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0

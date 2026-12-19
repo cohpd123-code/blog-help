@@ -8,7 +8,13 @@ enum API {
     struct Fail: Error {
         let status: Int
         let message: String
+        var syncURL: String? = nil   // 401 본문의 sync {url, key} (수파베이스 로그인 화면을 띄울 때)
+        var syncKey: String? = nil
+        var reason: String? = nil    // 401 본문의 reason ("pending" = 가입 승인 대기)
     }
+
+    /// 수파베이스 로그인 표 (Store+Sync.swift 가 넣는다). 승인 회원이면 서버 비밀번호 없이 통과 (웹 api() 의 Authorization)
+    static var bearer: (@Sendable () async -> String)? = nil
 
     static var base: URL { URL(string: baseString) ?? URL(string: defaultBase)! }
 
@@ -98,6 +104,10 @@ enum API {
         if let cookie = Keychain.read("session"), !cookie.isEmpty {
             req.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
+        if let get = bearer {
+            let tok = await get()
+            if !tok.isEmpty { req.setValue("Bearer " + tok, forHTTPHeaderField: "Authorization") }
+        }
         let pair: (Data, URLResponse)
         do {
             pair = try await session.data(for: req)
@@ -110,7 +120,12 @@ enum API {
         let status = http.statusCode
         let obj = ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
         let err = (obj["error"] as? String) ?? ""
-        if status == 401 && err == "login" { throw Fail(status: 401, message: "비밀번호를 넣어 주세요") }
+        if status == 401 && err == "login" {
+            let sync = obj["sync"] as? [String: Any]
+            let reason = obj["reason"] as? String
+            let msg = reason == "pending" ? "관리자가 가입을 승인하면 쓸 수 있어요" : sync != nil ? "로그인해 주세요" : "비밀번호를 넣어 주세요"
+            throw Fail(status: 401, message: msg, syncURL: sync?["url"] as? String, syncKey: sync?["key"] as? String, reason: reason)
+        }
         if !(200...299).contains(status) {
             throw Fail(status: status, message: err.isEmpty ? statusMessage(status) : err)
         }

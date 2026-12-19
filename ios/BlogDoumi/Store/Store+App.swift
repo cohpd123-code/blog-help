@@ -101,7 +101,10 @@ extension Store {
         let s = self
         m.pathUpdateHandler = { path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor in if s.serverDown { s.reconnect() } }
+            Task { @MainActor in
+                if s.serverDown { s.reconnect() }
+                if s.canSync { s.syncNow() }   // 인터넷이 다시 연결되면 맞추기
+            }
         }
         m.start(queue: DispatchQueue(label: "blogdoumi.net"))
         netMonitor = m
@@ -254,7 +257,7 @@ extension Store {
         guard let p = cur, let d = p.draft else { return }
         stepFail["cover"] = nil
         let firstID: String? = Rules.usedMedia(d).first?.file
-        let first: MediaItem? = firstID.flatMap { f in p.media.first { $0.id == f } } ?? p.media.first
+        let first: MediaItem? = (firstID.flatMap { f in p.media.first { $0.id == f } } ?? p.media.first)?.local
         let reels = d.isReels, ad = !(d.ad ?? "").isEmpty, title = d.title
         let name = nameOf(p) + "_표지.jpg"
         Task {
@@ -282,7 +285,7 @@ extension Store {
     // ---------- 얼굴 흐리게 (사진만) ----------
     /// 얼굴 부분만 모자이크한 새 JPG 로 바꾼다. 원본 파일은 지우지 않고 남긴다
     func blurFaces(_ mid: String) {
-        guard let id = curID, let m = post(id)?.media.first(where: { $0.id == mid }), m.kind == "사진" else { return }
+        guard let id = curID, let m = post(id)?.media.first(where: { $0.id == mid }), m.kind == "사진", !m.file.isEmpty else { return }
         if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
         show("얼굴을 찾는 중…", 20000)
         let src: URL = Disk.url(m.file)
@@ -299,6 +302,8 @@ extension Store {
             }
             var nm = m
             nm.file = rel
+            nm.remote = nil   // 흐린 사진을 내 계정에도 다시 올린다
+            nm.th = nil
             if let t = try? await MediaTools.jpeg(nm, side: 360, q: 0.72), let tr = try? Disk.writeThumb(t, id: tag) { nm.thumb = tr }
             let fixed = nm
             self.edit(id) { q in

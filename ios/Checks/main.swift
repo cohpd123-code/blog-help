@@ -646,6 +646,56 @@ same(st2["reels"]?["첫장면"], "첫 장면을 더 강하게", "실패: 말투 
 check(Rules.QUICK_REELS.contains("첫 장면을 더 강하게"), "실패: QUICK_REELS '첫 장면을 더 강하게'")
 same(Rules.TIPS.map { $0.id }, ["new", "chan", "type", "drop", "photos", "guide", "feel", "cal", "draft", "warns", "blk", "ask", "ship", "shipSteps"], "실패: TIPS 순서 (웹 TIPS 와 같게)")
 
+// ---------- 기기 간 동기화 golden: rules.js 의 syncData·syncSig·syncMerge·syncConflict 를 앱과 같은 입구(RulesJS.rawJSON)로 ----------
+// JSON 비교 (키 순서 무시: NSDictionary 비교)
+func anyJSON(_ s: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(s.utf8), options: [.fragmentsAllowed]) }
+if let sy = expTop["sync"] as? [String: Any], let cases = sy["cases"] as? [[String: Any]], !cases.isEmpty {
+    for (k, c) in cases.enumerated() {
+        let fn = (c["fn"] as? String) ?? ""
+        guard !fn.isEmpty, let args = c["args"], let ad = try? JSONSerialization.data(withJSONObject: args, options: [.fragmentsAllowed]) else {
+            fails.append("실패: sync.cases[\(k)] 모양이 달라요 (fn·args)"); continue
+        }
+        let got: Any? = RulesJS.rawJSON(fn, String(decoding: ad, as: UTF8.self)).flatMap { anyJSON($0) }
+        let want: Any = c["want"] ?? NSNull()
+        let same1: Bool = (got as? NSObject).map { $0.isEqual(want) } ?? false
+        check(same1, "실패: sync.cases[\(k)] \(fn) 결과가 웹과 달라요")
+    }
+} else {
+    fails.append("실패: expected.json 에 sync.cases 가 없어요 (tools\\golden.bat 다시 실행)")
+}
+// 앱 모델의 동기화 칸: 없으면 키 없음, 있으면 백업 왕복에선 빠지고 불러온 글은 '보낼 글'(syncDirty) + 기기 판 번호
+check(encoded(post("ns"))["syncRev"] == nil && encoded(post("ns"))["syncDirty"] == nil && encoded(post("ns"))["syncSig"] == nil, "실패: 동기화 칸이 없는데 써졌어요")
+var syp = post("sync-bk")
+syp.updated = 5
+syp.syncRev = 3; syp.syncDirty = false; syp.syncSig = "x"
+syp.media = [MediaItem(id: "m1", name: "a.jpg", kind: "사진", t: "2026:12:20 12:00:00", file: "media/m1.jpg", thumb: "thumbs/m1.jpg", remote: true, th: true)]
+let spRow = encoded(syp)
+check((spRow["syncRev"] as? NSNumber)?.intValue == 3 && spRow["syncSig"] as? String == "x", "실패: 동기화 칸 쓰기 (syncRev·syncSig)")
+let spBack = (try? JSONEncoder().encode(syp)).flatMap { try? JSONDecoder().decode(Post.self, from: $0) }
+same(spBack, syp, "실패: 동기화 칸·사진 remote·th 저장·읽기")
+let spBk = (try? Backup.make([syp])).flatMap { try? Backup.merge($0, into: []) }?.posts.first
+same(spBk?.syncDirty, true, "실패: 불러온 글은 내 계정에 다시 보낼 글 (syncDirty)")
+same(spBk?.syncRev, 0, "실패: 기기에 없던 글을 불러오면 syncRev 0")
+same(spBk?.syncSig, nil, "실패: 백업 파일에 syncSig 가 남았어요")
+var spDev = post("sync-bk")
+spDev.syncRev = 7
+let spOld = (try? Backup.make([syp])).flatMap { try? Backup.merge($0, into: [spDev]) }?.posts.first
+same(spOld?.syncRev, 7, "실패: 기기에 있던 글을 불러오면 그 글의 syncRev 를 지킴")
+// 같은 글을 앱 모델로 한 번 더 왕복해도 syncSig 가 같아야 '고친 글'로 오해하지 않는다
+let sig1: String? = RulesJS.call("syncSig", [syp])
+let sig2: String? = spBack.flatMap { RulesJS.call("syncSig", [$0]) }
+check(sig1 != nil && sig1 == sig2, "실패: 앱 모델 왕복 뒤 syncSig 가 달라요")
+let spData: String = RulesJS.raw("syncData", [syp]) ?? ""
+check(!spData.contains("thumbs/") && !spData.contains("media/m1") && !spData.contains("syncRev"), "실패: syncData 에 기기 경로·동기화 칸이 들어갔어요")
+// 보관함 경로에 쓰는 사진 id (웹 /^[\w-]{1,64}$/)
+check(MediaItem.safeID("mk1a2b3c4d") && MediaItem.safeID("a_b-C9"), "실패: safeID 정상 id")
+check(!MediaItem.safeID("../x") && !MediaItem.safeID("a/b") && !MediaItem.safeID("") && !MediaItem.safeID(String(repeating: "a", count: 65)), "실패: safeID 이상한 id 를 받아들였어요")
+// 기기에 원본이 없으면 썸네일로 대신 (영상도 사진으로)
+let lv = MediaItem(id: "v1", name: "v.mp4", kind: "영상", t: "", file: "", thumb: "thumbs/v1.jpg")
+same(lv.local?.file, "thumbs/v1.jpg", "실패: local — 원본 없으면 썸네일")
+same(lv.local?.kind, "사진", "실패: local — 썸네일은 사진으로")
+same(MediaItem(id: "v2", name: "v.mp4", kind: "영상", t: "", file: "", thumb: nil).local, nil, "실패: local — 둘 다 없으면 nil")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

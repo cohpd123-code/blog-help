@@ -9,6 +9,14 @@ import SwiftUI
     @FocusState private var focused: Bool
 
     var body: some View {
+        if store.cloud.conf != nil {   // 동기화 회원제 서버: 이메일 로그인·가입·승인 대기 (서버 비밀번호는 접힌 칸에, 관리자 비상용)
+            AccountSheet(forced: true)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             if contrast != .increased { Grid16().ignoresSafeArea() }
@@ -52,25 +60,15 @@ import SwiftUI
     }
 }
 
-// 로고: 주황 둥근 사각형(두 모드 고정) + 흰 'M' 선 (웹 .brand::before, 40 칸 기준 경로 M12 27V14l8 8 8-8v13)
+// 로고: 앱 아이콘과 같은 MNK 말풍선 (Assets BrandMark, 원본 작업함/아이콘/MNK)
 private struct Logo: View {
     let size: CGFloat
 
     var body: some View {
-        let k: CGFloat = size / 40
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(Theme.logo)
+        Image("BrandMark")
+            .resizable()
+            .interpolation(.high)
             .frame(width: size, height: size)
-            .overlay {
-                Path { p in
-                    p.move(to: CGPoint(x: 12 * k, y: 27 * k))
-                    p.addLine(to: CGPoint(x: 12 * k, y: 14 * k))
-                    p.addLine(to: CGPoint(x: 20 * k, y: 22 * k))
-                    p.addLine(to: CGPoint(x: 28 * k, y: 14 * k))
-                    p.addLine(to: CGPoint(x: 28 * k, y: 27 * k))
-                }
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 3.4 * k, lineCap: .round, lineJoin: .round))
-            }
             .accessibilityHidden(true)
     }
 }

@@ -63,7 +63,9 @@ private func fieldInfo(_ k: String) -> (label: String, hint: String) {
         return Button { store.msel(i) } label: {
             Theme.fill
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { FileImage(rel: thumb, maxSide: 360) }
+                .overlay {
+                    if m.file.isEmpty { GoneBox(m: m, small: true) } else { FileImage(rel: thumb, maxSide: 360) }   // 다른 기기에서 넣은 사진 (동기화)
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .opacity(on ? 0.6 : 1)
                 .overlay(alignment: .topLeading) { NumberBadge(n: i + 1) }

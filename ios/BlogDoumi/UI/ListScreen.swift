@@ -62,6 +62,7 @@ import UniformTypeIdentifiers
         if store.posts.isEmpty && store.bin.isEmpty {
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
+                    if store.syncShown { SyncLineRow() }
                     TopCards()
                     if store.serverDown { ServerDownCard { askServer() } }
                 }
@@ -96,6 +97,11 @@ import UniformTypeIdentifiers
             }
             .accessibilityLabel("도움말")
             Menu {
+                if store.cloud.conf != nil {   // 동기화 정보가 없으면 숨김 (웹 acctBtns)
+                    Button { store.openAccount() } label: {
+                        Label(store.cloud.auth == nil ? "로그인·가입" : "내 계정", systemImage: "icloud")
+                    }
+                }
                 Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
                     .disabled(store.posts.isEmpty)
                 Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
@@ -205,6 +211,7 @@ import UniformTypeIdentifiers
         let sel: Binding<Set<String>>? = editing ? $picked : nil
         List(selection: sel) {
             if !editing {
+                if store.syncShown { Section { SyncLineRow() } }   // ☁️ 동기화됨 · 방금 (웹 syncLine)
                 if store.update != nil || store.expireDays != nil || store.serverDown || store.tooOld {
                     Section {
                         VStack(spacing: 12) {
@@ -476,7 +483,7 @@ private struct FoldHeader: View {
         let bg: Color? = stale ? Color.yellow.opacity(0.18) : nil
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text("글은 이 폰에만 있어요. 일주일마다 '파일' 앱(나의 iPhone › 먹놀키)에도 자동으로 저장하지만, 앱을 지우면 함께 지워져요. 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.")
+                Text(store.storeHint)   // 동기화 중이면 '내 계정에도 보관돼…' (웹 storeHint)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(lastLine).font(.footnote).foregroundStyle(stale ? Color.primary : Color.secondary)

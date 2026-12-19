@@ -28,8 +28,30 @@ struct MediaItem: Codable, Equatable, Identifiable {
     var t: String             // "YYYY:MM:DD HH:MM:SS"
     var file: String          // "media/<id>.<확장자>" (루트 기준 상대 경로)
     var thumb: String?        // "thumbs/<id>.jpg" 또는 nil
+    // 기기 간 동기화 (Store+Sync.swift, 웹 sync.js). nil = 키 없음
+    var remote: Bool? = nil   // 줄인 사진을 내 계정 보관함 <계정id>/<id>.jpg 에 올림
+    var th: Bool? = nil       // 썸네일을 <계정id>/<id>_t.jpg 에 올림
+    var w: Double? = nil      // 웹이 적는 사진 크기 (받은 값을 그대로 지킨다)
+    var h: Double? = nil
+    var gone: Bool? = nil     // 보관함에서도 지워짐 → 썸네일만 (기기 전용)
+    var noUp: Bool? = nil     // 못 읽는 사진이라 이 기기에만 (기기 전용)
 
-    enum CodingKeys: String, CodingKey { case id, name, kind, t, file, thumb }
+    enum CodingKeys: String, CodingKey { case id, name, kind, t, file, thumb, remote, th, w, h, gone, noUp }
+
+    /// 이 기기에 원본 파일이 없으면(다른 기기에서 넣은 사진·영상) 썸네일을 사진으로 대신 쓴다. 둘 다 없으면 nil
+    var local: MediaItem? {
+        if !file.isEmpty { return self }
+        guard let t = thumb, !t.isEmpty else { return nil }
+        var m = self
+        m.kind = "사진"
+        m.file = t
+        return m
+    }
+
+    /// 보관함 경로에 써도 되는 사진 id 인가 (웹 rules.js 와 같은 /^[\w-]{1,64}$/)
+    static func safeID(_ id: String) -> Bool {
+        id.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil
+    }
 }
 
 struct Job: Codable, Equatable {
@@ -111,11 +133,16 @@ struct Post: Codable, Equatable, Identifiable {
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
     var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
     var trashed: Int?         // 휴지통에 넣은 시각 ms (웹 p.trashed, 키 없음 = 휴지통 아님). 2일 지나면 지움
+    // 기기 간 동기화 (웹 sync.js, 기기 전용 칸 = rules.js SYNC_SKIP). nil = 키 없음
+    var syncRev: Int? = nil       // 서버 판 번호 (0·nil = 아직 안 올림)
+    var syncDirty: Bool? = nil    // 안 보낸 수정이 있음
+    var syncSig: String? = nil    // 마지막으로 맞춘 내용 (rules.js syncSig)
 
     enum CodingKeys: String, CodingKey {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
         case attached, stats, after, igPosted, music, igJob, trashed
+        case syncRev, syncDirty, syncSig
     }
 }
 
@@ -190,6 +217,12 @@ extension MediaItem {
         t = c.soft(String.self, .t) ?? ""
         file = c.soft(String.self, .file) ?? ""
         thumb = c.soft(String.self, .thumb)
+        remote = c.soft(Bool.self, .remote)
+        th = c.soft(Bool.self, .th)
+        w = c.soft(Double.self, .w)
+        h = c.soft(Double.self, .h)
+        gone = c.soft(Bool.self, .gone)
+        noUp = c.soft(Bool.self, .noUp)
     }
 }
 
@@ -298,6 +331,9 @@ extension Post {
         music = c.soft(String.self, .music)
         igJob = c.soft(IgJob.self, .igJob)
         trashed = c.softInt(.trashed)
+        syncRev = c.softInt(.syncRev)
+        syncDirty = c.soft(Bool.self, .syncDirty)
+        syncSig = c.soft(String.self, .syncSig)
     }
 }
 

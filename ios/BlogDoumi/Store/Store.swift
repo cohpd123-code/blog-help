@@ -79,6 +79,12 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     var lastUpdateCheck: Date? = nil
     var netMonitor: NWPathMonitor? = nil
     var binTask: Task<Void, Never>? = nil
+    // 기기 간 동기화·회원 (Store+Sync.swift, 웹 sync.js)
+    @Published var cloud = Cloud()
+    var syncTask: Task<Void, Never>? = nil     // 맞추기는 한 번에 하나
+    var syncAgain = false                      // 도는 중에 또 부르면 끝난 뒤 한 번 더
+    var pushTask: Task<Void, Never>? = nil     // 저장 3초 뒤 맞추기 (연속 저장은 묶음)
+    var tokTask: Task<String, Never>? = nil    // 로그인 표 새로 받기 (한 번에 하나)
 
     // 내부 상태 (Store+Jobs 도 씀)
     var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
@@ -116,6 +122,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         saveTasks[id] = nil
         guard let i = posts.firstIndex(where: { $0.id == id }) else { return }
         posts[i].updated = nowMs
+        syncMark(&posts[i])   // 기기 간 동기화: 내용이 바뀌었으면 3초 뒤 내 계정으로 (Store+Sync.swift)
         do { try Disk.write(posts[i]) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000) }
     }
 
@@ -145,7 +152,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     func failMsg(_ e: Error) -> String {   // 서버명세 1.1 문구. 401 이면 로그인 화면
         guard let f = e as? API.Fail else { return "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요." }
-        if f.status == 401 && !shooting { needLogin = true }   // 촬영 모드는 서버 없이 찍으니 로그인 화면으로 가지 않게
+        if f.status == 401 && !shooting { needLogin = true; take401(f) }   // 촬영 모드는 서버 없이 찍으니 로그인 화면으로 가지 않게
         return f.message
     }
 
@@ -198,13 +205,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     func open(_ id: String?) {
         guard id != curID else { return }
-        if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
+        if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { syncDrop(p); removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
         let target = id.flatMap { post($0) }
         curID = target?.id
         if target == nil, let b = perfBack { perfBack = nil; monthOpen = b }   // 성과 보기에서 연 글을 닫으면 성과 보기로
         sel = nil
         mSel = nil
         tab = target?.draft != nil ? .draft : .info
+        if let p = target { fetchMedia(p.id) }   // 다른 기기에서 넣은 사진은 글을 열 때 받는다 (Store+Sync.swift)
         if let p = target, p.draft != nil, p.dirty {
             Task { _ = await self.recheck(p.id); self.saveNow(p.id) }
         }
@@ -228,6 +236,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             saveTasks[id] = nil
             p.trashed = t
             p.updated = t
+            syncMark(&p)
             do { try Disk.write(p) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); continue }
             posts.removeAll { $0.id == id }
             bin.insert(p, at: 0)
@@ -255,6 +264,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         for id in ids {
             guard var p = bin.first(where: { $0.id == id }) else { continue }
             p.trashed = nil
+            syncMark(&p)
             do { try Disk.write(p) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); continue }
             bin.removeAll { $0.id == id }
             let i = posts.firstIndex { $0.created < p.created } ?? posts.count
@@ -271,6 +281,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         guard !gone.isEmpty else { return }
         bin.removeAll { ids.contains($0.id) }
         for p in gone {
+            syncDrop(p)   // 다른 기기에서도 지워지게
             reqs[p.id] = nil
             again[p.id] = nil
             Disk.removePost(p.id)
@@ -656,7 +667,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         if blocked() { return }
         guard reelProgress == nil, let p = cur, let d = p.draft else { return }
         let id = p.id
-        let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file } }   // d.media 순서
+        let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }   // d.media 순서 (기기에 없는 사진은 썸네일로)
         let music: URL? = Music.url(Music.of(p))
         show("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
@@ -724,6 +735,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             do { try Disk.write(p) } catch { failed = true }
         }
         posts = r.posts
+        if r.n > 0 { pushSoon() }   // 불러온 글은 내 계정에도 다시 보낸다
         bin.removeAll { b in r.posts.contains { $0.id == b.id } }   // 백업으로 되살아난 글이 휴지통에도 남아 나중에 지워지지 않게
         scheduleDue()
         if failed { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000); return }
@@ -770,6 +782,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             Keychain.write("igToken", nil)
             ["igUser", "igAt"].forEach { defaults.removeObject(forKey: $0) }
             igUser = ""
+            clearAuth()   // 동기화 로그인도 이 기기에서만 풀기 (새 서버가 알려 주는 수파베이스로 다시 로그인)
+            setConf(nil)
             show("서버가 바뀌어서 다시 로그인해야 해요. 인스타도 다시 연결해 주세요", 6000)
         } else {
             show("서버 주소를 바꿨어요", 4000)

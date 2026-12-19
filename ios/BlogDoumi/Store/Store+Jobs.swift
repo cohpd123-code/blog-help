@@ -16,7 +16,7 @@ private struct JobResp<R: Decodable>: Decodable { let status: String?; let msg: 
 private struct DraftResult: Decodable { let draft: Draft; let warns: [String]?; let first: Draft?; let auto: Int?; let filled: String? }
 private struct CheckResult: Decodable { let draft: Draft; let warns: [String]? }
 private struct MinApp: Decodable { let ios: Int? }
-private struct Me: Decodable { let ok: Bool?; let key: Bool?; let naver: Bool?; let minApp: MinApp? }
+private struct Me: Decodable { let ok: Bool?; let key: Bool?; let naver: Bool?; let minApp: MinApp?; let sync: MeSync? }
 
 private enum JobOut {
     case run(String)
@@ -45,6 +45,7 @@ extension Store {
         if serverDown { reconnect() }
         refreshExpire()
         checkUpdate(manual: false)
+        if canSync { syncNow() }   // 화면으로 돌아올 때 받기 → 보내기
     }
 
     // ---------- 시작 ----------
@@ -63,6 +64,7 @@ extension Store {
             }
             if ok { UserDefaults.standard.set(true, forKey: "fieldsV2") }
         }
+        syncBoot()   // 동기화 로그인 표 읽기 (네트워크 안 씀)
         #if DEBUG
         if shot() { return }
         #endif
@@ -164,6 +166,7 @@ extension Store {
             myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"
             myStyleOpen = true
         }
+        shotSync(env)   // 로그인·가입·승인 대기·내 계정·동기화 줄·다른 기기 사진 (Store+Sync.swift)
         return true
     }
     #endif
@@ -183,6 +186,8 @@ extension Store {
             minIOS = me.minApp?.ios   // F-02: 앱 빌드가 이보다 낮으면 목록 맨 위 카드 (ai 칸은 안드로이드처럼 쓰지 않음)
             if tooOld && AppInfo.sideloaded { checkUpdate(manual: false) }
             igRefresh()
+            setConf(SupaConf.valid(me.sync?.url, me.sync?.key))   // 없으면 동기화·회원 기능이 숨는다
+            Task { await self.syncStart() }
             if me.key != true {
                 show("서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요", 8000)
             } else if toast?.text.hasPrefix("서버를") == true {
@@ -196,6 +201,7 @@ extension Store {
             serverDown = (error as? API.Fail)?.status != 401
             if let f = error as? API.Fail, f.status == 401 {
                 needLogin = true
+                take401(f)
             } else if curID != nil && !quiet {   // 목록에는 맨 위 안내 카드가 같은 말을 하므로 글 화면에서만 (중복·겹침 방지)
                 show("서버에 연결하지 못했어요. 인터넷과 목록 오른쪽 위 ⋯ 메뉴의 [서버 주소]를 확인해 주세요", 8000)
             }
@@ -424,7 +430,7 @@ extension Store {
         var total = 0
         for m in p.media {   // 한 장씩 줄여 base64 글자만 모음
             var b64: String? = nil
-            if let data = try? await MediaTools.jpeg(m, side: side, q: 0.8) { b64 = data.base64EncodedString() }
+            if let data = try? await MediaTools.jpeg(m.local ?? m, side: side, q: 0.8) { b64 = data.base64EncodedString() }   // 기기에 없는 사진은 썸네일로
             total += b64?.utf8.count ?? 0
             media.append(SendMedia(name: m.id, kind: m.kind, b64: b64))
         }
