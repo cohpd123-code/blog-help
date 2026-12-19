@@ -280,8 +280,12 @@ enum Rules {
             return "**\(JOB[j.kind] ?? "")**" + (j.msg.isEmpty ? "" : " — " + cutNote(j.msg))
         }
         let now = steps(p).now
+        let w = p.warns.count, r = requests(p.warns).count   // 웹 fixable: 버튼의 (N건)과 같은 계산
+        let check = r == w ? "고칠 것 **\(w)건** — [모두 고치기] 한 번이면 돼요"
+            : r > 0 ? "고칠 것 **\(w)건** — \(r)건은 [모두 고치기], \(w - r)건은 직접"
+            : "고칠 것 **\(w)건** — 항목 옆 버튼으로 직접 해 주세요"
         let notes = ["느낀 점을 체크해 주세요", "사진을 골라 주세요", "초안을 만들 차례예요",
-                     "고칠 것 **\(p.warns.count)건** — [모두 고치기] 한 번이면 돼요", "오른쪽 위 [\(upTo(p))에 올리기]를 누를 차례예요",
+                     check, "오른쪽 위 [\(upTo(p))에 올리기]를 누를 차례예요",
                      p.draft?.isReels == true ? "게시했으면 [인스타에 올리기] → **⑤ 릴스 주소**에 넣어 주세요"
                                               : "발행했으면 [네이버에 올리기] → **④ 글 주소**에 넣어 주세요"]
         if now >= 0 && now < notes.count { return notes[now] }

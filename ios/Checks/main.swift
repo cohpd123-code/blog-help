@@ -263,7 +263,12 @@ sp.media = [MediaItem(id: "a", name: "a.jpg", kind: "사진", t: "", file: "medi
 sp.draft = Draft(title: "제목")
 sp.warns = ["a", "b"]
 same(Rules.steps(sp).now, 3, "실패: steps 경고 있음")
-same(Rules.trackNote(sp), "고칠 것 **2건** — [모두 고치기] 한 번이면 돼요", "실패: trackNote 경고")
+same(Rules.trackNote(sp), "고칠 것 **2건** — 항목 옆 버튼으로 직접 해 주세요", "실패: trackNote 경고(직접)")
+sp.warns = ["짧아요 — '더 길게'라고 요청", "제목 — '제목 고쳐'라고 요청"]
+same(Rules.trackNote(sp), "고칠 것 **2건** — [모두 고치기] 한 번이면 돼요", "실패: trackNote 경고(모두)")
+sp.warns.append("사진이 4장이에요")
+same(Rules.trackNote(sp), "고칠 것 **3건** — 2건은 [모두 고치기], 1건은 직접", "실패: trackNote 경고(나눔)")
+sp.warns = ["a", "b"]
 same(Rules.progress(sp).text, "4/6 검사", "실패: progress 검사 단계")
 sp.warns = []
 same(Rules.trackNote(sp), "오른쪽 위 [네이버에 올리기]를 누를 차례예요", "실패: trackNote 올리기 (upTo 네이버)")
