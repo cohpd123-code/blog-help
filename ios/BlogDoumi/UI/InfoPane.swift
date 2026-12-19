@@ -383,6 +383,7 @@ private struct RadioCard: View {
                      hint: "더 하고 싶은 말, 가격·메뉴처럼 아는 사실을 적어 주세요. 키보드의 마이크 버튼을 누르면 말로 적을 수 있어요.",
                      multiline: true, a11y: "느낀 점 직접 적기")
             Hint("AI 는 여기 적은 것과 사진에 보이는 것만 써요. 아쉬운 점도 한 가지 적어 주면 글이 더 믿음직해져요.")
+            QaBlock(post: post).id("qa")
             if !style.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Hint("기억한 내 말투: **\(style.joined(separator: " · "))** — 초안을 처음부터 이렇게 써요.")
@@ -395,5 +396,48 @@ private struct RadioCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .paper()
+    }
+}
+
+// 인터뷰 질문 (웹 #qa): 답한 만큼 글이 길어진다. 빈칸은 글에 안 들어감
+@MainActor struct QaBlock: View {
+    let post: Post
+
+    var body: some View {
+        let qs = Rules.questions(post)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("질문에 답하면 글이 길어져요").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Text("\(Rules.answers(post).count)/\(qs.count) 답함").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+            }
+            Hint("아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.")
+            ForEach(qs.map { $0.q }, id: \.self) { q in QaField(q: q, ex: qs.first(where: { $0.q == q })?.ex ?? "") }
+        }
+        .padding(.top, 8)
+    }
+}
+
+@MainActor struct QaField: View {
+    @EnvironmentObject var store: Store
+    let q: String
+    let ex: String
+    @State private var text = ""
+    private var saved: String { store.cur?.info.answers?[q] ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(q).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink2)
+            TextField(ex, text: $text)
+                .font(.system(size: 16))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 11)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.paper))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line, lineWidth: 1.5))
+                .accessibilityLabel(q)
+        }
+        .onAppear { text = saved }
+        .onChange(of: text) { _, new in if Rules.jsTrim(new) != saved { store.setAnswer(q, new) } }
+        .onChange(of: saved) { _, new in if new != Rules.jsTrim(text) { text = new } }
     }
 }

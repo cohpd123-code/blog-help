@@ -7,6 +7,7 @@ enum WarnBtn: Equatable {
     case prefill(label: String, text: String)
     case pickMore
     case goInfo
+    case goQa     // 짧다는 경고: 정보 탭의 인터뷰 질문으로
 }
 
 struct WarnRow: Equatable {
@@ -55,6 +56,18 @@ enum Rules {
         ("내돈내산", ["지도", "필수키워드", "필수해시태그", "제공받은것"])]
     static let AREAS = ["맛집", "가전", "뷰티", "육아"]
     static let PLATFORMS = ["리뷰노트", "레뷰", "디너의여왕", "리뷰플레이스", "서울오빠", "강남맛집", "미블", "링블", "태그바이", "투잡커넥트"]
+    /// 인터뷰 질문 (웹 QA · QA_MORE): (질문, 예시). 답한 만큼 글이 길어진다
+    static let QA: [String: [(q: String, ex: String)]] = [
+        "맛집": [("주문한 메뉴와 가격", "예) 크림파스타 18,000원, 마르게리타 피자"), ("가장 맛있던 메뉴와 맛", "예) 크림이 꾸덕하고 면이 쫄깃했어요"), ("누구와, 어떤 날", "예) 남편과 금요일 저녁 데이트"), ("웨이팅·예약·주차", "예) 7시에 10분 기다림, 건물 주차 2시간 무료"), ("아쉬웠던 점 하나", "예) 피자가 조금 짰어요"), ("다시 갈지, 누구에게 추천할지", "예) 데이트로 또 갈래요")],
+        "방문": [("받은 서비스·프로그램", "예) 60분 전신 관리"), ("가장 좋았던 순간", "예) 어깨 뭉친 곳을 오래 풀어 주셨어요"), ("누구와, 언제", "예) 혼자 토요일 오전"), ("예약·대기·주차", "예) 네이버 예약, 대기 없음"), ("아쉬웠던 점 하나", "예) 샤워실이 좁았어요"), ("다시 갈지, 누구에게 추천할지", "예) 거북목 직장인에게 추천")],
+        "제품": [("쓰게 된 계기·쓰는 상황", "예) 아침마다 바빠서 / 원룸 주방에서"), ("써 본 기간", "예) 2주 동안 매일"), ("가장 좋았던 점 (구체적으로)", "예) 5분이면 세척 끝"), ("아쉬웠던 점 하나", "예) 생각보다 무거워요"), ("누구에게 추천할지", "예) 1~2인 가구")],
+    ]
+    static let QA_MORE: [String: [(q: String, ex: String)]] = [
+        "뷰티": [("내 피부 타입·고민", "예) 수부지, 볼에 붉은기")],
+        "육아": [("아이 나이(개월)·반응", "예) 18개월, 혼자서도 잘 써요")],
+        "가전": [("놓은 곳·크기 느낌", "예) 원룸 주방 선반에 딱 맞아요")],
+    ]
+
     static let FEEL: [String: [String]] = [
         "맛집": ["맛있었어요", "양이 넉넉해요", "가성비 좋아요", "분위기 좋아요", "직원이 친절해요", "재방문 의사 있어요", "웨이팅이 있었어요", "주차가 편해요", "주차가 불편해요", "간이 조금 셌어요"],
         "가전": ["성능 만족해요", "사용법이 쉬워요", "디자인이 예뻐요", "관리가 편해요", "소음이 조금 있어요", "생각보다 커요", "가격 대비 만족해요"],
@@ -84,7 +97,7 @@ enum Rules {
         tip("type", false, "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요."),
         tip("guide", false, "체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음]."),
         tip("photos", false, "고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요."),
-        tip("feel", false, "바로 아래에서 느낀 점을 체크하세요. 체크만 해도 되고, 아는 사실(메뉴 이름·가격)을 적으면 글이 더 좋아져요."),
+        tip("feel", false, "바로 아래에서 느낀 점을 체크하세요. 그 아래 질문에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요."),
         tip("draft", true, "준비됐으면 [초안 만들기]를 누르세요 (인스타는 [릴스 초안 만들기]). 보통 20~40초 걸리고, 기다리는 동안 다른 앱을 써도 돼요."),
         tip("warns", false, "올리기 전에 고칠 것이 여기 나와요. 항목 옆 버튼을 누르면 AI 가 고쳐 줘요."),
         tip("blk", false, "문단이나 사진을 누르면 [더 짧게] [더 자세히] [다르게 쓰기] 버튼이 나와요."),
@@ -140,7 +153,21 @@ enum Rules {
     static func whereTo(_ p: Post) -> String { isReels(p) ? "인스타" : "네이버" }
 
     static func feeling(_ p: Post) -> String {
-        jsTrim((p.info.chips.map { $0 + "." } + [p.info["느낌"]]).joined(separator: " "))
+        jsTrim((p.info.chips.map { $0 + "." } + [p.info["느낌"]] + answers(p).map { "\n\($0.q): \($0.a)" }).joined(separator: " "))
+    }
+
+    /// 인터뷰 질문 묶음 (웹 questions): 맛집 / 방문(체험단이거나 주소 있음) / 제품(+분야별 하나)
+    static func questions(_ p: Post) -> [(q: String, ex: String)] {
+        let kind = p.info["분야"] == "맛집" ? "맛집" : (p.info["유형"] == "체험단" || !jsTrim(p.info["지도"]).isEmpty) ? "방문" : "제품"
+        return (QA[kind] ?? []) + (kind == "제품" ? (QA_MORE[p.info["분야"]] ?? []) : [])
+    }
+
+    /// 답한 질문만, 질문 순서대로 (웹 answers)
+    static func answers(_ p: Post) -> [(q: String, a: String)] {
+        questions(p).compactMap { x in
+            guard let a = p.info.answers?[x.q], !a.isEmpty else { return nil }
+            return (q: x.q, a: a)
+        }
     }
 
     static func titleOf(_ p: Post) -> String {
@@ -383,7 +410,7 @@ enum Rules {
         return warns.map { (s: String) -> WarnRow in
             var btns: [WarnBtn] = []
             if let f = groups(REQ, s).first {
-                btns = [.ask(label: "'\(f)' 요청하기", q: f)]
+                btns = (s.contains("질문에") ? [.goQa] : []) + [.ask(label: "'\(f)' 요청하기", q: f)]
             } else if s.contains("[확인 필요]") {
                 btns = asks.filter { !$0.isEmpty }.map { WarnBtn.prefill(label: "\($0) 알려 주기", text: "\($0): ") }
                 btns.append(.ask(label: "모르면 빼기", q: "[확인 필요] 표시된 문장은 빼 줘"))

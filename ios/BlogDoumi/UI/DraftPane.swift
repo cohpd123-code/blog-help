@@ -117,6 +117,8 @@ struct NoteBox: View {
             Button { store.pickMore() } label: { Label("사진 더 고르기", systemImage: "photo") }.buttonStyle(LineButton(small: true))
         case .goInfo:
             Button("정보 칸 채우러 가기") { store.setTab(.info) }.buttonStyle(LineButton(small: true))
+        case .goQa:
+            Button("질문에 답하러 가기") { store.goQa() }.buttonStyle(LineButton(small: true))
         }
     }
 }

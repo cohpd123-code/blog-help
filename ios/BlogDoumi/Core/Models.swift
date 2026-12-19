@@ -6,6 +6,7 @@ import Foundation
 struct Info: Codable, Equatable {            // 느낌칩만 배열, 나머지는 전부 문자열
     var s: [String: String] = [:]
     var chips: [String] = []                 // JSON 키 "느낌칩"
+    var answers: [String: String]? = nil     // JSON 키 "답" (인터뷰 질문 → 답). nil = 키 없음
     subscript(_ k: String) -> String {
         get { s[k] ?? "" }
         set { s[k] = newValue }
@@ -121,6 +122,12 @@ extension Info {
         for k in c.allKeys {
             if k.stringValue == "느낌칩" {
                 chips = (try? c.decode([String].self, forKey: k)) ?? []
+            } else if k.stringValue == "답" {   // 객체면 문자열 값만 (null·다른 형은 버림)
+                if let a = try? c.nestedContainer(keyedBy: DynamicKey.self, forKey: k) {
+                    var m: [String: String] = [:]
+                    for q in a.allKeys { if let v = try? a.decode(String.self, forKey: q) { m[q.stringValue] = v } }
+                    answers = m
+                }
             } else if let v = try? c.decode(String.self, forKey: k) {
                 s[k.stringValue] = v
             }
@@ -129,10 +136,11 @@ extension Info {
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: DynamicKey.self)
-        for (k, v) in s where k != "느낌칩" {
+        for (k, v) in s where k != "느낌칩" && k != "답" {
             try c.encode(v, forKey: DynamicKey(k))
         }
         try c.encode(chips, forKey: DynamicKey("느낌칩"))
+        if let a = answers { try c.encode(a, forKey: DynamicKey("답")) }
     }
 }
 

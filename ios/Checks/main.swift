@@ -61,6 +61,21 @@ do {
     exit(1)
 }
 
+// 인터뷰 질문 묶음 + '\n질문: 답' 이 붙는 한줄평
+struct Feels: Decodable { let feelings: [GInfo] }
+struct FeelsWant: Decodable { let questions: [String: [String]]; let feeling: [String: String] }
+if let fi = try? JSONDecoder().decode(Feels.self, from: inputsData), let fw = try? JSONDecoder().decode(FeelsWant.self, from: expectedData) {
+    check(fi.feelings.count >= 9, "실패: 정답 파일에 한줄평 견본이 모자라요")
+    for g in fi.feelings {
+        var p = Post(id: "x", created: 0, updated: 0)
+        p.info = g.info
+        same(Rules.questions(p).map { $0.q }, fw.questions[g.name] ?? [], "실패: questions '\(g.name)'")
+        same(Rules.feeling(p), fw.feeling[g.name] ?? "", "실패: feeling '\(g.name)'")
+    }
+} else {
+    fails.append("실패: 정답 파일에 feelings·questions·feeling 이 없어요 (tools\\golden.bat 다시 실행)")
+}
+
 var drafts: [String: Draft] = [:]
 for g in inputs.drafts { drafts[g.name] = g.draft }
 var infos: [String: Info] = [:]
@@ -155,6 +170,7 @@ do {
         guard let orig = webByID[id] else { fails.append("실패: 다시 쓴 글 '\(id)' 이 원본에 없어요"); continue }
         let oInfo = (orig["info"] as? [String: Any]) ?? [:]
         same((info["느낌칩"] as? [String]) ?? [], (oInfo["느낌칩"] as? [String]) ?? [], "실패: '\(id)' info.느낌칩 이 그대로 돌아오지 않았어요")
+        same(info["답"] as? [String: String], oInfo["답"] as? [String: String], "실패: '\(id)' info.답(인터뷰 질문 답) 이 그대로 돌아오지 않았어요")
         for key in ["draft", "prevDraft"] {
             guard let od = orig[key] as? [String: Any] else { continue }
             let nd = (row[key] as? [String: Any]) ?? [:]

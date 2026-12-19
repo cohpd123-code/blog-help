@@ -41,6 +41,7 @@ import SwiftUI
                 if let v { withAnimation { proxy.scrollTo("blk\(v)") } }
             }
             .onChange(of: store.feelFocus) { withAnimation { proxy.scrollTo("feel", anchor: .top) } }
+            .onChange(of: store.qaFocus) { withAnimation { proxy.scrollTo("qa", anchor: .top) } }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }

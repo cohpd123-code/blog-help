@@ -28,6 +28,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var reelProgress: Double? = nil
     @Published var playKey = 0
     @Published var feelFocus = 0
+    @Published var qaFocus = 0   // 바뀌면 정보 탭이 인터뷰 질문으로 스크롤
     @Published var tick = 0                            // Store 는 올리지 않음 (§7.6-4: Dock 이 Timer.publish 로 직접)
     @Published var picking = false
     @Published var pickItems: [PhotosPickerItem] = []
@@ -252,6 +253,21 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     }
 
     // ---------- 입력 (화면명세 18장) ----------
+    /// 인터뷰 질문 답 (웹 input data-q): 빈 답은 지운다
+    func setAnswer(_ q: String, _ v: String) {
+        guard let id = curID, let p = post(id) else { return }
+        let t = Rules.jsTrim(v)
+        if (p.info.answers?[q] ?? "") == t && p.info.answers != nil { return }
+        edit(id, soon: true) { x in
+            var a = x.info.answers ?? [:]
+            a[q] = t.isEmpty ? nil : t
+            x.info.answers = a
+            if x.draft != nil { x.dirty = true }
+        }
+    }
+
+    func goQa() { setTab(.info); qaFocus += 1 }
+
     func setField(_ k: String, _ v: String) {
         guard let id = curID, let p = post(id) else { return }
         let t = Rules.jsTrim(v)
