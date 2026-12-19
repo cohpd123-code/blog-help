@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # 토큰을 작업 폴더에 남기지 않음 (2026-12-20 보안 점검)
 
       - name: 봇 실행
         env:

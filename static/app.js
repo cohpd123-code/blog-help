@@ -307,8 +307,8 @@ function trashHtml() {
     <p class="hint">지운 글은 2일 뒤 저절로 사라져요. 그 전엔 되살릴 수 있어요.</p>
     <ul class="tlist">${[...trash].sort((a, b) => b.trashed - a.trashed).map(p => { const t = left(p), name = h(titleOf(p)); return `<li>
       <span class="tt"><b>${name}</b><small class="${t.includes('시간') ? 'soon' : ''}">${h(p.info.유형)} · ${t} 자동 삭제</small></span>
-      <button class="btn small danger" data-act="purge" data-id="${p.id}" aria-label="${name} 지금 지우기">지금 지우기</button>
-      <button class="btn small" data-act="untrash" data-id="${p.id}" aria-label="${name} 되살리기">되살리기</button></li>`; }).join('')}</ul>
+      <button class="btn small danger" data-act="purge" data-id="${h(p.id)}" aria-label="${name} 지금 지우기">지금 지우기</button>
+      <button class="btn small" data-act="untrash" data-id="${h(p.id)}" aria-label="${name} 되살리기">되살리기</button></li>`; }).join('')}</ul>
     <div class="tfoot"><button class="btn small danger" data-act="purgeAll">${ic('trash')}휴지통 비우기</button></div></div></details>`;
 }
 async function toTrash(list) {   // 휴지통으로 (기기에서는 2일 뒤 boot 때 지움)
@@ -321,7 +321,7 @@ async function toTrash(list) {   // 휴지통으로 (기기에서는 2일 뒤 bo
 function card(p) {
   const tc = TC[p.info.유형] || 'exp';
   const pick = picking ? `role="checkbox" aria-checked="${picked.has(p.id)}" aria-label="${h(titleOf(p))} · ${h(p.info.유형)}"` : '';
-  return `<li><button class="waybill ${p === cur && !picking ? 'sel' : ''}" data-act="${picking ? 'pickOne' : 'open'}" data-id="${p.id}" ${pick}>
+  return `<li><button class="waybill ${p === cur && !picking ? 'sel' : ''}" data-act="${picking ? 'pickOne' : 'open'}" data-id="${h(p.id)}" ${pick}>
     ${picking ? `<span class="pickbox" aria-hidden="true">${ic('check')}</span>` : ''}
     <span class="band t-${tc}"><span>${isReels(p) ? '인스타 · ' : ''}${h(p.info.유형)}${p.info.유형 === '체험단' && p.info.플랫폼 ? ' · ' + h(p.info.플랫폼) : ''}${p.url ? ' · 발행 완료' : ''}</span>${ddayTag(dday(p))}${needViews(p) ? '<span class="dday">조회수 적기</span>' : p.stats?.views ? `<span class="dday" style="background:transparent;color:inherit">조회 ${h(p.stats.views)}</span>` : ''}</span>
     <span class="cells"><span class="cell"><span class="k">가게·제품</span><span class="v">${h(titleOf(p))}</span></span>
@@ -346,7 +346,7 @@ function renderMain() {
     <p class="track-note" id="note">${trackNote(p)}</p>
     <nav class="tabs" role="tablist">
       <button role="tab" data-act="tab" data-v="info" aria-selected="${tab === 'info'}">정보·사진</button>
-      <button role="tab" data-act="tab" data-v="draft" aria-selected="${tab === 'draft'}" ${p.draft ? '' : 'disabled'}>초안${p.draft?.revision ? ` · ${p.draft.revision}번 고침` : ''}</button>
+      <button role="tab" data-act="tab" data-v="draft" aria-selected="${tab === 'draft'}" ${p.draft ? '' : 'disabled'}>초안${p.draft?.revision ? ` · ${h(p.draft.revision)}번 고침` : ''}</button>
     </nav>
   </div>
   <div class="pane${wide.matches ? ` two ${tab}` : ''}">${p.error ? `<div class="errbox" role="alert">${h(p.error)}</div>` : ''}${tab === 'info' ? infoPane(p) : draftPane(p)}</div>
@@ -442,7 +442,7 @@ function draftPane(p) {
   if (reel) return swap + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
-    const fig = b.media ? `<figure><span class="lbl">${kind} ${b.media}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` : !m.blob ? goneBox(m) :
+    const fig = b.media ? `<figure><span class="lbl">${kind} ${h(b.media)}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` : !m.blob ? goneBox(m) :
       m.kind === '영상' ? `<video src="${urlOf(m)}" controls preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`}${b.cap ? `<figcaption>▲ ${h(b.cap)}</figcaption>` : ''}</figure>` : '';
     const [hd, rest] = b.media ? headOf(b.text) : ['', b.text];   // 소제목은 사진 위 (W-03, 복사도 이 순서)
     const txt = (rest ? `<span class="lbl">문단 ${i + 1}</span><p>${h(rest).replace(/\n/g, '<br>').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p>` : '') +
@@ -460,7 +460,7 @@ function draftPane(p) {
   ${W ? `<div class="col side">${warnBox}</div><div class="col">` : warnBox}
   <article class="paper">
     <h1>${h(d.title)}</h1>
-    <p class="meta">${d.revision ? `${d.revision}번 고친 글` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 문단이나 사진을 누르면 그 부분만 고칠 수 있어요</p>
+    <p class="meta">${d.revision ? `${h(d.revision)}번 고친 글` : d.auto ? `첫 초안 · 고칠 것 ${h(d.auto)}건 자동으로 고침` : '첫 초안'} · 문단이나 사진을 누르면 그 부분만 고칠 수 있어요</p>
     ${d.notice.length ? `<div class="notice"><span class="cap">네이버 본문 첫 줄에 들어가는 문구</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
     ${body}
     ${d.link ? `<p class="extra">${BUY}${h(d.link)}</p>` : ''}
@@ -495,7 +495,7 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
       <button class="btn small" data-act="prefill" data-q="장면 ${i + 1} ">직접 말하기</button>
       <button class="btn small" data-act="cut" data-k="media" data-i="${i}">${ic('x')}이 장면 빼기</button></div>` : '';
     return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="장면 ${i + 1} 고치기">
-      <div class="scene"><figure>${fig}</figure><div><span class="lbl">장면 ${i + 1} · ${kind} ${b.media} · ${b.sec || 2}초${b.start ? ` · ${b.start}초부터` : ''}</span><p class="sub">${h(b.text || '(자막 없음)').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p></div></div>${tools}</div>`;
+      <div class="scene"><figure>${fig}</figure><div><span class="lbl">장면 ${i + 1} · ${kind} ${h(b.media)} · ${h(b.sec || 2)}초${b.start ? ` · ${h(b.start)}초부터` : ''}</span><p class="sub">${h(b.text || '(자막 없음)').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p></div></div>${tools}</div>`;
   }).join('');
   const stage = `<div class="reel-stage"><canvas id="reelCv" class="reel-cv" width="720" height="1280" aria-label="릴스 미리보기"></canvas>
       <div><p class="meta" style="margin:0 0 8px">세로 릴스 · ${d.blocks.length}장면 · 약 ${secs(d)}초${d.ad ? '<br>영상 왼쪽 위에 [광고] 표시가 계속 보여요' : ''}</p>
@@ -505,7 +505,7 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
     <h1><small class="lbl">커버 문구</small>${h(d.title)}</h1>
     ${d.hooks?.length ? `<div class="caption" style="margin-bottom:14px"><span class="lbl">첫 장면 훅 고르기 (영상 첫 1~2초에 크게)</span><div style="display:flex;flex-wrap:wrap;gap:8px">${d.hooks.map(x => `<button class="btn small ${d.blocks[0]?.text === x ? 'primary' : ''}" data-act="hook" data-v="${h(x)}">${h(x)}</button>`).join('')}</div></div>` : ''}
     <div class="caption" style="margin-bottom:14px"><span class="lbl">배경 음악 · 누르면 5초 미리 듣기</span><div style="display:flex;flex-wrap:wrap;gap:8px">${MUSIC.map(([id, name]) => `<button class="btn small ${musicOf(p) === id ? 'primary' : ''}" data-act="music" data-v="${id}">${name}</button>`).join('')}</div></div>
-    <p class="meta">${d.revision ? `${d.revision}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${d.auto}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
+    <p class="meta">${d.revision ? `${h(d.revision)}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${h(d.auto)}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
     ${scenes}
     ${d.notice.length ? `<div class="notice" style="margin-top:18px"><span class="cap">캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
     ${d.pin || d.card?.length ? `<div class="caption"><span class="lbl">영상에 들어가는 정보</span>${d.pin ? `📍 위치 칩 (둘째 장면): ${h(d.pin)}` : ''}${d.card?.length ? `${d.pin ? '<br>' : ''}마지막 정보 카드 (${CARD_SEC}초): ${d.card.map(([k, v]) => `${h(k)} ${h(v)}`).join(' · ')}` : ''}</div>` : ''}

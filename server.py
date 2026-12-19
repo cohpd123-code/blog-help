@@ -7,6 +7,7 @@
 Render 에서: render.yaml 참고 (환경변수 GEMINI_API_KEY, APP_PASSWORD, 선택: NAVER_CLIENT_ID·NAVER_CLIENT_SECRET,
              SUPABASE_URL·SUPABASE_PUBLISHABLE_KEY — 없으면 동기화·회원 기능만 꺼진다)
 """
+import base64
 import hashlib
 import hmac
 import os
@@ -476,6 +477,13 @@ def member_ok(token):
     if not (SYNC and token and token.startswith("eyJ") and token.count(".") == 2 and len(token) < 4096):
         return False   # 로그인 표(JWT) 모양이 아니면 수파베이스에 묻지도 않음
     k, now = hashlib.sha256(token.encode()).hexdigest(), time.time()
+    try:   # 2026-12-20 보안 점검: 엉터리 표로 수파베이스를 계속 부르게(스레드 묶기) 못 하게, 발급처·만료·역할을 먼저 본다 (서명은 수파베이스가 확인)
+        p = token.split(".")[1]
+        c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+        if c.get("iss") != SB_URL + "/auth/v1" or c.get("role") != "authenticated" or not now < float(c.get("exp", 0)) < now + 7200:
+            return False
+    except Exception:
+        return False
     if k in members and members[k][1] > now:
         return members[k][0]
     def get(path):
@@ -488,12 +496,15 @@ def member_ok(token):
         ok = True if rows and rows[0]["status"] == "approved" else "pending" if rows and rows[0]["status"] == "pending" else False
     except urllib.error.HTTPError as e:
         ok = False
-        if e.code >= 500:
-            return False   # 수파베이스가 잠깐 안 될 때는 기억하지 않음 (5분 동안 막히지 않게)
+        if e.code >= 500 or e.code == 429:
+            return False   # 수파베이스가 잠깐 안 되거나 요청 과다일 때는 기억하지 않음 (승인 회원이 1분 막히지 않게)
     except Exception:
         return False
-    if len(members) > 500:
-        members.clear()
+    if len(members) > 500:   # 통째로 비우면 엉터리 표로 승인 회원 기억까지 날릴 수 있어, 끝난 것만 지운다
+        for x in [x for x, v in members.items() if v[1] <= now]:
+            members.pop(x, None)
+        if len(members) > 2000:
+            members.clear()
     members[k] = (ok, now + 60)   # 1분: 정지가 곧 먹게
     return ok
 

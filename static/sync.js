@@ -124,7 +124,9 @@ async function adoptUser() {
 }
 
 // ---------- 맞추기 (받기 → 보내기) ----------
-let syncing = null, again = false, pushT = 0, curHit = false;
+let syncing = null, again = false, pushT = 0, curHit = false, runUid = null;
+// 2026-12-20 보안 점검: 맞추는 도중 로그아웃·다른 계정 로그인이면 바로 멈춤 (예전 계정 글이 새 계정으로 올라가지 않게)
+const alive = () => { if (!auth || auth.user.id !== runUid) throw Object.assign(new Error('계정이 바뀌어 멈췄어요'), { status: -1 }); };
 const pushSoon = () => { clearTimeout(pushT); pushT = setTimeout(() => sync(), 3000); };   // 연속 타이핑은 묶어서 한 번
 function syncMark(p) {   // save() 가 부른다: 기기 전용 칸(SYNC_SKIP)이 아닌 내용이 바뀌었으면 '안 보낸 수정'
   if (!p.syncDirty && syncSig(p) !== p.syncSig) p.syncDirty = true;
@@ -134,11 +136,12 @@ function sync(full) {
   if (!canSync()) return Promise.resolve();
   if (syncing) { again = true; return syncing; }
   syncing = (async () => {
-    syncSt = { ...syncSt, busy: true }; syncLine();
+    syncSt = { ...syncSt, busy: true }; syncLine(); runUid = auth.user.id;
     try {
       do { again = false; curHit = false; await pushTombs(); await pull(full); full = false; await pushAll(); } while (again);   // 지운 글 알리기를 먼저 (받기가 지운 글을 되살리지 않게)
       syncSt = { at: Date.now() };
     } catch (e) {
+      if (e.status === -1) { syncSt = { at: 0 }; return; }
       syncSt = { at: syncSt.at, off: e.status === 0, err: e.status ? e.message : '' };
       if (e.status === 401 || e.status === 403 || /승인/.test(e.message)) loadMe().then(() => renderSide()).catch(() => {});   // 정지·승인 취소면 상태 줄에 바로
     } finally { syncing = null; syncLine(); }
@@ -147,6 +150,8 @@ function sync(full) {
 }
 function replaceIn(local, post) { for (const k of Object.keys(local)) if (!(k in post)) delete local[k]; return Object.assign(local, post); }
 async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정한 대로). 받은 글은 save() 가 아니라 그대로 저장 — 다시 '고친 글'이 되지 않게
+  if (!/^[\w-]{1,64}$/.test(row?.id || '')) return false;   // 2026-12-20 보안 점검: 화면·저장소에 들어가는 글 번호는 글자·숫자·-_ 만
+  if (row.data && (typeof row.data.info !== 'object' || !row.data.info || Array.isArray(row.data.info))) row.data = { ...row.data, info: {} };   // 깨진 글로 목록이 멈추지 않게
   const local = posts.find(p => p.id === row.id) || trash.find(p => p.id === row.id), r = syncMerge(local || null, row);
   if (r.op === 'put') {
     const p = local ? replaceIn(local, r.post) : r.post;
@@ -169,17 +174,20 @@ async function pull(full) {
   const from = since ? new Date(Date.parse(since.replace(/(\.\d{3})\d+/, '$1')) - 120e3).toISOString() : '';
   let max = since, off = 0, changed = false;
   for (;;) {
-    const rows = await sb(`/rest/v1/posts?select=id,data,rev,deleted,synced_at&user_id=eq.${auth.user.id}${from ? '&synced_at=gte.' + encodeURIComponent(from) : ''}&order=synced_at.asc,id.asc&limit=100&offset=${off}`);
+    alive();
+    const rows = await sb(`/rest/v1/posts?select=id,data,rev,deleted,synced_at&user_id=eq.${runUid}${from ? '&synced_at=gte.' + encodeURIComponent(from) : ''}&order=synced_at.asc,id.asc&limit=100&offset=${off}`);
+    alive();
     for (const row of rows) { changed = (await takeRow(row)) || changed; if (row.synced_at > max) max = row.synced_at; }
     if (rows.length < 100) break;
     off += 100;
   }
-  await kvSet('syncSince', max);
+  alive(); await kvSet('syncSince', max);
   if (changed) { posts.sort((a, b) => b.created - a.created); curHit ? render() : renderSide(); }
 }
 async function pushTombs() {
   const tomb = (await kvGet('syncTomb')) || {};
   for (const [id, rev] of Object.entries(tomb)) {   // 지운 글: 지움 표시도 판 번호 검사를 받는다
+    alive();
     const r = await rpc('push_post', { p_id: id, p_data: { id }, p_updated: Date.now(), p_deleted: true, p_base_rev: rev });
     if (r.conflict && !r.deleted && await takeRow({ id, data: r.data, rev: r.rev, deleted: false })) {
       posts.sort((a, b) => b.created - a.created); renderSide();
@@ -192,8 +200,8 @@ async function pushAll() {
   for (const p of [...posts, ...trash].filter(p => p.syncDirty && !isEmpty(p))) await pushOne(p);
 }
 async function pushOne(p) {
-  await upMedia(p);   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
-  const sig = syncSig(p);
+  alive(); await upMedia(p);   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
+  alive(); const sig = syncSig(p);
   const r = await rpc('push_post', { p_id: p.id, p_data: syncData(p), p_updated: p.updated || 0, p_deleted: false, p_base_rev: p.syncRev || 0 });
   if (r.ok) {
     p.syncRev = r.rev;
@@ -218,6 +226,7 @@ async function syncDrop(p) {   // 글 지우기 (app.js 가 부른다): 서버�
 // ---------- 사진 (보관함 media, 비공개: <계정 id>/<사진 id>.jpg 와 _t.jpg) ----------
 const mediaPath = name => `/storage/v1/object/${'media'}/${auth.user.id}/${name}`;
 async function upFile(name, blob) {
+  alive();
   const r = await sbRaw(mediaPath(name), { method: 'POST', raw: blob, type: 'image/jpeg', head: { 'x-upsert': 'true' } });
   if (!r.ok) { let j = null; try { j = await r.json(); } catch {}   // 403 = 내 사진 보관함 150MB 초과 (media_room)
     throw Object.assign(new Error(r.status === 403 ? sbErr({ message: 'row-level security' }, 403) : `사진을 올리지 못했어요 (${r.status})`), { status: r.status, j }); }
@@ -231,6 +240,7 @@ async function getFile(name) {   // 없으면 null (없는 파일은 400 안에 
 const dataUrl = b => new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => ok(''); f.readAsDataURL(b); });
 async function upMedia(p) {
   for (const m of p.media) {
+    alive();
     if (m.kind === '사진' && m.blob && !m.remote && !m.noUp) {
       let b = null;
       try { b = await (await fetch(await still(m, PHOTO_SIDE, PHOTO_Q))).blob(); } catch { m.noUp = true; }   // 못 읽는 사진(HEIC 등)은 이 기기에만
@@ -289,7 +299,7 @@ function acctView(mode) {   // #login 덮개 하나에 로그인·가입·승인
         ${fld('suName', '이름 (관리자에게 보일 이름)', 'text', 'maxlength="30" required')}
         ${fld('suCode', '초대 코드 (있으면)', 'text', 'autocomplete="off" placeholder="예) K7M2-QX9P"')}
         <p class="hint">초대 코드가 있으면 바로 쓸 수 있어요. 없으면 관리자가 승인한 뒤 쓸 수 있어요.<br>메일은 보내지 않아요 — 이메일은 아이디로만 써요. 비밀번호를 잊으면 관리자에게 임시 비밀번호를 받아요.<br>
-        글과 줄인 사진은 운영자의 수파베이스에 보관되고, <b>관리자는 관리 화면에서 모든 회원의 글을 볼 수 있어요.</b></p>
+        글과 줄인 사진은 운영자의 수파베이스에 보관되고, <b>운영자는 수파베이스 관리 화면에서 모든 회원의 글을 볼 수 있어요.</b></p>
         <button class="btn primary wide">가입하기</button></form>
         <p class="hint">이미 가입했으면 <button type="button" class="btn text" data-act="acctMode" data-v="in">로그인</button></p>`
     : mode === 'wait' ? `<p><b>가입 요청을 보냈어요.</b> 관리자가 승인하면 쓸 수 있어요.${me && me.status !== 'pending' && me.status !== 'approved' ? '<br><b>이 계정은 지금 쓸 수 없어요.</b> 관리자에게 물어봐 주세요.' : ''}</p>
@@ -378,7 +388,7 @@ function adminPage() {
   $('#main').innerHTML = `
   <header class="bar"><button class="icon back" data-act="back" aria-label="목록으로">${ic('back')}</button><div class="bar-title">관리<small>가입 요청 · 초대 코드 · 회원 · 용량</small></div></header>
   <div class="pane perf">${!a ? '<p class="hint">불러오는 중…</p>' : `
-    <section class="pcard"><h3>가입 요청 <small>${pend.length}건</small></h3>${pend.length ? `<ul class="admlist">${pend.map(m => row(m, `<button class="btn small primary" data-act="admSet" data-id="${m.id}" data-v="approved">승인</button><button class="btn small" data-act="admSet" data-id="${m.id}" data-v="rejected">거절</button>`)).join('')}</ul>` : '<p class="hint">새 가입 요청이 없어요. 승인하지 않은 요청은 30일 뒤 자동으로 지워져요.</p>'}</section>
+    <section class="pcard"><h3>가입 요청 <small>${pend.length}건</small></h3>${pend.length ? `<p class="hint">이름·이메일은 가입한 사람이 직접 적은 값이에요. 승인 전에 카톡 등으로 본인인지 확인해 주세요.</p><ul class="admlist">${pend.map(m => row(m, `<button class="btn small primary" data-act="admSet" data-id="${m.id}" data-v="approved">승인</button><button class="btn small" data-act="admSet" data-id="${m.id}" data-v="rejected">거절</button>`)).join('')}</ul>` : '<p class="hint">새 가입 요청이 없어요. 승인하지 않은 요청은 30일 뒤 자동으로 지워져요.</p>'}</section>
     <section class="pcard"><h3>초대 코드 <small>7일 · 한 번만 쓸 수 있어요</small></h3>
       <button class="btn primary" data-act="admMake">코드 만들기</button>
       ${a.invites.length ? `<ul class="admlist">${a.invites.map(c => `<li class="adm"><div><b style="font-size:18px;letter-spacing:1px">${codeOf(c.code)}</b><br><small>${day(c.expires_at)}까지</small></div><div class="acts"><button class="btn small" data-act="admCopy" data-v="${c.code}">${ic('copy')}안내 문구 복사</button></div></li>`).join('')}</ul>` : ''}
