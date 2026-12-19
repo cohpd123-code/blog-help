@@ -112,6 +112,9 @@ extension Store {
         if env["SHOT_EXPIRE"] != nil { expireDays = 2 }   // 서명 만료 카드 견본
         if env["SHOT_OLD"] != nil { minIOS = AppInfo.build + 1 }   // F-02 '앱을 업데이트해 주세요' 카드 견본
         if env["SHOT_MONTH"] != nil { monthOpen = String(Rules.kst(nowMs).prefix(7)) }   // 월간 돌아보기 창
+        if env["SHOT_RULES"] != nil {   // 3.7 rules.js 가 앱에 들어가 켜졌는지 (안 켜지면 이유가 보이게)
+            show(RulesJS.ready ? "규칙 엔진 준비됨 · 웹과 같은 rules.js 로 내보내요" : "규칙 엔진 꺼짐 — \(RulesJS.lastError) · 예전 규칙으로 내보내요", 600_000)
+        }
         if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
             myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"
             myStyleOpen = true

@@ -380,6 +380,7 @@ enum Rules {
     /// 예전 분야(가전·육아)는 새 이름으로 (웹 areaOf)
     static func areaOf(_ i: Info) -> String { let f = jsTrim(i["분야"]); return ALIAS[f] ?? f }
     static func categoryOf(_ i: Info) -> String {
+        if let v: String = RulesJS.call("categoryOf", [i]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         if i["유형"] == "쿠팡" { return "추천템" }
         let f = areaOf(i), addr = jsTrim(i["지도"])
         if f == "맛집" {
@@ -427,6 +428,7 @@ enum Rules {
     }
 
     static func exportText(_ d: Draft) -> String {   // 표시 문구가 본문 첫 줄. 제목은 따로 복사
+        if let v: String = RulesJS.call("exportText", [d]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         var out: [String] = d.notice.isEmpty ? [] : d.notice + [""]
         var run: [(n: Int, kind: String)] = []
         var n = 0
@@ -468,10 +470,18 @@ enum Rules {
         var text = ""
         var title = false
         var end = false
+        var name = ""   // 3.7: rules.js 가 붙여 준 조각 이름 (비면 pieceName 이 예전 방식으로 만듦)
     }
+    private struct JSPhoto: Decodable { let n: Int }
+    private struct JSPiece: Decodable { let photos: [JSPhoto]; let cap: String?; let text: String?; let title: Bool?; let end: Bool?; let name: String? }
 
     /// P1-4 한 조각씩 붙이기: 제목 / (사진 번호 + ▲설명) + 문단 … / 끝 줄(가격 확인하기·위치·지도·해시태그). 내용은 exportText 와 같다
     static func pieces(_ d: Draft) -> [Piece] {
+        if let js: [JSPiece] = RulesJS.call("pieces", [d]) {   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문)
+            return js.map { (c: JSPiece) -> Piece in
+                Piece(photos: c.photos.map { $0.n }, cap: c.cap ?? "", text: c.text ?? "", title: c.title ?? false, end: c.end ?? false, name: c.name ?? "")
+            }
+        }
         var out: [Piece] = [Piece(text: d.title, title: true)]
         var run: [Int] = []
         var n = 0
@@ -506,6 +516,7 @@ enum Rules {
 
     /// '제목' / '사진 03~04 + 문단' / '위치·해시태그' (웹 pieceName)
     static func pieceName(_ c: Piece) -> String {
+        if !c.name.isEmpty { return c.name }   // 3.7: rules.js 의 pieceName 결과
         if c.title { return "제목" }
         var s = ""
         if let a = c.photos.first, let z = c.photos.last { s = "사진 " + pad(a) + (c.photos.count > 1 ? "~" + pad(z) : "") + " + " }
@@ -513,6 +524,7 @@ enum Rules {
     }
 
     static func exportCaption(_ d: Draft) -> String {   // 표시 문구가 캡션 첫 줄 ('더 보기' 전)
+        if let v: String = RulesJS.call("exportCaption", [d]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         // 표시 문구가 한 줄이고 캡션 첫 줄이 있으면 '[광고] … · 핵심 한 줄' 로 합침 (60자 이하일 때만, 웹 T4·R-01)
         let cu = (d.caption ?? "").unicodeScalars
         let nl: String.UnicodeScalarView.Index? = cu.firstIndex(of: "\n")
@@ -692,7 +704,7 @@ enum Rules {
     static func published(_ p: Post) -> Bool { !p.url.isEmpty && (p.doneAt ?? 0) != 0 }
     private static func kstDay(_ ms: Int) -> Int { Int((Double(ms + 32_400_000) / 86_400_000).rounded(.down)) }
 
-    struct Rhythm: Equatable {
+    struct Rhythm: Equatable, Decodable {   // JSON 키 = 웹 rhythm 결과 그대로
         var week: Int                 // 이번 주(월요일부터, 한국 날짜) 발행 수
         var last: [String: String]    // 분야 → 마지막 발행일
         var gap: Int?                 // 마지막 발행 뒤 지난 날 (발행 글이 없으면 nil)
@@ -700,6 +712,7 @@ enum Rules {
     }
     /// G-02 발행 리듬 (웹 rhythm)
     static func rhythm(_ list: [Post], now: Int) -> Rhythm {
+        if let v: Rhythm = RulesJS.call("rhythm", [list, now]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문)
         let today = kstDay(now), monday = today - (today + 3) % 7
         let pub = list.filter(published)
         var last: [String: Int] = [:]
@@ -720,12 +733,25 @@ enum Rules {
         var rate: Int?                // 선정률 % (신청이 0 이면 nil)
         var focus: String             // 다음 달 집중 분야 한 줄
     }
+    private struct JSMonthRow: Decodable { let n: Int; let views: Int }
+    private struct JSMonthly: Decodable {
+        let rows: [String: JSMonthRow]
+        let n: Int, views: Int, coupang: Int, apply: Int, picked: Int
+        let rate: Int?
+        let focus: String
+    }
     private static func jsNum(_ s: String?) -> Int {   // 웹 +v || 0
         guard let s = s, let d = Double(jsTrim(s)), d.isFinite else { return 0 }
         return Int(d)
     }
     /// G-05 월간 돌아보기 (웹 monthly). extra = 직접 적은 {coupang, apply, picked}, ym = 'YYYY-MM'
     static func monthly(_ list: [Post], extra: [String: String]?, ym: String) -> Monthly {
+        // 3.7: 웹 rules.js 그대로. rows 는 객체라 Swift 사전이 순서를 잃어서 키 순서를 JS 에 따로 묻는다 (아래는 얼려 둔 예전 본문)
+        if let raw = RulesJS.raw("monthly", [list, extra, ym]), let m = try? JSONDecoder().decode(JSMonthly.self, from: Data(raw.utf8)),
+           let order = RulesJS.keys(raw, "rows"), order.count == m.rows.count {
+            let rows: [MonthRow] = order.compactMap { (a: String) -> MonthRow? in m.rows[a].map { MonthRow(area: a, n: $0.n, views: $0.views) } }
+            return Monthly(rows: rows, n: m.n, views: m.views, coupang: m.coupang, apply: m.apply, picked: m.picked, rate: m.rate, focus: m.focus)
+        }
         var rows: [MonthRow] = []
         for p in list where published(p) && kst(p.doneAt ?? 0).hasPrefix(ym + "-") {
             let a = areaOf(p.info).isEmpty ? "기타" : areaOf(p.info), v = p.stats?.views ?? 0
@@ -747,6 +773,7 @@ enum Rules {
 
     /// G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개, 웹 portfolio)
     static func portfolio(_ list: [Post]) -> String {
+        if let v: String = RulesJS.call("portfolio", [list]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         let pub = list.enumerated().filter { !$0.element.url.isEmpty }
             .sorted { ($0.element.doneAt ?? 0) != ($1.element.doneAt ?? 0) ? ($0.element.doneAt ?? 0) > ($1.element.doneAt ?? 0) : $0.offset < $1.offset }
             .prefix(10).map { $0.element }
@@ -761,6 +788,7 @@ enum Rules {
 
     /// G-03 업체에 보내는 결과 보고 문구 (보내기는 직접, 웹 resultReport)
     static func resultReport(_ p: Post) -> String {
+        if let v: String = RulesJS.call("resultReport", [p]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         let plat: String = p.info["플랫폼"]
         var lines: [String] = ["안녕하세요. \(plat.isEmpty ? "" : plat + " ")체험단으로 \(p.info["대상"]) 리뷰를 발행했어요.", "글 주소: \(p.url)"]
         if let t = p.doneAt, t != 0 { lines.append("발행일: " + kst(t)) }

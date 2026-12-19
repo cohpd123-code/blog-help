@@ -2,6 +2,7 @@
 // 정답 파일 ios/Checks/golden/*.json (웹 함수·서버 조립으로 만든 것, 형식은 설계 문서 §9.1) 과 글자 단위로 비교.
 // 실패하면 "실패: …" 를 찍고 exit(1). assert 는 쓰지 않는다(최적화 빌드에서 빠짐).
 import Foundation
+import CryptoKit
 
 var fails: [String] = []
 var checked = 0
@@ -27,6 +28,14 @@ func load(_ name: String) -> Data {
 }
 
 func json(_ d: Data) -> Any? { try? JSONSerialization.jsonObject(with: d, options: []) }
+
+// 3.7 웹 규칙 공유: 앱 번들 대신 저장소의 rules.js 를 macOS JavaScriptCore 로 실행 (Rules 의 옮긴 함수가 이걸 거친다)
+let rulesURL = URL(fileURLWithPath: "ios/BlogDoumi/Resources/rules.js")
+guard let rulesData = try? Data(contentsOf: rulesURL) else {
+    print("실패: ios/BlogDoumi/Resources/rules.js 가 없어요 (tools\\golden.bat 다시 실행)")
+    exit(1)
+}
+RulesJS.source = String(decoding: rulesData, as: UTF8.self)
 
 func encoded<T: Encodable>(_ v: T) -> [String: Any] {
     let enc = JSONEncoder()
@@ -81,6 +90,8 @@ for g in inputs.drafts { drafts[g.name] = g.draft }
 var infos: [String: Info] = [:]
 for g in inputs.infos { infos[g.name] = g.info }
 
+check(RulesJS.ready, "실패: 규칙 엔진(JavaScriptCore + rules.js)이 켜지지 않았어요 — \(RulesJS.lastError)")
+RulesJS.resetCounts()   // 아래 golden 비교가 모두 rules.js 를 거쳤는지 (예전 Swift 본문으로 빠진 횟수 0)
 check(!expected.exportText.isEmpty, "실패: expected.json 의 exportText 가 비어 있어요")
 for (name, want) in expected.exportText.sorted(by: { $0.key < $1.key }) {
     guard let d = drafts[name] else { fails.append("실패: exportText 견본 '\(name)' 이 inputs.json 에 없어요"); continue }
@@ -182,6 +193,12 @@ if let pw = try? JSONDecoder().decode(PiecesWant.self, from: expectedData), !pw.
 } else {
     fails.append("실패: expected.json 에 pieces 가 없어요 (tools\\golden.bat 다시 실행)")
 }
+
+same(RulesJS.fallbacks, 0, "실패: golden 비교 중 rules.js 대신 예전 Swift 본문을 쓴 횟수 (\(RulesJS.lastError))")
+let shaWant = (expTop["rulesSha"] as? String) ?? ""
+let shaGot = SHA256.hash(data: rulesData).map { String(format: "%02x", $0) }.joined()
+check(!shaWant.isEmpty, "실패: expected.json 에 rulesSha 가 없어요 (tools\\golden.bat 다시 실행)")
+same(shaGot, shaWant, "실패: 앱의 rules.js 가 golden 을 만든 rules.js 와 달라요 (tools\\golden.bat 이 복사했는지 확인)")
 
 // 서버로 보낼 때 모양: 블로그 초안에 kind·ad·caption·account 키 없음, 블록마다 media·text 키, 필수 키 늘 있음
 for g in inputs.drafts {

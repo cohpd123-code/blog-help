@@ -90,6 +90,7 @@ import UniformTypeIdentifiers
                     .disabled(store.posts.isEmpty)
                 Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
                 Text(store.autoBackupLine)   // 3.6 S-02 (누를 수 없는 안내 줄)
+                Text(RulesJS.ready ? "규칙 엔진 준비됨" : "규칙 엔진 꺼짐 · 예전 규칙으로 동작")   // 3.7 웹 rules.js
                 Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
                 Toggle(isOn: $store.dark) { Label("다크모드", systemImage: "moon") }
                 Button { igSetup = true } label: {
