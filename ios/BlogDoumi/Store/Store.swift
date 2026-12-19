@@ -21,6 +21,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var loginError = ""
     @Published var toast: ToastMsg? = nil
     @Published var confirm: ConfirmMsg? = nil          // 글 지우기 (RootView 의 confirmationDialog)
+    @Published var naverFill = false                   // /api/me naver: 주소 칸이 비면 서버가 네이버에서 찾아 넣음
     @Published var serverDown = false                  // /api/me 연결 실패(401 아님) → 목록 맨 위 안내 줄
     @Published var copyConfirm = false                 // 표시 문구 없이 복사 (ShipSheet 안의 .alert)
     @Published var askText = ""

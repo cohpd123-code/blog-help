@@ -453,7 +453,8 @@ private struct MenuRow: View {
             DayRow(label: f.label, value: post.info["마감일"]) { dayOpen = true }
             CalRow(value: post.info["마감일"])
         } else {
-            FieldBox(key: k, label: f.label, hint: f.hint,
+            FieldBox(key: k, label: f.label,
+                     hint: k == "지도" && store.naverFill ? f.hint + ". 비워 두면 초안 만들 때 가게 이름으로 네이버에서 찾아 넣어요" : f.hint,
                      keyboard: (k.contains("최소") || k.contains("횟수")) ? .numberPad : .default, multiline: k == "소개")
             if k == "지도" && Rules.PLACES.contains(Rules.areaOf(post.info)) { MapFind(name: post.info["대상"]) }
         }

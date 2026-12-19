@@ -13,9 +13,9 @@ private struct GuideReq: Encodable { let text: String }
 private struct LoginReq: Encodable { let password: String }
 private struct JobStart: Decodable { let job: String }
 private struct JobResp<R: Decodable>: Decodable { let status: String?; let msg: String?; let error: String?; let result: R? }
-private struct DraftResult: Decodable { let draft: Draft; let warns: [String]?; let first: Draft?; let auto: Int? }
+private struct DraftResult: Decodable { let draft: Draft; let warns: [String]?; let first: Draft?; let auto: Int?; let filled: String? }
 private struct CheckResult: Decodable { let draft: Draft; let warns: [String]? }
-private struct Me: Decodable { let ok: Bool?; let key: Bool? }
+private struct Me: Decodable { let ok: Bool?; let key: Bool?; let naver: Bool? }
 
 private enum JobOut {
     case run(String)
@@ -73,6 +73,7 @@ extension Store {
             let me = try await API.get("/api/me", as: Me.self)
             slow.cancel()
             serverDown = false
+            naverFill = me.naver == true
             igRefresh()
             if me.key != true {
                 show("서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요", 8000)
@@ -235,7 +236,9 @@ extension Store {
     // 화면명세 4장 finish (초안·고치기)
     private func finish(_ id: String, _ job: Job, _ res: DraftResult) {
         let made = Rules.madeNow()
+        let filled: String? = (res.filled ?? "").isEmpty ? nil : res.filled   // 주소 칸이 비어 서버가 네이버에서 찾아 넣은 주소
         edit(id) { p in
+            if let a = filled, Rules.jsTrim(p.info["지도"] ?? "").isEmpty { p.info["지도"] = a }
             if let f = res.first {
                 var x = f
                 x.made = made
@@ -259,8 +262,10 @@ extension Store {
         if job.kind == "draft" && curID == id { tab = .draft }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         let auto = res.auto ?? 0
-        show(job.kind == "revise" ? "고쳤어요 · 마음에 안 들면 되돌리기"
-             : auto > 0 ? "초안이 나왔어요 · 고칠 것 \(auto)건은 자동으로 고쳤어요 (처음 초안은 되돌리기)" : "초안이 나왔어요", 5000)
+        show((job.kind == "revise" ? "고쳤어요 · 마음에 안 들면 되돌리기"
+             : auto > 0 ? "초안이 나왔어요 · 고칠 것 \(auto)건은 자동으로 고쳤어요 (처음 초안은 되돌리기)" : "초안이 나왔어요")
+             + (filled.map { " · 주소는 네이버에서 찾아 넣었어요 (\($0)) — 다르면 정보 칸에서 고쳐 주세요" } ?? ""),
+             filled == nil ? 5000 : 8000)
     }
 
     // 다시 검사 (AI 안 씀). 응답 초안에 보낸 made·revision 을 붙이고 auto 는 버림
