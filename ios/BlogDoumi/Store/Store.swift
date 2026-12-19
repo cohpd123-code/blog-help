@@ -517,7 +517,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     /// 세부 칸 펼침·접힘 기억 (웹 toggle → openFields)
     func setOpenFields(_ v: Bool) {
-        guard let p = cur, p.openFields != v else { return }
+        guard let p = cur, (p.openFields ?? true) != v else { return }
         edit(p.id) { $0.openFields = v }
     }
 

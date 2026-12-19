@@ -340,7 +340,7 @@ same(filled, 2, "실패: applyGuide 채운 칸 수")
 same(gp.info["대상"], "내가 적은 이름", "실패: applyGuide 사람이 적은 칸을 덮음")
 same(gp.info["플랫폼"], "디너의여왕", "실패: applyGuide 플랫폼 맞춤")
 same(gp.info["분야"], "", "실패: applyGuide 분야 목록 밖 값")
-same(!gp.openFields && gp.dirty, true, "실패: applyGuide dirty (P1-1: 가이드로 채워도 세부 칸을 펼치지 않음)")
+same(gp.openFields == nil && gp.dirty, true, "실패: applyGuide dirty (가이드로 채워도 세부 칸 펼침 기억을 건드리지 않음)")
 var gp2 = post("g2", ["플랫폼": "레뷰"])
 same(Rules.applyGuide(&gp2, ["플랫폼": "리뷰노트", "분야": "맛집"]), 1, "실패: applyGuide 두 번째")
 same(gp2.dirty, false, "실패: applyGuide 초안 없으면 dirty 아님")
@@ -374,6 +374,9 @@ same(Rules.TIPS.count, 14, "실패: TIPS 14개")
 same(Rules.TIPS.first(where: { $0.id == "type" })?.text,
      "글 종류를 고르세요. 체험단 · 받은 제품 · 쿠팡 · 내 돈으로 간 곳(내돈내산) 중 하나예요. 그 아래 분야는 내 블로그 카테고리예요 — 고르면 질문·촬영 팁·글 구성이 맞춰져요.",
      "실패: TIPS type 문구 (웹 index.html TIPS 와 같아야 함)")
+same(Rules.TIPS.first(where: { $0.id == "feel" })?.text,
+     "바로 아래에서 느낀 점을 체크하세요. '질문에 답하면 글이 길어져요' 카드에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요.",
+     "실패: TIPS feel 문구 (웹 index.html TIPS 와 같아야 함)")
 
 let blk = encoded(Block(media: nil, text: "글만"))
 check(blk["media"] is NSNull, "실패: Block media nil 이 null 로 써지지 않았어요")
@@ -445,6 +448,18 @@ pc.piece = 3
 let pbk = (try? Backup.make([pc])).flatMap { try? Backup.merge($0, into: []) }
 same(pbk?.posts.first?.piece, 3, "실패: 백업 왕복 piece")
 check(encoded(post("np"))["piece"] == nil, "실패: piece 가 없는데 써졌어요 (웹은 조각 붙이기 전엔 키 없음)")
+// 3.5 한 번만: 예전 판의 openFields=false 를 기본(nil = 펼침)으로, true 는 그대로
+var olds = [post("o1"), post("o2"), post("o3")]
+olds[0].openFields = false
+olds[1].openFields = true
+same(Rules.openFieldsDefault(&olds), ["o1"], "실패: openFieldsDefault 바꾼 글")
+same(olds.map { $0.openFields }, [nil, true, nil], "실패: openFieldsDefault 결과 (false → nil, true 유지)")
+// 세부 칸 펼침: 웹 p.openFields ?? true — 지정 안 됨(키 없음)과 접음(false)을 구분
+check(encoded(post("of"))["openFields"] == nil, "실패: openFields 를 정하지 않았는데 써졌어요 (웹은 키 없음 = 펼침)")
+var ofp = post("of-bk")
+ofp.updated = 5
+ofp.openFields = false
+same((try? Backup.make([ofp])).flatMap { try? Backup.merge($0, into: []) }?.posts.first?.openFields, false, "실패: 백업 왕복 openFields 접음")
 var st2: [String: [String: String]] = [:]
 same(Rules.learnStyle(&st2, key: "reels", q: "첫 장면을 더 강하게"), true, "실패: learnStyle 첫 장면")
 same(st2["reels"]?["첫장면"], "첫 장면을 더 강하게", "실패: 말투 키 '첫장면' (웹 STYLE 과 같게)")

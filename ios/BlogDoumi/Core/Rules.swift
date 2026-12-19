@@ -128,7 +128,7 @@ enum Rules {
         tip("drop", true, "[사진·영상 고르기]를 눌러 블로그에 올릴 사진·영상을 고르세요. 여러 장을 한 번에 골라도 돼요."),
         tip("photos", false, "고른 사진이에요. 사진 하나를 누르고 옮길 자리를 누르면 순서가 바뀌어요. [추가]로 더 넣을 수 있어요."),
         tip("guide", false, "체험단 사이트의 가이드 글을 통째로 복사해 왔다면 이 버튼을 누르세요. 키워드·사진 수 칸이 저절로 채워져요. 없으면 [다음]."),
-        tip("feel", false, "바로 아래에서 느낀 점을 체크하세요. 그 아래 질문에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요."),
+        tip("feel", false, "바로 아래에서 느낀 점을 체크하세요. '질문에 답하면 글이 길어져요' 카드에 짧게 답하면(메뉴·가격·누구와 등) 글이 길고 생생해져요."),
         tip("cal", false, "마감일이 있으면 이 버튼으로 폰 달력에 넣어 두세요. 마감을 놓치지 않아요."),
         tip("draft", true, "준비됐으면 [초안 만들기]를 누르세요 (인스타는 [릴스 초안 만들기]). 보통 20~40초 걸리고, 기다리는 동안 다른 앱을 써도 돼요."),
         tip("warns", false, "올리기 전에 고칠 것이 여기 나와요. 맨 위 [모두 고치기]를 누르면 AI 가 한 번에 고쳐 줘요."),
@@ -182,6 +182,16 @@ enum Rules {
     // ---------- 글 상태 ----------
     static func isReels(_ p: Post) -> Bool { p.info["채널"] == "인스타" }
     static func both(_ p: Post) -> Bool { p.info["채널"] == "둘다" }
+    /// 세부 칸 기본 펼침으로 바꾸기 (3.5, 한 번만): 예전 앱이 저장한 openFields=false 는 사용자가 고른 값이 아니라서
+    /// 기본(nil = 펼침, 웹 openFields ?? true)으로 되돌린다. 바꾼 글 id 를 돌려준다 (updated 는 건드리지 않음)
+    static func openFieldsDefault(_ posts: inout [Post]) -> [String] {
+        var ids: [String] = []
+        for i in posts.indices where posts[i].openFields == false {
+            posts[i].openFields = nil
+            ids.append(posts[i].id)
+        }
+        return ids
+    }
     /// 올리기 버튼·창 이름 (P1-5: '옮기기' 대신). 초안이 있으면 초안 종류를 따른다 (웹 upTo)
     static func upTo(_ p: Post) -> String {
         let reel: Bool = p.draft.map { $0.isReels } ?? isReels(p)
