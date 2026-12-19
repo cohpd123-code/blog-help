@@ -338,19 +338,19 @@ private struct FoldHeader: View {
         } header: {
             FoldHeader(title: "휴지통", n: store.bin.count, open: open) { withAnimation { open.toggle() } }
         } footer: {
-            if open { Text("지운 글은 2일 동안 여기 있다가 자동으로 지워져요. 그 전에는 되살릴 수 있어요.") }
+            if open { Text("지운 글은 2일 뒤 저절로 사라져요. 그 전엔 되살릴 수 있어요.") }
         }
     }
 
     private func row(_ p: Post, _ now: Int) -> some View {
         let kind: String = p.info["유형"]
-        let sub: String = (kind.isEmpty ? "" : kind + " · ") + BinSection.left(p.trashed ?? now, now: now) + " 삭제"
+        let sub: String = (kind.isEmpty ? "" : kind + " · ") + BinSection.left(p.trashed ?? now, now: now) + " 자동 삭제"
         return Menu {
             Button { store.untrash([p.id]) } label: { Label("되살리기", systemImage: "arrow.uturn.backward") }
             Button(role: .destructive) { askPurge(p) } label: { Label("지금 지우기", systemImage: "trash") }
         } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(Rules.titleOf(p)).font(.body).foregroundStyle(Color.primary).lineLimit(2)
+                Text(Rules.titleOf(p)).font(.body).foregroundStyle(.secondary).lineLimit(2)
                 Text(verbatim: sub).font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
