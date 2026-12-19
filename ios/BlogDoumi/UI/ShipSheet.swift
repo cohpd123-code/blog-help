@@ -28,6 +28,7 @@ import UIKit
         }
         .sensoryFeedback(.warning, trigger: store.copyConfirm) { _, new in new }
         .sensoryFeedback(.success, trigger: doneCount) { old, new in new > old }
+        .sheet(isPresented: $store.igReviewOpen) { IgReviewView().environmentObject(store) }   // 인스타 바로 올리기 확인 창
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(store.reelProgress != nil)
@@ -62,6 +63,7 @@ import UIKit
             VStack(alignment: .leading, spacing: 12) {
                 ShipReelStep(post: p, draft: d)
                 ShipCaptionStep(post: p)
+                ShipIgStep(post: p)
                 ShipInstaStep(post: p, draft: d)
                 ShipURLStep(post: p, reels: true)
             }
@@ -299,14 +301,36 @@ private struct ShipWarnLines: View {
     }
 }
 
-// ---------- 인스타 3: 인스타에서 올리기 (완료 표시 없음) ----------
+// ---------- 인스타 3: 인스타에 바로 올리기 (Store+Ig.swift) ----------
+@MainActor private struct ShipIgStep: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    @State private var setup = false
+
+    var body: some View {
+        ShipStep(3, done: !post.url.isEmpty, title: "인스타에 바로 올리기") {
+            ShipNote(text: store.igOn ? "**@\(store.igUser)** 계정에 영상과 캡션을 한 번에 올려요. 올리기 전에 영상·캡션을 한 번 더 보여 드려요."
+                                     : "인스타를 한 번 연결해 두면 확인 뒤 버튼 한 번으로 올라가요.")
+            if store.igOn {
+                ShipSheet.act("확인하고 바로 올리기", icon: "play.rectangle", strong: post.url.isEmpty) { store.igReview() }
+                    .disabled(store.reelProgress != nil)
+            } else {
+                ShipSheet.act("인스타 연결", icon: nil, strong: false) { setup = true }
+            }
+            ShipNote(text: "음악을 넣고 싶으면 아래처럼 인스타 앱에서 직접 올려 주세요 (올린 뒤에는 음악을 못 넣어요).")
+        }
+        .sheet(isPresented: $setup) { IgSetupView().environmentObject(store) }
+    }
+}
+
+// ---------- 인스타 4: 또는 인스타에서 직접 올리기 (완료 표시 없음) ----------
 @MainActor private struct ShipInstaStep: View {
     @EnvironmentObject var store: Store
     let post: Post
     let draft: Draft
 
     var body: some View {
-        ShipStep(3, done: false, title: "인스타에서 올리기") {
+        ShipStep(4, done: false, title: "또는 인스타에서 직접 올리기") {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { k, s in
                     HStack(alignment: .top, spacing: 6) {
@@ -346,7 +370,7 @@ private struct ShipWarnLines: View {
         let done = !post.url.isEmpty
         let title = reels ? (done ? "게시 완료" : "게시한 릴스 주소 넣기") : (done ? "발행 완료" : "발행한 글 주소 넣기")
         let keep = Rules.GUIDE.contains(post.info["유형"]) ? " 체험단 사이트에 낼 주소로 보관돼요." : ""
-        ShipStep(4, done: done, title: title) {
+        ShipStep(reels ? 5 : 4, done: done, title: title) {
             ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "네이버에서 발행한 뒤 글 주소를 복사해 오세요.") + keep)
             field
             Flow(spacing: 8) {

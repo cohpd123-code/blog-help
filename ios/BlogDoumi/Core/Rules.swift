@@ -134,7 +134,7 @@ enum Rules {
         tip("ask", false, "고칠 점을 말로 적어 보내도 돼요. 예: \"가격 이야기 빼 줘\". 마음에 안 들면 [되돌리기]."),
         tip("ship", true, "다 고쳤으면 [옮기기]를 누르세요. 네이버·인스타에 올리는 순서가 나와요."),
         tip("shipSteps", false, "위에서부터 차례로 하면 끝이에요: 사진 저장 → 제목 복사하고 네이버 열기 → 본문 복사 → 발행한 글 주소 넣기.",
-            "위에서부터 차례로 하면 끝이에요: 영상 만들어 저장 → 캡션 복사 → 인스타에서 올리기 → 릴스 주소 넣기.")]
+            "위에서부터 차례로 하면 끝이에요: 영상 만들어 저장 → 캡션 복사 → [확인하고 바로 올리기](인스타 연결 시) 또는 인스타에서 직접 올리기 → 릴스 주소 넣기.")]
 
     private static func tip(_ id: String, _ go: Bool, _ text: String, _ reels: String? = nil) -> Tip {
         Tip(id: id, go: go, text: text, textReels: reels ?? text)

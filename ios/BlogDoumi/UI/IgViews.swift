@@ -1,0 +1,120 @@
+// 인스타 바로 올리기 창 두 개 (웹 igSetup·igReview 와 같은 내용). 인스타자동등록안_V01.md
+import AVKit
+import SwiftUI
+
+/// ⋯ → [인스타 연결] / 옮기기 ③ [인스타 연결]: 처음 한 번 토큰 붙여넣기
+@MainActor struct IgSetupView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var token = ""
+
+    private let steps = [
+        "인스타 앱 → 설정 → 계정 유형 → **프로페셔널 계정(크리에이터)**으로 바꾸기 (무료)",
+        "**developers.facebook.com** → 앱 만들기(비즈니스) → Instagram → **API setup with Instagram login**",
+        "내 계정 옆 **Generate token** → 인스타 로그인 → 나온 토큰 복사",
+        "아래 칸에 붙여넣고 [연결 확인]",
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("검수한 릴스를 버튼 한 번으로 내 인스타에 올리려면 처음 한 번만 연결하면 돼요. 자세한 화면은 [?] → 사용법 보기 → '인스타 바로 올리기'.")
+                    ForEach(Array(steps.enumerated()), id: \.offset) { k, s in
+                        HStack(alignment: .top, spacing: 6) {
+                            Text(verbatim: "\(k + 1).").fontWeight(.bold).monospacedDigit()
+                            ShipSheet.rich(s)
+                        }
+                    }
+                }
+                Section {
+                    SecureField(store.igOn ? "새 토큰으로 바꿀 때만 넣기" : "토큰 (IG로 시작하는 긴 글자)", text: $token)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } footer: {
+                    Text("토큰은 이 폰에만 저장돼요. 60일짜리인데 쓸 때마다 자동으로 연장돼요. 2달 넘게 안 쓰면 다시 넣어 주세요.")
+                }
+                if store.igOn {
+                    Section { Button("연결 끊기", role: .destructive) { store.igOff() } }
+                }
+            }
+            .navigationTitle(store.igOn ? "인스타 @\(store.igUser)" : "인스타 연결")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("연결 확인") { store.igConnect(token) }.disabled(Rules.jsTrim(token).isEmpty)
+                }
+            }
+            .overlay(alignment: .top) { ToastView() }
+        }
+        .onChange(of: store.igUser) { dismiss() }   // 연결·끊기가 되면 닫힌다
+    }
+}
+
+/// [확인하고 바로 올리기] → 영상 재생 · 캡션 전체 · 켬 표시를 해야 [인스타에 올리기]
+@MainActor struct IgReviewView: View {
+    @EnvironmentObject var store: Store
+    @State private var ok = false
+    @State private var player: AVPlayer? = nil
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let pl = player {
+                        VideoPlayer(player: pl)
+                            .frame(width: 180, height: 320)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .frame(maxWidth: .infinity)
+                    }
+                    if let p = store.cur, let d = p.draft {
+                        Text(verbatim: "@\(store.igUser) · 약 \(Rules.secs(d))초 · 음악 없음 · 피드에도 보임")
+                            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                        Text("캡션").font(.headline)
+                        Text(verbatim: Rules.exportCaption(d)).font(.body).textSelection(.enabled)
+                        if !d.notice.isEmpty && p.info["유형"] != "쿠팡" {
+                            ShipSheet.rich("올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → **유료 파트너십 레이블 추가**를 켜 주세요. 이 표시는 자동으로 못 켜요.")
+                                .foregroundColor(.red).font(.subheadline.weight(.semibold))
+                        }
+                        if !(d.place ?? "").isEmpty || !(d.account ?? "").isEmpty {
+                            Text("위치·사람 태그는 올린 뒤 수정에서 넣어 주세요.").font(.subheadline).foregroundColor(.secondary)
+                        }
+                        Text("고칠 곳이 있으면 닫고 초안에서 고친 뒤 다시 누르세요. 한 번 올리면 여기서 지울 수 없어요(인스타 앱에서 삭제).")
+                            .font(.subheadline).foregroundColor(.secondary)
+                        Toggle(isOn: $ok) { Text("영상과 캡션을 끝까지 확인했어요").fontWeight(.bold) }
+                            .disabled(store.igMsg != nil)
+                        if let m = store.igMsg {
+                            ProgressView().frame(maxWidth: .infinity)
+                            Text(verbatim: m).font(.subheadline)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("올리기 전에 확인")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { store.igReviewOpen = false }.disabled(store.igMsg != nil)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("인스타에 올리기") {
+                        if ok { store.igPost() } else { store.show("영상과 캡션을 확인했으면 켜 주세요", 4000) }
+                    }
+                    .disabled(store.igMsg != nil)
+                }
+            }
+            .overlay(alignment: .top) { ToastView() }
+        }
+        .interactiveDismissDisabled(store.igMsg != nil)
+        .onAppear {
+            guard let u = store.igVideo else { return }
+            let pl = AVPlayer(url: u)
+            pl.isMuted = true
+            pl.play()
+            player = pl
+        }
+        .onDisappear { player?.pause() }
+    }
+}

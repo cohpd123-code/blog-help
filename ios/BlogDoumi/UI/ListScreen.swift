@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
     @State private var importing = false
     @State private var serverAsk = false
     @State private var serverText = ""
+    @State private var igSetup = false
 
     var body: some View {
         content
@@ -23,6 +24,7 @@ import UniformTypeIdentifiers
                 store.restore(url)
                 if ok { url.stopAccessingSecurityScopedResource() }
             }
+            .sheet(isPresented: $igSetup) { IgSetupView().environmentObject(store) }
             .alert("서버 주소", isPresented: $serverAsk) {
                 TextField("https://", text: $serverText)
                     .keyboardType(.URL)
@@ -68,6 +70,9 @@ import UniformTypeIdentifiers
                     .disabled(store.posts.isEmpty)
                 Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
                 Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
+                Button { igSetup = true } label: {
+                    Label(store.igOn ? "인스타 @\(store.igUser)" : "인스타 연결", systemImage: "play.rectangle")
+                }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

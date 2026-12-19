@@ -73,6 +73,7 @@ extension Store {
             let me = try await API.get("/api/me", as: Me.self)
             slow.cancel()
             serverDown = false
+            igRefresh()
             if me.key != true {
                 show("서버에 제미나이 키가 없어요. 배포 안내 3단계를 확인해 주세요", 8000)
             } else if toast?.text.hasPrefix("서버를") == true {

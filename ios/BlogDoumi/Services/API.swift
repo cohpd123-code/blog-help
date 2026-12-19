@@ -50,6 +50,26 @@ enum API {
         return try decode(data, type)
     }
 
+    /// 모양이 자유로운 JSON 응답을 사전으로 (인스타 바로 올리기·작업 상태)
+    static func json(_ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        let data = try await send(path, body: try body.map { try JSONSerialization.data(withJSONObject: $0) })
+        return ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
+    }
+
+    /// 파일 하나 + 글자 칸을 multipart 로 POST (/api/ig/reel). 오류 처리는 send 와 같다
+    static func upload(_ path: String, fields: [String: String], file: URL, field: String, mime: String) async throws -> [String: Any] {
+        let b = "----mukno\(UUID().uuidString)"
+        var body = Data()
+        func w(_ s: String) { body.append(s.data(using: .utf8)!) }
+        for (k, v) in fields { w("--\(b)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n") }
+        w("--\(b)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"reel.mp4\"\r\nContent-Type: \(mime)\r\n\r\n")
+        guard let bytes = try? Data(contentsOf: file) else { throw Fail(status: 0, message: "영상 파일을 읽지 못했어요. 다시 눌러 주세요.") }
+        body.append(bytes)
+        w("\r\n--\(b)--\r\n")
+        let data = try await send(path, body: body, type: "multipart/form-data; boundary=\(b)")
+        return ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
+    }
+
     private static func decode<T: Decodable>(_ data: Data, _ type: T.Type) throws -> T {
         do {
             return try JSONDecoder().decode(type, from: data)
@@ -59,13 +79,13 @@ enum API {
     }
 
     // 서버명세 1.1: 연결 실패 → 0 / 401+login → 401 / 비2xx → error 또는 기본 문구
-    private static func send(_ path: String, body: Data?) async throws -> Data {
+    private static func send(_ path: String, body: Data?, type: String = "application/json; charset=utf-8") async throws -> Data {
         guard let url = URL(string: baseString + path) else { throw Fail(status: 0, message: offline) }
         var req = URLRequest(url: url)
         req.timeoutInterval = 90
         if let body = body {
             req.httpMethod = "POST"
-            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.setValue(type, forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
         if let cookie = UserDefaults.standard.string(forKey: "session"), !cookie.isEmpty {
