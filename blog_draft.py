@@ -346,9 +346,12 @@ def reels_rules(info):
 - 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → 아쉬운 점 한 가지 → 마지막 장면 = 솔직 한줄평 자막 (작성자의 느낀 점 그대로. 작성자가 말하지 않은 재방문 의사·추천은 쓰지 않는다).
 - 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초), 영상 2~6초. 전체 15~30초 (맛집 릴스는 보통 15~30초. 첫 장면 훅만 1.5~2초로 짧게).
 - 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지. 그 장면 사진에 보이는 것과 맞는 말만.
-- 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다).
+- 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다). 커버(title)에 있는 말을 되풀이하지 말고 커버에 없는 정보(지점·메뉴·숫자)를 붙인다. '솔직 후기' 같은 말은 커버에만.
 - 자막은 감탄보다 정보: 메뉴 이름·맵기·양처럼 화면과 작성자 말에 있는 구체적인 것을 쓴다.
 - title: 커버(썸네일) 문구, 12자 이내, 이모지 없이. 첫 장면 자막과 같은 말을 되풀이하지 않는다 (커버 = 가게·메뉴 이름, 첫 자막 = 훅).
+- pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (예: "신바시역 근처", "성수동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
+- card: 영상 마지막 1.5초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내.
+  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 쓸 사실이 2개보다 적으면 [].
 
 [캡션]
 - 첫 줄은 핵심 한 줄(30자 이내). '더 보기' 전에 보이는 부분이다. 영상은 감각, 캡션은 정보.
@@ -367,7 +370,7 @@ def reels_rules(info):
 - 치료·개선·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다. 판매가·할인 여부는 쓰지 않는다.{f"{chr(10)}- 가이드 금지 사항(반드시 지킨다): {rule}" if rule else ""}
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"title": "커버 문구", "blocks": [{{"media": 1, "sec": 2, "text": "자막"}}], "caption": "캡션", "hashtags": ["#태그"]}}
+{{"title": "커버 문구", "blocks": [{{"media": 1, "sec": 2, "text": "자막"}}], "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
 - blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음).
 - hashtags 는 3~5개 (인스타는 5개까지만 허용). 지역+맛집 → 상호 → 메뉴 → 상황 순서.
 - 광고 표시 문구, 쿠팡 고지, 구매 링크, 위치, 계정 태그는 프로그램이 따로 넣으니 쓰지 마라."""
@@ -428,6 +431,8 @@ def build_reels_revise_prompt(info, draft, request):
     current = {
         "title": draft["title"],
         "blocks": [{"장면": i, "media": b["media"], "sec": b.get("sec", 2), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "pin": draft.get("pin", ""),
+        "card": draft.get("card", []),
         "caption": draft.get("caption", ""),
         "hashtags": draft["hashtags"],
     }
@@ -676,6 +681,18 @@ def stretch(blocks, media):
             b["sec"] = round(b["sec"] + add, 1); short -= add
 
 
+def card_rows(v):
+    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 2줄보다 적으면 카드를 그리지 않는다."""
+    rows = [[str(r[0]).strip()[:5], str(r[1]).strip()[:18]] for r in (v if isinstance(v, list) else [])
+            if isinstance(r, (list, tuple)) and len(r) == 2 and str(r[0]).strip() and str(r[1]).strip()][:5]
+    return rows if len(rows) >= 2 else []
+
+
+def carry(ai, draft):
+    """고치기 답에 위치 칩·정보 카드가 빠지면 고치기 전 초안 것을 그대로 둔다."""
+    return {**{k: draft[k] for k in ("pin", "card") if k in draft}, **ai}
+
+
 def assemble_reels(ai, info, media, fill_missing):
     n = len(media)
     blocks, used = [], set()
@@ -702,6 +719,8 @@ def assemble_reels(ai, info, media, fill_missing):
         "notice": notice,
         "ad": "광고" if notice else "",   # 영상 처음과 끝에 넣을 자막 (공정위: 동영상은 시작·끝에 표시)
         "blocks": blocks,
+        "pin": str(ai.get("pin") or "").strip()[:16],
+        "card": card_rows(ai.get("card")),
         "caption": str(ai.get("caption", "")).strip(),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
@@ -797,7 +816,7 @@ def check_reels(d, info):
     long = [i for i, b in enumerate(d["blocks"], 1) if len(b["text"]) > 20]
     if long:
         warn.append(f"장면 {long[0]} 자막이 길어요 (화면에서 읽기 어려움) — '자막을 모두 15자 안으로 줄여 줘'라고 요청")
-    flat_all = d["title"] + subs + d.get("caption", "")
+    flat_all = d["title"] + subs + d.get("caption", "") + d.get("pin", "") + " ".join(v for _, v in d.get("card", []))
     if w := untold(flat_all, info):
         warn.append(f"'{w}' 은 작성자가 말하지 않은 내용이에요 — '{w} 이야기는 빼 줘'라고 요청")
     marks = flat_all.count("[확인 필요")
@@ -1019,7 +1038,7 @@ def revise(folder, key, model, request):
     shutil.copy(folder / "초안.json", folder / "초안_이전.json")
     with open(folder / "수정기록.txt", "a", encoding="utf-8") as log:
         log.write(f"[{datetime.now():%Y-%m-%d %H:%M}]\n{request}\n\n")
-    new = assemble(ai, info, draft["media"], fill_missing=False)
+    new = assemble(carry(ai, draft), info, draft["media"], fill_missing=False)
     new["revision"] = draft.get("revision", 0) + 1
     new["made"] = f"{datetime.now():%Y-%m-%d %H:%M} 수정"
     return save(folder, new, info, "수정 완료")

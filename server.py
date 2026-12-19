@@ -200,7 +200,7 @@ def auto_fix(info, draft, warns):
     except Exception as e:   # 고치기가 안 되면 첫 초안을 그대로 보여 준다
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
-    new = bd.assemble(ai, info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")
+    new = bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")
     new_w = bd.check(new, info)
     return (new, new_w, len(warns) - len(new_w)) if len(new_w) < len(warns) else None
 
@@ -209,7 +209,7 @@ def do_revise(info, draft, req):
     need_key()
     print("고칠 곳을 반영하는 중이에요")
     ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, req)}], budget=120)
-    new = bd.assemble(ai, info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")   # 블로그·릴스는 처음 만든 대로
+    new = bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")   # 블로그·릴스는 처음 만든 대로
     return {"draft": new, "warns": bd.check(new, info)}
 
 
