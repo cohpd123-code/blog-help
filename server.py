@@ -41,7 +41,9 @@ MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-pre
           "gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
 MODELS += [MODEL] if MODEL not in MODELS else []
 LITE = [m for m in MODELS if "lite" in m]
-TEXT_MODELS = LITE + [m for m in MODELS if m not in LITE]   # 가이드 읽기는 가벼운 모델로 충분(3~5초)하고 초안용 한도를 아낀다
+TEXT_MODELS = LITE + [m for m in MODELS if m not in LITE]   # 가이드 읽기·릴스는 가벼운 모델로 충분(3~7초)하고 블로그 초안용 한도를 아낀다
+# 릴스(장면 자막·짧은 캡션)는 가벼운 모델 먼저: 2026-12-19 이치란 4장 실측 3~7초, 경고 0 (블로그 모델은 15~40초+자동 고치기로 폰에서 1분 넘음)
+models_for = lambda kind: TEXT_MODELS if kind == "reels" else MODELS
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 ON_RENDER = bool(os.environ.get("RENDER"))
@@ -206,9 +208,11 @@ def do_draft(info, media):
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": m["b64"]}})
     print(f"사진·영상 {len(media)}개를 보고 {'릴스를 구성하는' if bd.reels(info) else '글을 쓰는'} 중이에요")
     t0 = time.time()
-    draft = bd.assemble(ask_ai(parts), info, meta)
+    draft = bd.assemble(ask_ai(parts, models_for("reels" if bd.reels(info) else "blog")), info, meta)
     warns = bd.check(draft, info)
-    fixed = auto_fix(info, draft, warns) if time.time() - t0 < AUTO_FIX_WITHIN else None
+    took = time.time() - t0
+    fixed = auto_fix(info, draft, warns) if took < AUTO_FIX_WITHIN else None
+    print(f"걸린 시간: 초안 {took:.0f}초 + 자동 고치기 {time.time() - t0 - took:.0f}초", file=sys.__stdout__, flush=True)   # 서버 기록에만 (화면 진행 안내는 그대로)
     if fixed:   # 첫 초안은 [되돌리기]로 볼 수 있게 같이 보낸다
         return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2], **({"filled": filled} if filled else {})}
     return {"draft": draft, "warns": warns, **({"filled": filled} if filled else {})}
@@ -226,7 +230,7 @@ def auto_fix(info, draft, warns):
         return None
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
-        ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], budget=60)
+        ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], models_for(draft.get("kind")), budget=60)
     except Exception as e:   # 고치기가 안 되면 첫 초안을 그대로 보여 준다
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
@@ -238,7 +242,7 @@ def auto_fix(info, draft, warns):
 def do_revise(info, draft, req):
     need_key()
     print("고칠 곳을 반영하는 중이에요")
-    ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, req)}], budget=120)
+    ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, req)}], models_for(draft.get("kind")), budget=120)
     new = bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")   # 블로그·릴스는 처음 만든 대로
     return {"draft": new, "warns": bd.check(new, info)}
 
