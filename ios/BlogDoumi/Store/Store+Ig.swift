@@ -53,7 +53,7 @@ extension Store {
     /// [확인하고 바로 올리기]: 영상을 만들어(초안이 그대로면 만든 것 재사용) 확인 창을 연다
     func igReview() {
         guard reelProgress == nil, igMsg == nil, let p = cur, let d = p.draft else { return }
-        if reelMissing(p) { show(Store.noSrc, 8000); return }
+        if reelMissing(p) { show(missingMsg(p), 8000); return }
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }
         let music: URL? = Music.url(Music.of(p))
         if let v = igVideo, igDraft == d, igMusic == (music?.path ?? ""), FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
@@ -188,7 +188,7 @@ extension Store {
                 let before: Double = d.blocks.prefix(bi).map { Reel.secOf($0) }.reduce(0, +)
                 let thumb: Int = Int(((before + Reel.secOf(bi < d.blocks.count ? d.blocks[bi] : Block()) / 2) * 1000).rounded())
                 let fields = ["token": token, "caption": Rules.exportCaption(d, me: self.igUser),
-                              "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb)]
+                              "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb), "keep": "1"]   // keep: 앱이 만든 H.264 는 서버가 다시 압축하지 않음 (화질 회의)
                 // 보내는 중 다른 앱으로 바꿔도 끊기지 않게 iOS 에 시간을 더 달라고 한다 (보통 30초 안팎, 평가보고서 V02 1단계)
                 let r = try await self.keepAlive("igUpload") {
                     try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")

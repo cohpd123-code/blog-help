@@ -34,7 +34,7 @@ function sbErr(j, st) {
   if (/admin_only/.test(m)) return '관리자만 할 수 있어요';
   if (/not_self/.test(m)) return '내 계정은 바꿀 수 없어요';
   if (/quota/.test(m)) return '내 글 보관함(50MB)이 가득 찼어요. 오래된 글을 백업 받고 지워 주세요';
-  if (/row-level security|Unauthorized/i.test(m) && st === 403) return '내 사진 보관함(150MB)이 가득 찼어요. 오래된 글을 지우면 비워져요';
+  if (/row-level security|Unauthorized/i.test(m) && st === 403) return '내 사진·영상 보관함(300MB)이 가득 찼어요. 오래된 글을 지우면 비워져요';
   if (/signup.*disabled|signups not allowed/i.test(m)) return '지금은 가입을 받지 않아요';
   if (st === 429) return '요청이 많아요. 잠시 뒤 다시 해 주세요';
   return `동기화 서버 오류(${st})예요. 잠시 뒤 다시 해 주세요`;
@@ -116,7 +116,7 @@ async function adoptUser() {
     for (const p of [...posts, ...trash]) await dbDel(p.id);
     posts = []; trash = []; cur = null;
   } else if (mine.length) {
-    if (!confirm(`이 기기에 있는 글 ${mine.length}개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본 사진·영상은 이 기기에만 두고, 줄인 사진만 올려요)\n\n[취소]하면 로그아웃해요.`)) { await signOut(); return false; }
+    if (!confirm(`이 기기에 있는 글 ${mine.length}개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본은 이 기기에 두고, 줄인 사진과 720p 영상 사본만 올려요)\n\n[취소]하면 로그아웃해요.`)) { await signOut(); return false; }
     for (const p of [...posts, ...trash]) { p.syncDirty = true; p.syncRev = 0; await putLocal(p); }
   }
   await kvSet('syncUser', id); await kvSet('syncSince', ''); await kvSet('syncTomb', {});
@@ -140,6 +140,7 @@ function sync(full) {
     try {
       do { again = false; curHit = false; await pushTombs(); await pull(full); full = false; await pushAll(); await syncMonthly(); } while (again);   // 지운 글 알리기를 먼저 (받기가 지운 글을 되살리지 않게)
       syncSt = { at: Date.now() };
+      vidRun();   // 영상 사본은 글 맞추기와 따로, 뒤에서 (큰 영상 때문에 글 맞추기가 멈추지 않게)
     } catch (e) {
       if (e.status === -1) { syncSt = { at: 0 }; return; }
       syncSt = { at: syncSt.at, off: e.status === 0, err: e.status ? e.message : '' };
@@ -243,9 +244,9 @@ async function syncDrop(p) {   // 글 지우기 (app.js 가 부른다): 서버�
 
 // ---------- 사진 (보관함 media, 비공개: <계정 id>/<사진 id>.jpg 와 _t.jpg) ----------
 const mediaPath = name => `/storage/v1/object/${'media'}/${auth.user.id}/${name}`;
-async function upFile(name, blob) {
+async function upFile(name, blob, type = 'image/jpeg') {
   alive();
-  const r = await sbRaw(mediaPath(name), { method: 'POST', raw: blob, type: 'image/jpeg', head: { 'x-upsert': 'true' } });
+  const r = await sbRaw(mediaPath(name), { method: 'POST', raw: blob, type, head: { 'x-upsert': 'true' } });
   if (!r.ok) { let j = null; try { j = await r.json(); } catch {}   // 403 = 내 사진 보관함 150MB 초과 (media_room)
     throw Object.assign(new Error(r.status === 403 ? sbErr({ message: 'row-level security' }, 403) : `사진을 올리지 못했어요 (${r.status})`), { status: r.status, j }); }
 }
@@ -270,12 +271,16 @@ async function upMedia(p) {
 const fetching = new Set();
 async function fetchMedia(p) {   // 글을 열 때만: 이 기기에 없는 사진을 받아 둔다 (목록에서는 안 받아 전송량 절약)
   if (!canSync() || !p || fetching.has(p.id)) return;
-  const need = p.media.filter(m => !m.blob && !m.gone && (m.remote || (m.th && !m.thumb)));
+  const need = p.media.filter(m => !m.gone && (!m.blob && (m.remote || m.vr || (m.th && !m.thumb)) || m.cp && m.vr && (m.cpo || 0) !== (m.vo || 0)));   // cp 사본은 원래 기기가 구간을 바꿔 다시 올렸으면 새로 받음
   if (!need.length) return;
   fetching.add(p.id);
   try {
     for (const m of need) {
-      if (m.remote) {
+      if (m.kind === '영상' && m.vr && (!m.blob || m.cp)) {   // 영상 720p 사본 (영상공유설계안_V01). 사본이 없는 영상도 썸네일은 아래에서 받음
+        const b = await getFile(m.id + '.mp4');
+        if (b) { m.blob = b; m.cp = true; m.cpo = m.vo || 0; } else m.gone = true;   // 없으면 30일 지나 지워졌다
+      }
+      if (m.remote && !m.blob) {
         const b = await getFile(m.id + '.jpg');
         if (b) { m.blob = b; if (!m.thumb) m.thumb = await still(m, 360, .72).catch(() => ''); continue; }
         m.gone = true;   // 봇이 30일 뒤 지웠다 → 썸네일만 보여 준다
@@ -286,7 +291,62 @@ async function fetchMedia(p) {   // 글을 열 때만: 이 기기에 없는 사�
   await putLocal(p);
   if (cur === p) renderMain();
 }
-const goneMsg = m => m.kind === '영상' ? '영상은 처음 넣은 기기에 있어요' : m.remote && !m.gone && canSync() ? '사진을 받는 중…' : '사진은 처음 넣은 기기에 있어요';
+const goneMsg = m => m.kind === '영상' ? (m.vr && !m.gone && canSync() ? '영상을 받는 중…' : '영상은 처음 넣은 기기에 있어요') : m.remote && !m.gone && canSync() ? '사진을 받는 중…' : '사진은 처음 넣은 기기에 있어요';
+// ---------- 영상 사본 (영상공유설계안_V01): 다른 기기에서도 릴스를 만들 수 있게 720p·60초 사본을 <계정>/<영상id>.mp4 에 ----------
+// 웹은 브라우저에서 다시 압축하기 어려워 서버(/api/media/shrink)가 줄여 돌려주고, 올리기는 이 브라우저가 자기 로그인으로 한다.
+const VID_MAX = 60, VID_IN = 80e6;   // 사본 최대 길이(초), 서버로 보낼 수 있는 원본 크기 (server.py MAX_CONTENT_LENGTH)
+const vidDur = m => new Promise(ok => { const v = document.createElement('video'), u = URL.createObjectURL(m.blob); v.preload = 'metadata';
+  v.onloadedmetadata = () => { URL.revokeObjectURL(u); ok(v.duration || 0); }; v.onerror = () => { URL.revokeObjectURL(u); ok(0); }; v.src = u; });
+function vidFrom(p, m) {   // 60초 넘는 영상: 초안 장면들이 이 영상에서 쓰는 시작점 1초 앞부터 자른다 (없으면 처음부터)
+  const d = p.draft, st = (d?.blocks || []).filter(b => d.media?.[b.media - 1]?.file === m.id).map(b => b.start || 0);
+  return st.length ? Math.max(0, Math.min(...st) - 1) : 0;
+}
+async function shrinkVideo(m, from) {
+  const fd = new FormData(); fd.append('video', m.blob, m.name || 'video.mp4'); fd.append('start', from);
+  const tok = async () => ({ Authorization: 'Bearer ' + await sbTok() });
+  const r = await fetch('/api/media/shrink', { method: 'POST', headers: await tok(), body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || `영상을 줄이지 못했어요 (${r.status})`), { stop: r.status === 413 });
+  for (let i = 0; i < 240; i++) {   // 서버가 잠들어 있거나 4K 면 몇 분 (최대 약 12분)
+    await sleep(3000); alive();
+    const s = await api('/api/job/' + j.job);
+    if (s.status === 'error') throw Object.assign(new Error(s.error), { stop: true });
+    if (s.status !== 'done') continue;
+    const f = await fetch('/api/media/shrunk/' + s.result.file, { headers: await tok() });
+    if (!f.ok) throw new Error('줄인 영상을 받지 못했어요');
+    return f.blob();
+  }
+  throw new Error('영상 줄이기가 너무 오래 걸려요');
+}
+let vidBusy = false;
+async function vidRun() {   // 이 기기 원본 영상 중 사본이 없거나 구간이 바뀐 것을 하나씩 올린다. 다 올리면 vr 을 켜 글을 다시 보낸다
+  if (vidBusy || !canSync()) return;
+  vidBusy = true;
+  const uid = auth.user.id;
+  try {
+    for (const p of [...posts, ...trash]) {
+      if (isEmpty(p) || !p.syncRev) continue;   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
+      for (const m of p.media || []) {
+        if (m.kind !== '영상' || !m.blob || m.cp || m.noUpV) continue;
+        if (!auth || auth.user.id !== uid) return;
+        const dur = m.vr ? 0 : await vidDur(m), want = (m.vr ? m.vdur : dur) > VID_MAX ? vidFrom(p, m) : 0;
+        if (m.vr && (m.vo || 0) === want) continue;
+        if (m.blob.size > VID_IN) { m.noUpV = true; await putLocal(p); continue; }
+        try {
+          runUid = uid;
+          const b = await shrinkVideo(m, want);
+          await upFile(m.id + '.mp4', b, 'video/mp4');
+        } catch (e) {
+          if (e.status === -1) return;
+          if (e.stop || e.status === 403) { m.noUpV = true; await putLocal(p); toast(e.status === 403 ? '내 계정 보관함(300MB)이 차서 영상 사본을 올리지 못했어요. 오래된 글을 지우면 비워져요' : e.message, 7000); }
+          continue;   // 잠깐 끊김 등은 다음 맞추기 때 다시
+        }
+        m.vr = true; if (dur) m.vdur = dur; if (want) m.vo = want; else delete m.vo;
+        p.syncDirty = true; await putLocal(p); pushSoon();
+      }
+    }
+  } finally { vidBusy = false; }
+}
 const goneBox = m => `${m.thumb ? `<img src="${m.thumb}" alt="" style="opacity:.6">` : ''}<div class="gone" ${m.thumb ? 'style="aspect-ratio:auto;padding:8px"' : ''}>${goneMsg(m)}</div>`;
 
 // ---------- 화면: 상태 줄·계정 창 ----------
@@ -300,7 +360,7 @@ function syncLineHtml() {
 function syncLine() { const el = $('#syncLine'); if (el) el.outerHTML = syncLineHtml() || '<span id="syncLine"></span>'; }
 setInterval(() => syncSt.at && !syncSt.busy && syncLine(), 60e3);
 const acctBtns = () => !SB ? '' : `<button class="btn small" data-act="acct">${auth ? '☁️ 내 계정' : '☁️ 로그인·가입'}</button>${isAdmin() ? '<button class="btn small" data-act="admin">관리</button>' : ''}`;
-const storeHint = () => canSync() ? '글과 줄인 사진은 내 계정에도 보관돼 다른 기기(웹·폰 앱)에서도 보여요. 원본 사진·영상은 이 기기에만 있어요.'
+const storeHint = () => canSync() ? '글과 줄인 사진·720p 영상 사본은 내 계정에도 보관돼 다른 기기(웹·폰 앱)에서도 릴스를 만들 수 있어요. 원본은 이 기기에만 있어요.'
   : `글은 이 기기 브라우저에만 있어요.${SB ? ' ☁️ 로그인하면 다른 기기와 글·사진이 맞춰져요.' : ''} 가끔 백업 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.`;
 
 function showLogin(mode) { loginForced = true; acctView(mode || (auth ? 'wait' : 'in')); }

@@ -770,6 +770,36 @@ same(lv.local?.file, "thumbs/v1.jpg", "실패: local — 원본 없으면 썸네
 same(lv.local?.kind, "사진", "실패: local — 썸네일은 사진으로")
 same(MediaItem(id: "v2", name: "v.mp4", kind: "영상", t: "", file: "", thumb: nil).local, nil, "실패: local — 둘 다 없으면 nil")
 
+// 영상 720p 사본 (영상공유설계안_V01, 웹 sync.js vidFrom·fetchMedia·clipStart)
+var vfd = Draft(kind: "reels", title: "릴스")
+vfd.media = [DraftMedia(file: "v1", kind: "영상"), DraftMedia(file: "p1", kind: "사진")]
+vfd.blocks = [Block(media: 1, text: "a", start: 75), Block(media: 2, text: "b"), Block(media: 1, text: "c", start: 62.5), Block(media: 1, text: "d", start: 90)]
+same(Rules.vidFrom(vfd, "v1"), 61.5, "실패: vidFrom — 가장 이른 시작점 1초 앞")
+same(Rules.vidFrom(vfd, "p1"), 0, "실패: vidFrom — 시작점 없으면 0")
+same(Rules.vidFrom(vfd, "x"), 0, "실패: vidFrom — 쓰지 않는 영상은 0")
+same(Rules.vidFrom(nil, "v1"), 0, "실패: vidFrom — 초안 없으면 0")
+vfd.blocks = [Block(media: 1, text: "a", start: 0.4)]
+same(Rules.vidFrom(vfd, "v1"), 0, "실패: vidFrom — 0 아래로 가지 않음")
+var vm = MediaItem(id: "v1", name: "v.mp4", kind: "영상", t: "", file: "", thumb: nil)
+vm.vr = true; vm.vo = 12
+check(vm.needFetch, "실패: needFetch — 이 기기에 없는 영상 사본은 받기")
+same(vm.clipOff, 0, "실패: clipOff — 받은 사본이 아니면 0")
+vm.file = "media/v1_cp.mp4"; vm.cp = true; vm.cpo = 12
+check(!vm.needFetch, "실패: needFetch — 같은 구간의 받은 사본은 다시 받지 않음")
+same(vm.clipOff, 12, "실패: clipOff — 받은 사본은 vo 만큼 당김")
+vm.vo = 20
+check(vm.needFetch, "실패: needFetch — 구간이 바뀐 받은 사본은 새로 받기")
+vm.gone = true
+check(!vm.needFetch, "실패: needFetch — 지워진(gone) 것은 받지 않음")
+vm.gone = nil; vm.noUpV = true; vm.vdur = 95
+let vmBack = (try? JSONEncoder().encode(vm)).flatMap { try? JSONDecoder().decode(MediaItem.self, from: $0) }
+same(vmBack, vm, "실패: 영상 사본 칸(vr·vo·cp·cpo·noUpV·vdur) 저장·읽기")
+var vsp = post("vid-sync")
+vsp.media = [vm]
+let vsData: String = RulesJS.raw("syncData", [vsp]) ?? ""
+check(vsData.contains("\"vr\":true") && vsData.contains("\"vo\":20"), "실패: syncData 에 vr·vo 가 빠졌어요")
+check(!vsData.contains("cpo") && !vsData.contains("noUpV") && !vsData.contains("vdur") && !vsData.contains("\"cp\"") && !vsData.contains("_cp.mp4"), "실패: syncData 에 기기 전용 영상 칸이 들어갔어요")
+
 // 동기화 주소: 이 앱의 수파베이스(https)만 받는다 (서버 주소를 악성으로 바꿔도 비밀번호가 다른 곳으로 가지 않게)
 let supaOK = "https://blvydacsogfiektodsql.supabase.co"
 check(SupaConf.valid(supaOK, "sb_publishable_x")?.url == supaOK && SupaConf.valid(supaOK + "/", "sb_publishable_x")?.url == supaOK, "실패: SupaConf 정상 주소")

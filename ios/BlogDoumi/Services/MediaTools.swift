@@ -49,7 +49,8 @@ enum MediaTools {
 
     // 릴스용 영상 장면 모음 (웹 sheet, 릴스영상고도화_V01): 4열 × 최대 16칸(16초까지 1초마다, 넘으면 ceil(길이/16)초 간격, 각 t+0.3초),
     // 칸 왼쪽 위 검은 바탕 노란 'N초', JPEG 0.8. 가로 영상 칸 폭 256, 세로 144. lo = 짧은 변 720 미만
-    static func sheet(_ url: URL) async -> (b64: String, dur: Double, lo: Bool)? {
+    // off = 받은 사본(cp)의 vo: 칸 글자와 길이를 원본 기준으로 적어 AI 가 고른 시작점이 원래 기기와 같게 (웹 sheet off)
+    static func sheet(_ url: URL, off: Double = 0) async -> (b64: String, dur: Double, lo: Bool)? {
         let asset = AVURLAsset(url: url)
         guard let dur: Double = (try? await asset.load(.duration)).map({ CMTimeGetSeconds($0) }), dur.isFinite, dur > 0.3,
               let track = try? await asset.loadTracks(withMediaType: .video).first,
@@ -86,12 +87,12 @@ enum MediaTools {
                 if k < imgs.count, let img = imgs[k] { UIImage(cgImage: img).draw(in: CGRect(x: x, y: y, width: cw, height: ch)) }
                 UIColor.black.setFill()
                 c.fill(CGRect(x: x, y: y, width: 46, height: 24))
-                NSAttributedString(string: "\(Int(s))초", attributes: [.font: UIFont.boldSystemFont(ofSize: 18), .foregroundColor: UIColor.yellow])
+                NSAttributedString(string: "\(Int(s + off))초", attributes: [.font: UIFont.boldSystemFont(ofSize: 18), .foregroundColor: UIColor.yellow])
                     .draw(at: CGPoint(x: x + 4, y: y + 2))
             }
         }
         guard let data = pic.jpegData(compressionQuality: 0.8) else { return nil }
-        return (data.base64EncodedString(), (dur * 10).rounded() / 10, min(vw, vh) < 720)
+        return (data.base64EncodedString(), ((dur + off) * 10).rounded() / 10, min(vw, vh) < 720)
     }
 
     // 영상 한 장면. at 이 nil 이면 min(2초, 길이/2)

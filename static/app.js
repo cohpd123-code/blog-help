@@ -192,7 +192,7 @@ async function sheet(m) {
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   try {
     await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000);
-    const dur = v.duration || 0, N = sheetN(dur), step = Math.max(1, Math.ceil(dur / N)), ts = [];
+    const dur = v.duration || 0, N = sheetN(dur), step = Math.max(1, Math.ceil(dur / N)), ts = [], off = m.cp ? m.vo || 0 : 0;   // 받은 사본은 시간을 원본 기준으로 적어 AI 가 고른 시작점이 원래 기기와 같게
     for (let t = 0; t < dur - .3 && ts.length < N; t += step) ts.push(Math.min(t + .3, dur - .1));
     const wide = v.videoWidth >= v.videoHeight, cw = wide ? 256 : 144, ch = Math.round(cw * v.videoHeight / v.videoWidth) || 144;
     const cols = 4, c = document.createElement('canvas'), g = c.getContext('2d');
@@ -201,9 +201,9 @@ async function sheet(m) {
       await seekTo(v, t);
       const x = k % cols * cw, y = Math.floor(k / cols) * ch;
       g.drawImage(v, x, y, cw, ch);
-      g.fillStyle = '#000'; g.fillRect(x, y, 46, 24); g.fillStyle = '#ff0'; g.font = 'bold 18px sans-serif'; g.fillText(`${Math.floor(t)}초`, x + 4, y + 18);
+      g.fillStyle = '#000'; g.fillRect(x, y, 46, 24); g.fillStyle = '#ff0'; g.font = 'bold 18px sans-serif'; g.fillText(`${Math.floor(t + off)}초`, x + 4, y + 18);
     }
-    return { b64: c.toDataURL('image/jpeg', .8).split(',')[1], dur: Math.round(dur * 10) / 10, step, lo: Math.min(v.videoWidth, v.videoHeight) < 720 };
+    return { b64: c.toDataURL('image/jpeg', .8).split(',')[1], dur: Math.round((dur + off) * 10) / 10, step, lo: Math.min(v.videoWidth, v.videoHeight) < 720 };
   } finally { URL.revokeObjectURL(url); }
 }
 async function shotTime(f) {
@@ -577,14 +577,14 @@ async function reelSources(p) {
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = urlOf(m);
     await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000).catch(() => {});
     const sec = b.sec || 2;
-    v._at = clipStart(v, b, sec); v._aim = await aimFind(v, `${m.id}|${v._at}|${sec}|${b.x}`, sec, b.x);
+    v._at = clipStart(v, b, sec, m); v._aim = await aimFind(v, `${m.id}|${v._at}|${sec}|${b.x}`, sec, b.x);
     await seekTo(v, v._at);   // 녹화 전에 시작 지점에 미리 가 둔다 (장면이 바뀔 때 화면이 멈칫하지 않게)
     return v;
   }));
 }
 // 주인공 따라가기 (릴스_reel 점검 2026-12-20): 계산은 rules.js 의 aimCols·aimAt·aimPath, 여기서는 화면을 64칸으로 줄여 픽셀만 넘긴다
 const AIM_DT = .2, aimMemo = new Map();
-const clipStart = (v, b, sec) => Math.max(0, Math.min(b.start || 0, (v.duration || 0) - sec));
+const clipStart = (v, b, sec, m) => Math.max(0, Math.min((b.start || 0) - (m?.cp ? m.vo || 0 : 0), (v.duration || 0) - sec));   // 받은 사본(cp)은 원본에서 vo 초 뒤부터라 그만큼 당김
 const seekTo = (v, t) => Math.abs(v.currentTime - t) < .01 ? Promise.resolve() : timeout(new Promise(ok => { v.onseeked = ok; v.currentTime = t; }), 3000).catch(() => {});
 const aimFrac = src => { const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height; return sw && sh ? Math.min(1, 9 / 16 * sh / sw) : 1; };
 function aimSee(src, frac, near) {
@@ -606,6 +606,7 @@ const aimNow = v => { const xs = v._aim, f = Math.max(0, (v.currentTime - v._at)
 
 function reelFrame(ctx, d, i, src, t, sec) {
   const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360;
+  ctx.imageSmoothingQuality = 'high';   // 기본값 low 는 큰 사진·4K 영상을 줄일 때 계단·반짝임 (2026-12-20 화질 회의)
   ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H);
   if (i === d.blocks.length) return reelCard(ctx, d, src, t);   // 마지막 정보 카드
   // 릴스화면개선안_V01 (이치란 릴스 분석, 2026-12-19): 1.8배 디테일 컷은 흐리고 그릇을 잘라 뺐다.
@@ -807,16 +808,18 @@ const NO_SRC = '이 릴스의 영상·사진 원본이 이 기기에 없어요 (
 const reelMissing = p => (p.draft?.blocks || []).some(b => { const m = p.media.find(x => x.id === p.draft.media[b.media - 1]?.file); return m && !m.blob; });
 function heal(p, all = [...posts, ...trash]) {   // 받은 글에 없는 원본을 같은 사진 id 를 가진 이 기기의 다른 글([인스타 글 하나 더] 등)에서 같이 쓴다. 바뀌면 true
   if (!(p.media || []).some(m => !m.blob)) return false;
-  const have = new Map(); for (const q of all) if (q !== p && q.id !== p.id) for (const m of q.media || []) if (m.blob) have.set(m.id, m.blob);
-  let n = 0; for (const m of p.media) if (!m.blob && have.has(m.id)) { m.blob = have.get(m.id); n++; }
+  const have = new Map(); for (const q of all) if (q !== p && q.id !== p.id) for (const m of q.media || []) if (m.blob) have.set(m.id, m);
+  let n = 0; for (const m of p.media) if (!m.blob && have.has(m.id)) { const s = have.get(m.id); m.blob = s.blob; if (s.cp) { m.cp = true; m.cpo = s.cpo; } n++; }   // 받은 영상 사본(cp)이면 표시도 같이
   return n > 0;
 }
-const reelErr = (err, alt) => err.message === 'nosrc' ? NO_SRC : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
+const reelErr = (err, alt) => err.message === 'nosrc' ? NO_SRC : err.message === 'fetching' ? '다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요' : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
 async function recordReel(p, cv, tries = 0) {
-  if (reelMissing(p)) throw new Error('nosrc');
+  if (reelMissing(p)) throw new Error(p.media.some(m => !m.blob && m.vr && !m.gone) ? 'fetching' : 'nosrc');   // 다른 기기 영상 사본을 아직 받는 중
   if (!window.MediaRecorder || !cv.captureStream) throw new Error('nosupport');
   Object.assign(reelHold, { stalls: 0, hid: false });
-  const hd = !matchMedia('(pointer: coarse)').matches;   // PC 는 인스타 권장 1080×1920, 폰은 버벅이지 않게 720×1280 (점검보고 5번)
+  // PC 는 인스타 권장 1080×1920. 폰은 넉넉한 폰(메모리 4GB·코어 6개 이상)만 첫 시도를 1080, 멈칫해서 다시 만들 땐 720 (2026-12-20 화질 회의, 예전 점검보고 5번)
+  const phone = matchMedia('(pointer: coarse)').matches, strong = navigator.deviceMemory >= 4 && navigator.hardwareConcurrency >= 6;
+  const hd = !phone || strong && tries === 0;
   cv.width = hd ? 1080 : 720; cv.height = hd ? 1920 : 1280;
   const srcs = await reelSources(p);   // 먼저 다 불러 둔다: 녹화를 먼저 켜면 첫 0.x초가 검게 찍혀 표지가 검어진다 (B-01)
   const stream = cv.captureStream(30), vids = srcs.filter(x => x instanceof HTMLVideoElement), music = musicOf(p);
@@ -835,7 +838,7 @@ async function recordReel(p, cv, tries = 0) {
   const kinds = ac ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const type = kinds.find(t => MediaRecorder.isTypeSupported(t));
   if (!type) throw new Error('nosupport');
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: hd ? 12e6 : 6e6 }), parts = [];
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: hd ? (phone ? 10e6 : 16e6) : 6e6 }), parts = [];
   rec.ondataavailable = e => e.data.size && parts.push(e.data);
   const stopped = new Promise(ok => { rec.onstop = ok; });
   reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);

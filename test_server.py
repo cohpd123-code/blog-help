@@ -308,6 +308,22 @@ vol = _sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", out_mp4, "
 mean = float(__import__("re").search(r"mean_volume: (-?[\d.]+) dB", vol).group(1))
 assert mean > -40, f"현장음 평균 음량 {mean}dB"
 os.remove(out_mp4); os.remove(snd)
+# 화질 회의(2026-12-20): 앱이 만든 규격 영상은 다시 압축하지 않고 복사, 브라우저 녹화·keep 없음은 High 로 다시 압축
+assert server.reel_copyable("Stream #0:0: Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1080x1920, 12000 kb/s, 30 fps, 30 tbr")
+assert not server.reel_copyable("Video: h264 (High 10), yuv420p10le(tv, bt2020nc), 1080x1920, 30 fps") and not server.reel_copyable("Video: hevc (Main), yuv420p, 1080x1920, 30 fps")
+assert not server.reel_copyable("Video: h264 (High), yuv420p(progressive), 3840x2160, 30 fps") and not server.reel_copyable("Video: h264 (High), yuv420p, 1080x1920, 15 fps")
+app_mp4 = os.path.join(server.tempfile.gettempdir(), "t_app.mp4")
+_sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=360x640:rate=30:duration=1",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "0", app_mp4], check=True)
+def _vmd5(f):
+    return _sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-i", f, "-map", "0:v", "-c", "copy", "-f", "md5", "-"], capture_output=True).stdout
+for keep, same in ((True, True), (False, False)):
+    server.to_reel_mp4(app_mp4, out_mp4, keep)
+    info = _sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", out_mp4], capture_output=True).stderr.decode(errors="replace")
+    assert (_vmd5(out_mp4) == _vmd5(app_mp4)) == same and "Audio: aac" in info, (keep, info[-300:])
+    assert same or "h264 (High)" in info, info[-300:]
+    os.remove(out_mp4)
+os.remove(app_mp4)
 
 # 릴스는 가벼운 모델부터 (빠름), 블로그는 글 잘 쓰는 모델부터
 assert server.models_for("reels")[0] in server.LITE and server.models_for("blog") == server.BLOG and server.models_for(None) == server.BLOG and not set(server.BLOG) & set(server.LITE)   # 블로그는 가벼운 모델 없이 (평가 V02 1단계)
@@ -418,3 +434,15 @@ assert _d["model"] == "gemini-flash-latest → gemini-3.5-flash" and not _w
 server.tag({"kind": "blog"}, {"_m": "mistral:mistral-medium-latest", "_v": ""}, _w)
 assert _w and "예비 AI" in _w[0]
 print("요청 검사·모델 기록 점검 통과")
+
+# 영상 사본 줄이기 (영상공유설계안_V01): 로그인 필요 · 이름 모양 검사 · 한 번 내려주고 지움
+assert server.app.test_client().get("/api/media/shrunk/" + "a" * 32).status_code == 401
+os.makedirs(server.SHRINK_DIR, exist_ok=True)
+_n = "b" * 32
+open(os.path.join(server.SHRINK_DIR, _n + ".mp4"), "wb").write(b"mp4")
+assert _b.get("/api/media/shrunk/../x").status_code == 404 and _b.get("/api/media/shrunk/" + "B" * 32).status_code == 404
+_r = _b.get("/api/media/shrunk/" + _n)
+assert _r.status_code == 200 and _r.data == b"mp4" and _r.mimetype == "video/mp4"
+assert _b.get("/api/media/shrunk/" + _n).status_code == 404   # 두 번째는 없음
+assert _b.post("/api/media/shrink", data={}).status_code == 400
+print("영상 사본 점검 통과")

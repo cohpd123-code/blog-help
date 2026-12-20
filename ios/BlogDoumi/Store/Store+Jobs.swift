@@ -461,7 +461,7 @@ extension Store {
             if let data = try? await MediaTools.jpeg(m.local ?? m, side: side, q: 0.8) { b64 = data.base64EncodedString() }   // 기기에 없는 사진은 썸네일로
             total += b64?.utf8.count ?? 0
             var sm = SendMedia(name: m.id, kind: m.kind, b64: b64)
-            if m.kind == "영상", !m.file.isEmpty, Rules.isReels(p) || Rules.both(p), let s = await MediaTools.sheet(Disk.url(m.file)) {
+            if m.kind == "영상", !m.file.isEmpty, Rules.isReels(p) || Rules.both(p), let s = await MediaTools.sheet(Disk.url(m.file), off: m.clipOff) {
                 sm.sheet = s.b64; sm.dur = s.dur; sm.lo = s.lo   // AI 가 좋은 구간을 골라 여러 컷으로 자른다 (웹 sheet, 릴스영상고도화_V01)
                 total += s.b64.utf8.count
             }

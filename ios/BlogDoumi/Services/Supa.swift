@@ -101,7 +101,7 @@ enum Supa {
         if has(m, "admin_only", ci: false) { return "관리자만 할 수 있어요" }
         if has(m, "not_self", ci: false) { return "내 계정은 바꿀 수 없어요" }
         if has(m, "quota", ci: false) { return "내 글 보관함(50MB)이 가득 찼어요. 오래된 글을 백업 받고 지워 주세요" }
-        if has(m, "row-level security|Unauthorized") && st == 403 { return "내 사진 보관함(150MB)이 가득 찼어요. 오래된 글을 지우면 비워져요" }
+        if has(m, "row-level security|Unauthorized") && st == 403 { return "내 사진·영상 보관함(300MB)이 가득 찼어요. 오래된 글을 지우면 비워져요" }
         if has(m, "signup.*disabled|signups not allowed") { return "지금은 가입을 받지 않아요" }
         if st == 429 { return "요청이 많아요. 잠시 뒤 다시 해 주세요" }
         return "동기화 서버 오류(\(st))예요. 잠시 뒤 다시 해 주세요"

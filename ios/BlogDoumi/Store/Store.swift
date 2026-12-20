@@ -89,6 +89,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     var syncFull = false                       // 도는 중에 full 로 불렀으면 다음 회차는 처음부터 받기
     var pushTask: Task<Void, Never>? = nil     // 저장 3초 뒤 맞추기 (연속 저장은 묶음)
     var tokTask: Task<String, Never>? = nil    // 로그인 표 새로 받기 (한 번에 하나)
+    var vidTask: Task<Void, Never>? = nil      // 영상 720p 사본 올리기 (맞추기와 따로, 한 번에 하나)
 
     // 내부 상태 (Store+Jobs 도 씀)
     var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
@@ -670,7 +671,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func reelSave() {
         if blocked() { return }
         guard reelProgress == nil, let p = cur, let d = p.draft else { return }
-        if reelMissing(p) { show(Store.noSrc, 8000); return }
+        if reelMissing(p) { show(missingMsg(p), 8000); return }
         let id = p.id
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }   // d.media 순서 (기기에 없는 사진은 썸네일로)
         let music: URL? = Music.url(Music.of(p))
@@ -689,6 +690,11 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
     /// 다른 기기에서 고른 사진·영상은 이 폰에 작은 미리보기만 있어 크게 늘리면 깨지고 영상은 멈춘다 → 릴스를 만들지 않고 안내 (안드로이드 Reel.NO_SRC)
     static let noSrc = "이 릴스의 영상·사진 원본이 이 폰에 없어요 (다른 기기에서 고른 것). 원본이 있는 기기에서 만들거나, 정보 탭에서 이 폰의 사진·영상으로 다시 골라 주세요"
+    /// 빠진 원본이 다른 기기가 올린 영상 사본(vr)이면 받는 중 안내 (웹 reelErr 'fetching')
+    func missingMsg(_ p: Post) -> String {
+        p.media.contains { $0.file.isEmpty && $0.vr == true && $0.gone != true } ? "다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요" : Store.noSrc
+    }
+
     func reelMissing(_ p: Post) -> Bool {
         guard let d = p.draft else { return false }
         return d.blocks.contains { b in
@@ -708,6 +714,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             guard let h = have[m.id] else { continue }
             out.media[i].file = h.file
             if out.media[i].thumb == nil { out.media[i].thumb = h.thumb }
+            if h.cp == true { out.media[i].cp = true; out.media[i].cpo = h.cpo }   // 받은 영상 사본이면 표시도 같이 (웹 heal)
             changed = true
         }
         return changed ? out : nil

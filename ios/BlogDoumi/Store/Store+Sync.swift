@@ -78,13 +78,13 @@ extension Store {
 
     /// 사진 자리 글 (웹 goneMsg)
     func goneMsg(_ m: MediaItem) -> String {
-        if m.kind == "영상" { return "영상은 처음 넣은 기기에 있어요" }
+        if m.kind == "영상" { return m.vr == true && m.gone != true && canSync ? "영상을 받는 중…" : "영상은 처음 넣은 기기에 있어요" }
         return m.remote == true && m.gone != true && canSync ? "사진을 받는 중…" : "사진은 처음 넣은 기기에 있어요"
     }
 
     /// 백업 묶음 안내 (웹 storeHint)
     var storeHint: String {
-        if cloudOn { return "글과 줄인 사진은 내 계정에도 보관돼 다른 기기(웹·폰 앱)에서도 보여요. 원본 사진·영상은 이 기기에만 있어요." }
+        if cloudOn { return "글과 줄인 사진·720p 영상 사본은 내 계정에도 보관돼 다른 기기(웹·폰 앱)에서도 릴스를 만들 수 있어요. 원본은 이 기기에만 있어요." }
         return "글은 이 폰에만 있어요. 일주일마다 '파일' 앱(나의 iPhone › 먹놀키)에도 자동으로 저장하지만, 앱을 지우면 함께 지워져요."
             + (cloud.conf != nil ? " ☁️ 로그인하면 다른 기기와 글·사진이 맞춰져요." : "")
             + " 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요."
@@ -204,6 +204,8 @@ extension Store {
     private func stopSync() {
         syncTask?.cancel()
         syncTask = nil
+        vidTask?.cancel()   // 영상 사본 올리기도 (live 가 멈춘 것을 본다)
+        vidTask = nil
         syncAgain = false
         syncFull = false
         cloud.busy = false
@@ -449,7 +451,7 @@ extension Store {
             show("다른 계정 글 \(all)개를 '파일' 앱 › 나의 iPhone › 먹놀키 › 자동백업 에 저장하고 비웠어요", 7000)
         } else if mine > 0 {
             let ok = await cloudAsk("내 계정에 올릴까요?",
-                                    "이 기기에 있는 글 \(mine)개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본 사진·영상은 이 기기에만 두고, 줄인 사진만 올려요)\n\n[취소]하면 로그아웃해요.",
+                                    "이 기기에 있는 글 \(mine)개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본은 이 기기에 두고, 줄인 사진과 720p 영상 사본만 올려요)\n\n[취소]하면 로그아웃해요.",
                                     yes: "올리기")
             guard ok, cloud.auth?.user.id == id else { await signOut(); return false }
             for i in posts.indices { posts[i].syncDirty = true; posts[i].syncRev = 0; try? Disk.write(posts[i]) }
@@ -541,6 +543,7 @@ extension Store {
             cloud.at = nowMs
             cloud.off = false
             cloud.err = ""
+            vidRun()   // 영상 사본은 글 맞추기와 따로, 뒤에서 (큰 영상 때문에 글 맞추기가 멈추지 않게)
         } catch {
             if error is CancellationError || Task.isCancelled { return }   // 멈춘 쪽(stopSync)이 상태를 이미 정리함
             let f = error as? Supa.Fail
@@ -627,6 +630,7 @@ extension Store {
             p.syncDirty = false
             p.syncSig = Store.sigOf(p) ?? p.syncSig   // 이 앱 모양으로 다시 잰 내용 (모르는 키 때문에 '고친 글'이 되지 않게)
             putLocal(p)
+            if p.id == curID { fetchMedia(p.id) }   // 열어 둔 글에 영상 사본(vr)이 새로 생겼으면 바로 받기
             return true
         }
         if op == "del", local != nil {
@@ -748,21 +752,24 @@ extension Store {
     }
 
     // ---------- 사진 (보관함 media, 비공개: <계정 id>/<사진 id>.jpg 와 _t.jpg) ----------
-    private func setMedia(_ pid: String, _ mid: String, _ f: (inout MediaItem) -> Void) {
+    /// dirty = 동기화 칸이 바뀌어 글을 다시 보내야 함 (영상 사본 vr·vo)
+    private func setMedia(_ pid: String, _ mid: String, dirty: Bool = false, _ f: (inout MediaItem) -> Void) {
         if let i = posts.firstIndex(where: { $0.id == pid }), let j = posts[i].media.firstIndex(where: { $0.id == mid }) {
             f(&posts[i].media[j])
+            if dirty { posts[i].syncDirty = true }
             try? Disk.write(posts[i])
         } else if let i = bin.firstIndex(where: { $0.id == pid }), let j = bin[i].media.firstIndex(where: { $0.id == mid }) {
             f(&bin[i].media[j])
+            if dirty { bin[i].syncDirty = true }
             try? Disk.write(bin[i])
         }
     }
 
-    private func upFile(_ uid: String, _ name: String, _ b: Data) async throws {
-        let (d, st) = try await sbRaw("/storage/v1/object/media/\(uid)/\(name)", method: "POST", body: b, type: "image/jpeg", head: ["x-upsert": "true"], uid: uid)
+    private func upFile(_ uid: String, _ name: String, _ b: Data, type: String = "image/jpeg") async throws {
+        let (d, st) = try await sbRaw("/storage/v1/object/media/\(uid)/\(name)", method: "POST", body: b, type: type, head: ["x-upsert": "true"], uid: uid)
         guard (200..<300).contains(st) else {
             let msg = Supa.errText(Supa.parse(d), st)
-            throw Supa.Fail(status: st, message: msg.contains("150MB") ? msg : "사진을 올리지 못했어요 (\(st))")
+            throw Supa.Fail(status: st, message: msg.contains("MB") ? msg : "사진을 올리지 못했어요 (\(st))")
         }
     }
 
@@ -796,14 +803,26 @@ extension Store {
     /// 글을 열 때만: 이 기기에 없는 사진을 받아 둔다 (목록에서는 안 받아 전송량 절약)
     func fetchMedia(_ id: String) {
         guard canSync, !cloud.fetching.contains(id), let p = post(id), let uid = cloud.auth?.user.id, MediaItem.safeID(uid) else { return }
-        let need: [MediaItem] = p.media.filter { m in
-            m.file.isEmpty && m.gone != true && MediaItem.safeID(m.id) && (m.remote == true || (m.th == true && m.thumb == nil))
-        }
+        let need: [MediaItem] = p.media.filter { $0.needFetch }   // cp 사본은 원래 기기가 구간을 바꿔 다시 올렸으면 새로 받음
         guard !need.isEmpty else { return }
         cloud.fetching.insert(id)
         Task {
             do {
                 for m in need {
+                    if m.kind == "영상" && m.vr == true {   // 영상 720p 사본 (영상공유설계안_V01). 원본과 다른 이름으로 둔다 (썸네일은 아래에서 따로)
+                        if let d = try await self.getFile(uid, m.id + ".mp4") {
+                            let rel = "media/\(m.id)_cp.mp4"
+                            try d.write(to: Disk.url(rel), options: .atomic)
+                            let vo = m.vo ?? 0
+                            self.setMedia(id, m.id) { x in
+                                x.file = rel
+                                x.cp = true
+                                x.cpo = vo == 0 ? nil : vo
+                            }
+                        } else {
+                            self.setMedia(id, m.id) { $0.gone = true }   // 30일 지나 지워졌다
+                        }
+                    }
                     if m.remote == true {
                         if let d = try await self.getFile(uid, m.id + ".jpg") {
                             let rel = "media/\(m.id).jpg"
@@ -827,6 +846,52 @@ extension Store {
                 }
             } catch {}
             self.cloud.fetching.remove(id)
+        }
+    }
+
+    // ---------- 영상 사본 (영상공유설계안_V01, 웹 vidRun): 다른 기기에서도 릴스를 만들 수 있게 720p·60초 사본을 <계정>/<영상id>.mp4 에 ----------
+    /// 맞추기가 끝난 뒤 따로, 한 번에 하나. 이 기기 원본 영상 중 사본이 없거나 구간이 바뀐 것을 하나씩 올리고 vr 을 켜 글을 다시 보낸다
+    func vidRun() {
+        guard vidTask == nil, canSync, let uid = cloud.auth?.user.id, MediaItem.safeID(uid) else { return }
+        vidTask = Task {
+            await self.vidLoop(uid)
+            if !Task.isCancelled { self.vidTask = nil }   // 멈춘 쪽(stopSync)이 이미 비움
+        }
+    }
+
+    private func vidLoop(_ uid: String) async {
+        for id in (posts + bin).map({ $0.id }) {
+            guard let p = find(id), !Rules.isEmpty(p), (p.syncRev ?? 0) > 0 else { continue }   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
+            for m in p.media where m.kind == "영상" && !m.file.isEmpty && m.cp != true && m.noUpV != true && MediaItem.safeID(m.id) {
+                guard (try? live(uid)) != nil else { return }
+                let url = Disk.url(m.file)
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                let dur: Double = m.vr == true ? 0 : await Shrink.duration(url)
+                let want: Double = (m.vr == true ? (m.vdur ?? 0) : dur) > Rules.VID_MAX ? Rules.vidFrom(find(id)?.draft, m.id) : 0
+                if m.vr == true && (m.vo ?? 0) == want { continue }
+                do {
+                    let b = try await Shrink.run(url, from: want)
+                    try live(uid)
+                    try await upFile(uid, m.id + ".mp4", b, type: "video/mp4")
+                    try live(uid)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    let f = error as? Supa.Fail, s = error as? Shrink.Fail, st = f?.status ?? 0
+                    if s != nil || st == 403 || st == 413 || st == 400 {   // 다시 해도 안 되는 것만 멈춤 (매번 다시 줄이지 않게)
+                        setMedia(id, m.id) { $0.noUpV = true }
+                        show(st == 403 ? "내 계정 보관함(300MB)이 차서 영상 사본을 올리지 못했어요. 오래된 글을 지우면 비워져요"
+                             : s?.message ?? "영상 사본을 올리지 못했어요 (\(st))", 7000)
+                    }
+                    continue   // 잠깐 끊김 등은 다음 맞추기 때 다시
+                }
+                setMedia(id, m.id, dirty: true) { x in
+                    x.vr = true
+                    if dur > 0 { x.vdur = dur }
+                    x.vo = want > 0 ? want : nil
+                }
+                pushSoon()
+            }
         }
     }
 

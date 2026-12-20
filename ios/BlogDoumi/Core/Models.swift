@@ -36,8 +36,25 @@ struct MediaItem: Codable, Equatable, Identifiable {
     var h: Double? = nil
     var gone: Bool? = nil     // 보관함에서도 지워짐 → 썸네일만 (기기 전용)
     var noUp: Bool? = nil     // 못 읽는 사진이라 이 기기에만 (기기 전용)
+    // 영상 720p 사본 (영상공유설계안_V01, 웹 sync.js vidRun·fetchMedia)
+    var vr: Bool? = nil       // 사본이 내 계정 보관함 <계정id>/<id>.mp4 에 있음 (동기화 칸)
+    var vo: Double? = nil     // 사본이 원본에서 잘라 낸 앞부분 초 (0 이면 키 없음, 동기화 칸)
+    var cp: Bool? = nil       // 이 기기의 file 이 받은 사본 (기기 전용)
+    var cpo: Double? = nil    // 받은 사본의 vo (원래 기기가 구간을 바꿔 다시 올렸으면 새로 받음, 기기 전용)
+    var noUpV: Bool? = nil    // 올릴 수 없는 영상 (용량 초과·줄이기 실패), 다시 시도하지 않음 (기기 전용)
+    var vdur: Double? = nil   // 올린 원본 영상 길이 초 (기기 전용)
 
-    enum CodingKeys: String, CodingKey { case id, name, kind, t, file, thumb, remote, th, w, h, gone, noUp }
+    enum CodingKeys: String, CodingKey { case id, name, kind, t, file, thumb, remote, th, w, h, gone, noUp, vr, vo, cp, cpo, noUpV, vdur }
+
+    /// 받은 사본(cp)은 원본에서 vo 초 뒤부터라 시작점에서 그만큼 뺀다 (웹 clipStart·sheet off)
+    var clipOff: Double { cp == true ? (vo ?? 0) : 0 }
+
+    /// 글을 열 때 받아야 하는가 (웹 fetchMedia need): 이 기기에 없는 사진·영상 사본·썸네일, 또는 구간이 바뀐 받은 사본
+    var needFetch: Bool {
+        guard gone != true, MediaItem.safeID(id) else { return false }
+        if file.isEmpty && (remote == true || vr == true || (th == true && thumb == nil)) { return true }
+        return cp == true && vr == true && (cpo ?? 0) != (vo ?? 0)
+    }
 
     /// 이 기기에 원본 파일이 없으면(다른 기기에서 넣은 사진·영상) 썸네일을 사진으로 대신 쓴다. 둘 다 없으면 nil
     var local: MediaItem? {
@@ -276,6 +293,12 @@ extension MediaItem {
         h = c.soft(Double.self, .h)
         gone = c.soft(Bool.self, .gone)
         noUp = c.soft(Bool.self, .noUp)
+        vr = c.soft(Bool.self, .vr)
+        vo = c.soft(Double.self, .vo)
+        cp = c.soft(Bool.self, .cp)
+        cpo = c.soft(Double.self, .cpo)
+        noUpV = c.soft(Bool.self, .noUpV)
+        vdur = c.soft(Double.self, .vdur)
     }
 }
 

@@ -103,7 +103,7 @@ private struct ReelPreviewKey: Equatable {
             let video = m?.kind == "영상"
             if let m = m {
                 if video {   // 시작 지점을 옮긴 장면은 그 초의 그림 (R-03)
-                    var st: Double = j < d.blocks.count ? (d.blocks[j].start ?? 0) : 0
+                    var st: Double = j < d.blocks.count ? max(0, (d.blocks[j].start ?? 0) - m.clipOff) : 0   // 받은 사본은 vo 초 뒤부터
                     if st > 0, j < d.blocks.count, let dur = try? await AVURLAsset(url: Disk.url(m.file)).load(.duration) {   // 녹화와 같게 끝에서 장면 길이만큼 앞으로 (Reel videoScene)
                         st = max(0, min(st, CMTimeGetSeconds(dur) - Reel.secOf(d.blocks[j])))
                     }

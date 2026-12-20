@@ -70,7 +70,7 @@ TEXT_MODELS += _names("groq", ["openai/gpt-oss-120b"]) + _names("mistral", ["mis
 BLOG = [m for m in MODELS if m not in LITE]   # 블로그는 글 잘 쓰는 모델만 (가벼운 모델은 짧게 써서, 평가 V02 1단계). 예비 AI 는 뒤에 그대로
 models_for = lambda kind: TEXT_MODELS if kind == "reels" else BLOG
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
-MIN_APP = {"android": 10, "ios": 3}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (3.5 = 안드로이드 10·아이폰 3)
+MIN_APP = {"android": 20, "ios": 13}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (4.5 = 안드로이드 20·아이폰 13: 예전 앱이 영상 사본 표시 vr 을 지움)
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 ON_RENDER = bool(os.environ.get("RENDER"))
 if ON_RENDER and len(PASSWORD) < 8:  # 공개 주소에 잠금 없이(또는 쉬운 비밀번호로) 뜨는 일은 막는다
@@ -419,9 +419,16 @@ def followers(url, token):
         return None
 
 
-def to_reel_mp4(src, dst):
-    """브라우저가 녹화한 영상(mp4·webm, 프레임 들쭉날쭉, 현장음이 있거나 없음)을 인스타 규격으로 바꾼다:
-    H.264·30fps·4:2:0·AAC(소리가 없으면 무음 트랙)·moov 앞쪽. ffmpeg 가 없으면 그대로 둔다(mp4 일 때만)."""
+def reel_copyable(probe):
+    """두 앱이 만든 mp4 가 이미 인스타 규격이면(H.264·8비트 4:2:0·가로 1920 이하·23~60fps) 다시 압축하지 않는다 (릴스화질_회의결과_V01)"""
+    m = re.search(r"Video: h264\b[^\n]*?, yuv420p[,(][^\n]*?, (\d+)x(\d+)[^\n]*?, ([\d.]+) fps", probe)
+    return bool(m) and int(m.group(1)) <= 1920 and 23 <= float(m.group(3)) <= 60
+
+
+def to_reel_mp4(src, dst, keep=False):
+    """릴스 영상을 인스타 규격으로: H.264·30fps·4:2:0·AAC(소리가 없으면 무음 트랙)·moov 앞쪽·edit list 없음. ffmpeg 가 없으면 그대로 둔다(mp4 일 때만).
+    keep(두 앱이 만든 고정 30fps mp4)이고 이미 규격이면 영상은 그대로 복사 — 인스타가 또 압축하니 우리가 한 번 더 깎지 않는다.
+    브라우저 녹화(프레임 들쭉날쭉)는 다시 압축하되 crf 18·High (2026-12-20 화질 회의). 약한 서버라 threads 2(메모리)"""
     try:
         import imageio_ffmpeg
         exe = imageio_ffmpeg.get_ffmpeg_exe()
@@ -433,12 +440,19 @@ def to_reel_mp4(src, dst):
     # 형식을 내용이 아니라 확장자로 못 박고 파일만 읽게 한다 (재생목록 파일로 다른 주소·파일을 읽게 하는 것 막기)
     fmt = ["-protocol_whitelist", "file", "-f", "matroska" if src.endswith(".webm") else "mov", "-i", src]
     probe = subprocess.run([exe, "-hide_banner", *fmt], capture_output=True, timeout=60)
-    sound = b"Audio:" in probe.stderr   # 현장음(영상 클립 원래 소리)이 있으면 살리고, 없을 때만 무음 트랙 (R-02)
-    cmd = [exe, "-y", "-loglevel", "error", *fmt, *([] if sound else ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]),
-           "-map", "0:v:0", "-map", "0:a:0" if sound else "1:a:0", "-shortest", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-           "-pix_fmt", "yuv420p", "-g", "60", "-vf", "scale='min(1080,iw)':-2", "-c:a", "aac", "-b:a", "128k",
-           "-movflags", "+faststart", dst]
-    r = subprocess.run(cmd, capture_output=True, timeout=600)
+    info = probe.stderr.decode(errors="replace")
+    sound = "Audio:" in info   # 현장음(영상 클립 원래 소리)이 있으면 살리고, 없을 때만 무음 트랙 (R-02)
+    copy = keep and src.endswith(".mp4") and reel_copyable(info)
+    video = ["-c:v", "copy"] if copy else [
+        "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-profile:v", "high", "-maxrate", "16M", "-bufsize", "32M", "-threads", "2",
+        "-pix_fmt", "yuv420p", "-g", "60", "-vf", "scale='min(1080,iw)':-2:flags=lanczos",
+        "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+    cmd = [exe, "-y", "-loglevel", "error", *fmt, *([] if sound else ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]),
+           "-map", "0:v:0", "-map", "0:a:0" if sound else "1:a:0", "-shortest", *video, "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+           "-use_editlist", "0", "-movflags", "+faststart", dst]
+    print("영상은 그대로 두고 담는 방식만 맞춰요 (화질 유지)" if copy else "영상을 인스타 규격으로 다시 압축해요")
+    with FF_LOCK:
+        r = subprocess.run(cmd, capture_output=True, timeout=600)
     if r.returncode or not os.path.exists(dst):
         print(r.stderr.decode(errors="replace")[-500:], file=sys.__stderr__)
         raise RuntimeError("영상을 인스타 규격으로 바꾸지 못했어요. 영상을 저장해 인스타 앱에서 올려 주세요.")
@@ -483,7 +497,7 @@ def ig_find(token, caption, uid=None):
     return None
 
 
-def do_ig_reel(token, path, caption, thumb=1000):
+def do_ig_reel(token, path, caption, thumb=1000, keep=False):
     os.makedirs(IG_DIR, exist_ok=True)
     name = secrets.token_hex(16) + ".mp4"   # 추측할 수 없는 이름 (인스타가 가져갈 동안만 열림)
     out = os.path.join(IG_DIR, name)
@@ -496,7 +510,7 @@ def do_ig_reel(token, path, caption, thumb=1000):
             return dup | {"username": me["username"], "already": True}
         ig_state(caption, status="run")
         print("영상을 인스타 규격으로 바꾸는 중이에요")
-        to_reel_mp4(path, out)
+        to_reel_mp4(path, out, keep)
         print("인스타로 영상을 보내는 중이에요")
         box = graph("POST", f"{ig_host(token)}/{me['id']}/media", media_type="REELS", video_url=f"{PUBLIC_URL}/ig-video/{name}",
                     caption=caption, share_to_feed="true", thumb_offset=str(thumb), access_token=token)["id"]   # 표지 = 첫 장면 가운데 (B-01)
@@ -834,7 +848,7 @@ def api_ig_reel():
     os.makedirs(IG_DIR, exist_ok=True)
     src = os.path.join(IG_DIR, "in_" + secrets.token_hex(8) + (".webm" if "webm" in (f.mimetype or f.filename or "") else ".mp4"))
     f.save(src)
-    return start(do_ig_reel, token, src, caption, thumb)
+    return start(do_ig_reel, token, src, caption, thumb, request.form.get("keep") == "1")   # keep: 두 앱이 만든 고정 30fps 영상 (화질 회의)
 
 
 @app.post("/api/ig/check")
@@ -869,6 +883,86 @@ def api_ig_insights():
         except RuntimeError as e:
             out[mid] = {"error": str(e)}
     return jsonify(insights=out)
+
+
+# ---------- 영상 사본 줄이기 (웹 전용, 영상공유설계안_V01) ----------
+# 다른 기기에서 릴스를 만들 수 있게 영상을 720p(긴 변 1280)·약 2.5Mbps·최대 60초로 줄여 돌려준다. 수파베이스에는 브라우저가 자기 로그인으로 올린다
+# (서버는 저장소를 만지지 않음). 두 앱은 기기 안에서 같은 규격으로 줄인다.
+SHRINK_DIR = os.path.join(tempfile.gettempdir(), "mukno_shrink")   # 공개 /ig-video 와 다른 곳
+SHRINK_MAX = 25 * 1024 * 1024   # 보관함 파일 하나 한도 (supabase_setup_v6.sql)
+FF_LOCK = threading.Lock()   # ffmpeg 는 인스타 변환과 합쳐 한 번에 하나 (무료 서버 메모리 512MB)
+
+
+def shrink_sweep():   # 10분 넘게 안 가져간 결과·남은 입력은 지운다
+    try:
+        for n in os.listdir(SHRINK_DIR):
+            q = os.path.join(SHRINK_DIR, n)
+            if time.time() - os.path.getmtime(q) > 600:
+                os.remove(q)
+    except OSError:
+        pass
+
+
+def do_shrink(src, start):
+    out = os.path.join(SHRINK_DIR, secrets.token_hex(16) + ".mp4")
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        # 형식을 확장자로 못 박고 파일만 읽게 (to_reel_mp4 와 같은 방어). 위치 등 메타데이터는 지운다
+        fmt = ["-ss", f"{start:.2f}", "-protocol_whitelist", "file", "-f", "matroska" if src.endswith(".webm") else "mov", "-i", src]
+        cmd = [exe, "-y", "-loglevel", "error", *fmt, "-t", "60", "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+               "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-maxrate", "2500k", "-bufsize", "5000k", "-threads", "1",
+               "-pix_fmt", "yuv420p", "-vf", "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))'",
+               "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out]
+        if FF_LOCK.locked():
+            print("다른 영상을 바꾸는 중이라 잠시 기다려요")
+        with FF_LOCK:
+            print("다른 기기에서 쓸 수 있게 영상을 줄이는 중이에요")
+            r = subprocess.run(cmd, capture_output=True, timeout=600)
+        if r.returncode or not os.path.exists(out):
+            print(r.stderr.decode(errors="replace")[-300:], file=sys.__stderr__)
+            raise RuntimeError("이 영상은 줄이지 못했어요. 영상은 이 기기에서만 쓸 수 있어요.")
+        size = os.path.getsize(out)
+        if size > SHRINK_MAX:
+            raise RuntimeError("줄여도 영상이 너무 커서 계정에 올리지 못했어요. 영상은 이 기기에서만 쓸 수 있어요.")
+        return {"file": os.path.basename(out)[:-4], "size": size}
+    except Exception:
+        if os.path.exists(out):
+            os.remove(out)
+        raise
+    finally:
+        if os.path.exists(src):
+            os.remove(src)
+
+
+@app.post("/api/media/shrink")
+def api_media_shrink():
+    f = request.files.get("video")
+    if not f:
+        return jsonify(error="영상이 필요해요"), 400
+    try:
+        st = max(0.0, min(36000.0, float(request.form.get("start") or 0)))
+    except ValueError:
+        st = 0.0
+    os.makedirs(SHRINK_DIR, exist_ok=True)
+    shrink_sweep()
+    src = os.path.join(SHRINK_DIR, "in_" + secrets.token_hex(8) + (".webm" if "webm" in (f.mimetype or f.filename or "") else ".mp4"))
+    f.save(src)
+    return start(do_shrink, src, st)
+
+
+@app.get("/api/media/shrunk/<name>")
+def api_media_shrunk(name):   # 줄인 영상을 한 번 내려주고 지운다
+    if not re.fullmatch(r"[0-9a-f]{32}", name):
+        return "", 404
+    q = os.path.join(SHRINK_DIR, name + ".mp4")
+    try:
+        with open(q, "rb") as fp:
+            data = fp.read()
+        os.remove(q)
+    except OSError:
+        return jsonify(error="줄인 영상을 찾지 못했어요. 다시 맞춰 주세요."), 404
+    return app.response_class(data, mimetype="video/mp4")
 
 
 @app.get("/ig-video/<name>")

@@ -200,7 +200,7 @@ enum Reel {
         let ok: Bool = px.withUnsafeMutableBytes { buf -> Bool in
             guard let c = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            c.interpolationQuality = .medium
+            c.interpolationQuality = .high
             c.draw(src, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
@@ -250,7 +250,7 @@ enum Reel {
         let w = max(1, Int((sw * c).rounded())), h = max(1, Int((sh * c).rounded()))
         guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        g.interpolationQuality = .medium
+        g.interpolationQuality = .high
         g.draw(src, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let small = g.makeImage() else { return nil }
         let img = CIImage(cgImage: small)
@@ -277,7 +277,7 @@ enum Reel {
                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return 0.26 }
             let sw = CGFloat(src.width), sh = CGFloat(src.height), k = max(18 / sw, 32 / sh)
-            g.interpolationQuality = .medium
+            g.interpolationQuality = .high
             g.draw(src, in: CGRect(x: (18 - sw * k) / 2, y: (32 - sh * k) / 2, width: sw * k, height: sh * k))
             return calmY(Array(raw.bindMemory(to: UInt8.self)))
         }
@@ -385,7 +385,8 @@ enum Reel {
         let zoom: CGFloat = CGFloat(pw) / W
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: pw, AVVideoHeightKey: ph,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: big ? 12_000_000 : 6_000_000, AVVideoExpectedSourceFrameRateKey: 30,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: big ? 16_000_000 : 8_000_000, AVVideoExpectedSourceFrameRateKey: 30,   // 릴스화질_회의결과_V01
+                                              AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                                               AVVideoMaxKeyFrameIntervalKey: 30] as [String: Any]]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = false
@@ -417,6 +418,7 @@ enum Reel {
             else { CVPixelBufferUnlockBaseAddress(buf, []); throw ReelFail() }
             ctx.translateBy(x: 0, y: CGFloat(ph)); ctx.scaleBy(x: 1, y: -1)       // UIKit 좌표로
             ctx.scaleBy(x: zoom, y: zoom)                                            // 720×1280 좌표 → 실제 크기
+            ctx.interpolationQuality = .high                                         // 사진·영상 늘리고 줄일 때 계단 없이 (화질 회의)
             autoreleasepool {
                 UIGraphicsPushContext(ctx); Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec, cx: cx); UIGraphicsPopContext()
             }
@@ -438,7 +440,7 @@ enum Reel {
                 if let no = b.media, no >= 1, no <= sources.count { m = sources[no - 1] }
                 if let m = m, m.kind == "영상" {
                     let at: Double = Double(frame) / 30
-                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: b.start ?? 0, near: b.x, rate: i == d.blocks.count - 1 ? Rules.SLOW : 1, whole: b.whole == true, side: big ? 1920 : 1280, put: put)
+                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: (b.start ?? 0) - m.clipOff, near: b.x, rate: i == d.blocks.count - 1 ? Rules.SLOW : 1, whole: b.whole == true, side: big ? 1920 : 1280, put: put)
                     lastSrc = r.last
                     lastCx = r.cx
                     clips.append(SoundClip(url: Disk.url(m.file), from: r.start, len: Double(n) / 30, at: at, rate: i == d.blocks.count - 1 ? Rules.SLOW : 1))

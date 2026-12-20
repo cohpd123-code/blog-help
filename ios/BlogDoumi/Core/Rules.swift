@@ -274,6 +274,18 @@ enum Rules {
 
     static let CARD_SEC = 2.8   // 마지막 정보 카드 (웹 CARD_SEC, 릴스영상고도화_V01: 다 읽고 저장할 틈 2.2 → 2.8초)
     static let SLOW = 0.7       // 마지막 영상 컷 재생 빠르기 (웹 SLOW, 여운)
+    static let VID_MAX = 60.0   // 영상 사본 최대 길이 초 (웹 sync.js VID_MAX, 영상공유설계안_V01)
+
+    /// 60초 넘는 영상 사본: 초안 장면들이 이 영상에서 쓰는 시작점 중 가장 이른 것 1초 앞부터 자른다 (없으면 처음부터, 웹 vidFrom)
+    static func vidFrom(_ d: Draft?, _ id: String) -> Double {
+        guard let d = d else { return 0 }
+        let st: [Double] = d.blocks.compactMap { b in
+            guard let n = b.media, n >= 1, n <= d.media.count, d.media[n - 1].file == id else { return nil }
+            return b.start ?? 0
+        }
+        guard let lo = st.min() else { return 0 }
+        return max(0, lo - 1)
+    }
 
     // 숫자 강조 조각 (웹 numParts): 숫자(5, 18,000, 7:30) + 단위 2글자까지. 끝 두 글자가 한글이고 마지막이 조사면 뺀다
     // → '5단계라' 는 '5단계' 만 노랑. (조각, 노랑?) 목록
