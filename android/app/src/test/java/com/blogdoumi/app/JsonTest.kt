@@ -68,7 +68,7 @@ class JsonTest {
         assertTrue(r.reels)
         assertEquals("광고", r.ad)
         assertEquals("", r.account)
-        assertEquals(listOf(2.5, 3.0, 3.0, 3.0), r.blocks.map { it.sec })   // 서버 stretch: 사진 장면은 최소 길이까지 늘어남 (릴스화면개선안_V01 부터 3초)
+        assertEquals(listOf(2.5, 3.5, 3.0, 3.5), r.blocks.map { it.sec })   // 서버 stretch: 사진 장면은 최소 길이까지 늘어남 (릴스 20초 이상: 3.5초)
         assertEquals(1, r.blocks[0].media)
         assertTrue(byId("mk3i8j9k0l").dirty)
     }

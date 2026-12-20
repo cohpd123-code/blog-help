@@ -149,6 +149,12 @@ object Json {
                         m.h?.let { put("h", it) }
                         if (m.gone) put("gone", true)
                         if (m.noUp) put("noUp", true)
+                        if (m.vr) put("vr", true)
+                        m.vo?.let { put("vo", it) }
+                        if (m.cp) put("cp", true)
+                        m.cpo?.let { put("cpo", it) }
+                        if (m.noUpV) put("noUpV", true)
+                        m.vdur?.let { put("vdur", it) }
                     })
             }
         })
@@ -204,6 +210,7 @@ object Json {
                 kind = kind, t = m.str("t"), file = m.str("file"), thumb = m.strOrNull("thumb"),
                 remote = m.bool("remote"), th = m.bool("th"), w = m.intOrNull("w"), h = m.intOrNull("h"),
                 gone = m.bool("gone"), noUp = m.bool("noUp"),
+                vr = m.bool("vr"), vo = m.dbl("vo")?.takeIf { it > 0 }, cp = m.bool("cp"), cpo = m.dbl("cpo"), noUpV = m.bool("noUpV"), vdur = m.dbl("vdur"),
             )
         }
         val job = o.obj("job")?.let { j -> j.str("id").takeIf { it.isNotEmpty() }?.let { Job(it, j.str("kind"), j.long("at"), j.str("msg")) } }

@@ -1,6 +1,12 @@
 package com.blogdoumi.app
 
 import com.blogdoumi.app.data.Json
+import com.blogdoumi.app.model.Block
+import com.blogdoumi.app.model.DMedia
+import com.blogdoumi.app.model.Draft
+import com.blogdoumi.app.model.Media
+import com.blogdoumi.app.model.Post
+import com.blogdoumi.app.model.Rules
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -64,7 +70,7 @@ class SyncJsonTest {
         assertEquals("이메일이나 비밀번호가 맞지 않아요", Sync.errText(JSONObject().put("error_code", "invalid_credentials").put("msg", "Invalid login credentials"), 400))
         assertEquals("이미 가입한 이메일이에요. 로그인해 주세요", Sync.errText(JSONObject().put("error_code", "user_already_exists"), 422))
         assertEquals("내 글 보관함(50MB)이 가득 찼어요. 오래된 글을 백업 받고 지워 주세요", Sync.errText(JSONObject().put("message", "quota"), 400))
-        assertEquals("내 사진 보관함(150MB)이 가득 찼어요. 오래된 글을 지우면 비워져요", Sync.errText(JSONObject().put("message", "new row violates row-level security policy"), 403))
+        assertEquals("내 사진·영상 보관함(300MB)이 가득 찼어요. 오래된 글을 지우면 비워져요", Sync.errText(JSONObject().put("message", "new row violates row-level security policy"), 403))
         assertEquals("요청이 많아요. 잠시 뒤 다시 해 주세요", Sync.errText(null, 429))
         assertEquals("동기화 서버 오류(500)예요. 잠시 뒤 다시 해 주세요", Sync.errText(null, 500))
     }
@@ -76,5 +82,30 @@ class SyncJsonTest {
         for (bad in listOf(null, "", "http://blvydacsogfiektodsql.supabase.co", "https://evil.supabase.co", "https://blvydacsogfiektodsql.supabase.co.evil.com",
             "https://blvydacsogfiektodsql.supabase.co:8443", "https://blvydacsogfiektodsql.supabase.co/x", "https://BLVYDACSOGFIEKTODSQL.supabase.co"))
             assertEquals("$bad", null, Sync.sbUrl(bad))
+    }
+
+    // 영상 사본 칸 (영상공유설계안_V01): vr·vo 는 동기화, cp·cpo·noUpV·vdur 는 기기에만. 저장 왕복에서 빠지지 않고, 거짓·없음은 키도 없음 (웹과 같게)
+    @Test fun videoCopyFieldsRoundTrip() {
+        val m = Media("v1", "VID_v1.mp4", "영상", "", "media/v1_cp.mp4", null, vr = true, vo = 11.5, cp = true, cpo = 11.5, noUpV = true, vdur = 95.2)
+        val o = Json.postToJson(Post("p1", 1, 2, media = listOf(m))).getJSONArray("media").getJSONObject(0)
+        assertEquals(true, o.get("vr")); assertEquals(11.5, o.getDouble("vo"), 0.0); assertEquals(true, o.get("cp"))
+        assertEquals(11.5, o.getDouble("cpo"), 0.0); assertEquals(true, o.get("noUpV")); assertEquals(95.2, o.getDouble("vdur"), 0.0)
+        val back = Json.postFromJson(Json.postToJson(Post("p1", 1, 2, info = mapOf("대상" to "x"), media = listOf(m))))!!.media[0]
+        assertEquals(m, back)
+        assertEquals(11.5, back.off, 0.0)
+        val plain = Json.postToJson(Post("p1", 1, 2, media = listOf(m.copy(vr = false, vo = null, cp = false, cpo = null, noUpV = false, vdur = null)))).getJSONArray("media").getJSONObject(0)
+        for (k in listOf("vr", "vo", "cp", "cpo", "noUpV", "vdur")) assertFalse(k, plain.has(k))
+        assertEquals(0.0, m.copy(cp = false).off, 0.0)   // 원본은 당기지 않음
+    }
+
+    @Test fun vidFrom() {   // 웹 vidFrom: 이 영상을 쓰는 장면 시작점 최솟값 − 1, 0 이상. 안 쓰면 0
+        val m = Media("v1", "a.mp4", "영상", "", "f", null)
+        val d = Draft(media = listOf(DMedia("p0", "사진"), DMedia("v1", "영상")), blocks = listOf(
+            Block(2, start = 40.0), Block(1, start = 3.0), Block(2, start = 12.5), Block(null)))
+        assertEquals(11.5, Rules.vidFrom(Post("p", 1, 1, draft = d), m), 0.0)
+        assertEquals(0.0, Rules.vidFrom(Post("p", 1, 1, draft = d.copy(blocks = listOf(Block(2, start = 0.5)))), m), 0.0)
+        assertEquals(0.0, Rules.vidFrom(Post("p", 1, 1, draft = d.copy(blocks = listOf(Block(2)))), m), 0.0)   // 시작점 없음 = 0
+        assertEquals(0.0, Rules.vidFrom(Post("p", 1, 1, draft = d.copy(blocks = listOf(Block(1, start = 9.0)))), m), 0.0)   // 다른 사진만
+        assertEquals(0.0, Rules.vidFrom(Post("p", 1, 1), m), 0.0)
     }
 }

@@ -44,6 +44,8 @@ object Reel {
     private const val NO_ENCODER = "이 폰에서는 영상 만들기가 안 돼요. [사진만 저장]을 써 주세요"
     private const val FAIL = "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
     /** 다른 기기에서 고른 사진·영상은 이 폰에 작은 미리보기만 있어 크게 늘리면 깨지고 영상은 멈춘다 → 만들지 않고 안내 */
+    /** 다른 기기에서 올린 영상 사본(vr)을 아직 받는 중 (웹 reelErr 'fetching') */
+    const val FETCHING = "다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요"
     const val NO_SRC = "이 릴스의 영상·사진 원본이 이 폰에 없어요 (다른 기기에서 고른 것). 원본이 있는 기기에서 만들거나, 정보 탭에서 이 폰의 사진·영상으로 다시 골라 주세요"
     private const val INK = 0xFF111111.toInt()
 
@@ -343,27 +345,44 @@ object Reel {
 
     /**
      * 릴스 MP4 (H.264 30fps, 영상 장면이 있으면 현장음 AAC) 를 cacheDir/<reelFileName> 에 만든다.
-     * 크기: 넉넉한 폰은 인스타 권장 1080×1920·12Mbps(웹 PC 와 같음), 그 밖은 720×1280·6Mbps (hd = null 이면 [canHd] 로 판단, 시험은 직접 지정).
+     * 크기: 넉넉한 폰은 인스타 권장 1080×1920·16Mbps, 그 밖은 720×1280·8Mbps (hd = null 이면 [canHd] 로 판단, 시험은 직접 지정).
      * onProgress(완료/전체) 는 메인 스레드에서 1% 바뀔 때마다. 실패 시 ReelError(문구).
      */
     suspend fun makeMp4(ctx: Context, p: Post, hd: Boolean? = null, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
         val d = p.draft
         if (d == null || d.blocks.isEmpty()) throw ReelError(FAIL)
-        if (d.blocks.any { b -> sceneMedia(p, d, b)?.let { it.file.isEmpty() || !File(ctx.filesDir, it.file).isFile } == true }) throw ReelError(NO_SRC)
+        if (d.blocks.any { b -> sceneMedia(p, d, b)?.let { it.file.isEmpty() || !File(ctx.filesDir, it.file).isFile } == true })
+            throw ReelError(if (p.media.any { it.file.isEmpty() && it.vr && !it.gone }) FETCHING else NO_SRC)
         val counts = d.blocks.map { (secOf(it).toDouble() * FPS).roundToInt().coerceAtLeast(0) }   // 장면 프레임 수 = round(sec×30)
         val cardN = if (d.card.isNullOrEmpty()) 0 else (Rules.CARD_SEC * FPS).roundToInt()   // 정보 카드 프레임 = round(1.5×30)
         val total = counts.sum() + cardN
         if (total == 0) throw ReelError(FAIL)
         val first = hd ?: canHd(ctx)
-        try {
-            make(ctx, p, d, counts, cardN, total, first, false, onProgress)
-        } catch (e: ReelError) {
-            if (e.message?.startsWith(FAIL) != true) throw e
-            // 2026-12-20 실제 폰(영상 장면)에서 멈춤: 프레임을 몇 장 버리는 폰 인코더가 있어 한 번 더, 720·천천히 그려서
-            Log.w("Reel", "다시 만들기 (720·천천히)")
-            make(ctx, p, d, counts, cardN, total, false, true, onProgress)
+        lowered = false
+        // 다시 만들기 순서 (릴스화질_회의결과_V01 D): 1080 → 1080 천천히 → 720 천천히. 예전엔 한 번 실패하면 바로 720 이라 화질이 크게 떨어졌다
+        val tries = if (first) listOf(true to false, true to true, false to true) else listOf(false to false, false to true)
+        var err: ReelError? = null
+        for ((k, t) in tries.withIndex()) {
+            try {
+                val f = make(ctx, p, d, counts, cardN, total, t.first, t.second, onProgress)
+                lowered = first && made < 1920
+                Log.i("Reel", "만든 크기 ${made * 9 / 16}×$made (시도 ${k + 1}${if (t.second) ", 천천히" else ""})")
+                return@withContext f
+            } catch (e: ReelError) {
+                if (e.message?.startsWith(FAIL) != true) throw e
+                err = e
+                Log.w("Reel", "다시 만들기 (${if (tries.getOrNull(k + 1)?.first == true) 1080 else 720}·천천히): ${e.message}")
+            }
         }
+        throw err!!
     }
+
+    /** 마지막으로 만든 릴스의 세로 크기 (1920 또는 1280) */
+    @Volatile var made = 0
+        private set
+    /** 1080 으로 만들 폰인데 720 으로 떨어졌으면 true → 화면이 '이 폰에서는 720 으로 만들었어요' 알림 */
+    @Volatile var lowered = false
+        private set
 
     private suspend fun make(ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, hd: Boolean, safe: Boolean, onProgress: (Float) -> Unit): File {
         val tmp = File(ctx.cacheDir, "reel_making.mp4")
@@ -402,12 +421,25 @@ object Reel {
         return mi.totalMem >= 3L shl 30
     }
 
-    private fun format(w: Int, h: Int, bitRate: Int) = MediaFormat.createVideoFormat(MIME, w, h).apply {
+    /** 인코더 설정 (화질 회의 C): 1080 16Mbps·720 8Mbps, VBR(안 되면 CBR), High 는 인코더가 지원할 때만, 키프레임 2초, BT.709 제한 범위 SDR 표시 */
+    private fun format(w: Int, h: Int, caps: MediaCodecInfo.CodecCapabilities?, high: Boolean) = MediaFormat.createVideoFormat(MIME, w, h).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+        setInteger(MediaFormat.KEY_BIT_RATE, if (h >= 1920) 16_000_000 else 8_000_000)
+        val enc = caps?.encoderCapabilities
+        when {
+            enc?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) == true -> setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+            enc?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true -> setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+        }
+        if (high) caps?.profileLevels?.filter { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileHigh }?.maxByOrNull { it.level }?.let {
+            setInteger(MediaFormat.KEY_PROFILE, it.profile)
+            setInteger(MediaFormat.KEY_LEVEL, minOf(it.level, if (h >= 1920) MediaCodecInfo.CodecProfileLevel.AVCLevel41 else MediaCodecInfo.CodecProfileLevel.AVCLevel31))
+        }
         setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-        if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)   // 출력 순서 = 입력 순서
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)   // 출력 순서 = 입력 순서 (꼭 유지)
     }
 
     /** 인코딩 본체. 돌려줌 = 먹서에 쓴 프레임 수 */
@@ -417,10 +449,16 @@ object Reel {
         val sound = runCatching { sound(ctx, p, d, counts, total) }.getOrNull()   // 현장음 (R-02). 못 만들면 소리 없이
         val enc = try { MediaCodec.createEncoderByType(MIME) } catch (e: Exception) { throw ReelError(NO_ENCODER) }
         // 1080: 폰이 넉넉하고 이 인코더가 1080×1920 30fps 를 지원할 때만. 설정이 거절되면 720 으로 다시
-        var big = hd && runCatching { enc.codecInfo.getCapabilitiesForType(MIME).videoCapabilities?.areSizeAndRateSupported(1080, 1920, FPS.toDouble()) == true }.getOrDefault(false)
+        val caps = runCatching { enc.codecInfo.getCapabilitiesForType(MIME) }.getOrNull()
+        var big = hd && caps?.videoCapabilities?.areSizeAndRateSupported(1080, 1920, FPS.toDouble()) == true
         val surface: Surface = try {
-            if (big) try { enc.configure(format(1080, 1920, 12_000_000), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) } catch (e: Exception) { big = false; enc.reset() }
-            if (!big) enc.configure(format(W, H, 6_000_000), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            // 설정이 거절되면: 1080 High → 1080 기본 → 720 High → 720 기본
+            val sizes = (if (big) listOf(1080 to 1920) else emptyList()) + listOf(W to H)
+            val ok = sizes.flatMap { listOf(it to true, it to false) }.firstOrNull { (sz, high) ->
+                runCatching { enc.configure(format(sz.first, sz.second, caps, high), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.onFailure { enc.reset() }.isSuccess
+            } ?: throw IllegalStateException("인코더 설정 실패")
+            big = ok.first.second >= 1920
+            made = ok.first.second
             enc.createInputSurface().also { enc.start() }
         } catch (e: Exception) {
             enc.release(); throw ReelError(NO_ENCODER)
@@ -524,7 +562,7 @@ object Reel {
                         val ok = runCatching { r.setDataSource(file) }.isSuccess
                         val rot = if (ok) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0 else 0
                         val durUs = if (ok) (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000 else -1L
-                        val startUs = startUs(b, durUs)
+                        val startUs = startUs(b, durUs, m.off)
                         val rate = if (i == d.blocks.size - 1) Rules.SLOW else 1.0   // 마지막 영상 컷은 0.7배 느리게 (원본 시각 = 시작 + 출력 시각×0.7)
                         val path = if (ok && b.whole != true) aimVideo(r, startUs, minOf(sec * rate.toFloat(), Clip.MAX_FRAMES.toFloat() / FPS), aimX(b)) else null       // 녹화 전에 0.2초마다 주인공 위치를 미리 봄
                         val cxAt = { j: Int -> path?.let { Aim.now(it, (minOf(j, Clip.MAX_FRAMES - 1).toFloat() / FPS * rate).toFloat()) } }   // 8초 뒤 멈춘 그림은 위치도 멈춤
@@ -538,7 +576,7 @@ object Reel {
                         } catch (e: Exception) {
                             while (j < n) {
                                 val us = startUs + Clip.due(j, rate)
-                                if ((j % 2 == 0 || cur == null) && us <= durUs && j < Clip.MAX_FRAMES) grab(r, us)?.let { cur = it }   // 짧으면 마지막 프레임 유지
+                                if ((j % 2 == 0 || cur == null) && us <= durUs && j < Clip.MAX_FRAMES) grab(r, us, if (big) 1920 else 1280)?.let { cur = it }   // 짧으면 마지막 프레임 유지
                                 put(i, cur, j, sec, true, cxAt(j))
                                 j++
                             }
@@ -579,7 +617,7 @@ object Reel {
                 val path = File(ctx.filesDir, m.file).path
                 val r = MediaMetadataRetriever()
                 val durUs = try { r.setDataSource(path); (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000 } catch (e: Exception) { -1L } finally { r.release() }
-                parts += Sound.Part(path, startUs(b, durUs), (f.toLong() * Sound.RATE / FPS).toInt(), (minOf(counts[i], Clip.MAX_FRAMES).toLong() * Sound.RATE / FPS).toInt(), if (i == d.blocks.size - 1) Rules.SLOW else 1.0)
+                parts += Sound.Part(path, startUs(b, durUs, m.off), (f.toLong() * Sound.RATE / FPS).toInt(), (minOf(counts[i], Clip.MAX_FRAMES).toLong() * Sound.RATE / FPS).toInt(), if (i == d.blocks.size - 1) Rules.SLOW else 1.0)
             }
             f += counts[i]
         }
@@ -646,7 +684,8 @@ object Reel {
 
     /** 릴스용 영상 장면 모음 (웹 sheet, 릴스영상고도화_V01): 4열 × 최대 16칸(16초까지 1초마다, 넘으면 ceil(길이/16)초 간격, 각 t+0.3초),
      *  칸 왼쪽 위 검은 바탕 노란 'N초'. AI 가 보고 좋은 구간을 골라 자른다. 반환 (JPEG base64, 길이 초(0.1 단위), 짧은 변 720 미만) */
-    fun sheet(path: String): Triple<String, Double, Boolean>? {
+    /** off = 받은 사본(cp)의 vo: 칸의 'N초'와 길이를 원본 기준으로 적어 AI 가 고른 시작점이 원래 기기와 같게 (웹 sheet) */
+    fun sheet(path: String, off: Double = 0.0): Triple<String, Double, Boolean>? {
         val r = MediaMetadataRetriever()
         try {
             r.setDataSource(path)
@@ -672,11 +711,11 @@ object Reel {
                 val x = (k % 4 * cw).toFloat(); val y = (k / 4 * ch).toFloat()
                 grab(r, (s * 1_000_000).toLong())?.let { c.drawBitmap(it, null, RectF(x, y, x + cw, y + ch), null); it.recycle() }
                 c.drawRect(x, y, x + 46, y + 24, bg)
-                c.drawText("${s.toInt()}초", x + 4, y + 18, tp)
+                c.drawText("${(s + off).toInt()}초", x + 4, y + 18, tp)
             }
             val bytes = java.io.ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
             out.recycle()
-            return Triple(java.util.Base64.getEncoder().encodeToString(bytes), Math.round(dur * 10) / 10.0, minOf(vw, vh) < 720)
+            return Triple(java.util.Base64.getEncoder().encodeToString(bytes), Math.round((dur + off) * 10) / 10.0, minOf(vw, vh) < 720)
         } catch (e: Throwable) {   // 메모리 부족이어도 장면 모음만 빼고 계속
             return null
         } finally {
@@ -684,25 +723,25 @@ object Reel {
         }
     }
 
-    /** 영상 장면의 시작 시각 µs (웹 runReel: max(0, min(b.start, 길이 − 장면 초))) */
-    internal fun startUs(b: Block, durUs: Long): Long {
-        val s = ((b.start ?: 0.0) * 1_000_000).toLong()
+    /** 영상 장면의 시작 시각 µs (웹 clipStart: max(0, min(b.start − off, 길이 − 장면 초))). off = 받은 사본은 원본에서 vo 초 뒤부터라 그만큼 당김 */
+    internal fun startUs(b: Block, durUs: Long, off: Double = 0.0): Long {
+        val s = (((b.start ?: 0.0) - off) * 1_000_000).toLong()
         return if (s <= 0L) 0L else s.coerceAtMost(maxOf(0L, durUs - (secOf(b) * 1_000_000).toLong()))
     }
 
     /** 미리보기용: 영상 장면의 시작 지점(startUs) 그림. 못 뽑으면 null (릴스구도점검_V01: 예전엔 늘 0초 그림이라 실제 영상과 달랐음) */
-    internal fun startFrame(path: String, b: Block): Bitmap? {
+    internal fun startFrame(path: String, b: Block, off: Double = 0.0): Bitmap? {
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(path)
             val durUs = (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
-            grab(r, startUs(b, durUs))
+            grab(r, startUs(b, durUs, off))
         } catch (e: Exception) { null } finally { r.release() }
     }
 
-    /** 영상의 us 시각 프레임 (긴 변 1280 이하). 못 뽑으면 null */
-    private fun grab(r: MediaMetadataRetriever, us: Long): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, 1280, 1280)
-        else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)?.let { Images.scaleDown(it, 1280) }
+    /** 영상의 us 시각 프레임 (긴 변 max 이하, 1080 녹화는 1920). 못 뽑으면 null */
+    private fun grab(r: MediaMetadataRetriever, us: Long, max: Int = 1280): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, max, max)
+        else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)?.let { Images.scaleDown(it, max) }
     }.getOrNull()
 }

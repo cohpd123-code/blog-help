@@ -9,7 +9,13 @@ data class Media(
     val id: String, val name: String, val kind: String, val t: String, val file: String, val thumb: String?,
     val remote: Boolean = false, val th: Boolean = false, val w: Int? = null, val h: Int? = null,
     val gone: Boolean = false, val noUp: Boolean = false,
+    /** 영상 720p 사본 (영상공유설계안_V01): vr = 사본이 내 계정에 있음, vo = 사본이 원본에서 잘라 낸 앞부분 초 (둘은 동기화).
+     *  기기에만: cp = 이 기기 파일이 받은 사본, cpo = 받을 때의 vo, noUpV = 올릴 수 없는 영상(다시 시도 안 함), vdur = 원본 길이 초 */
+    val vr: Boolean = false, val vo: Double? = null,
+    val cp: Boolean = false, val cpo: Double? = null, val noUpV: Boolean = false, val vdur: Double? = null,
 ) {
+    /** 받은 사본(cp)은 원본에서 vo 초 뒤부터라, 장면 시작점(원본 기준)에서 이만큼 뺀다 (웹 clipStart) */
+    val off: Double get() = if (cp) vo ?: 0.0 else 0.0
     /** 화면·AI·릴스에 쓸 파일: 기기 파일이 없으면 썸네일로 대신 (웹 still/bitmap 의 thumb 대체) */
     val src: String get() = file.ifEmpty { thumb ?: "" }
 }

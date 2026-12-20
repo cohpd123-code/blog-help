@@ -13,6 +13,7 @@ import com.blogdoumi.app.data.obj
 import com.blogdoumi.app.data.str
 import com.blogdoumi.app.media.Gallery
 import com.blogdoumi.app.media.Images
+import com.blogdoumi.app.media.Shrink
 import com.blogdoumi.app.model.Media
 import com.blogdoumi.app.model.Post
 import com.blogdoumi.app.model.Rules
@@ -119,7 +120,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
                 Regex("admin_only").containsMatchIn(m) -> "관리자만 할 수 있어요"
                 Regex("not_self").containsMatchIn(m) -> "내 계정은 바꿀 수 없어요"
                 Regex("quota").containsMatchIn(m) -> "내 글 보관함(50MB)이 가득 찼어요. 오래된 글을 백업 받고 지워 주세요"
-                has("row-level security|Unauthorized") && st == 403 -> "내 사진 보관함(150MB)이 가득 찼어요. 오래된 글을 지우면 비워져요"
+                has("row-level security|Unauthorized") && st == 403 -> "내 사진·영상 보관함(300MB)이 가득 찼어요. 오래된 글을 지우면 비워져요"
                 has("signup.*disabled|signups not allowed") -> "지금은 가입을 받지 않아요"
                 st == 429 -> "요청이 많아요. 잠시 뒤 다시 해 주세요"
                 else -> "동기화 서버 오류(${st})예요. 잠시 뒤 다시 해 주세요"
@@ -226,7 +227,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     private fun setAuth(j: JSONObject?) {
         val a = j?.let { authOf(it, auth) }
         if (a?.uid != auth?.uid) {   // 로그아웃·다른 계정: 돌던 맞추기가 예전 계정 글·사진을 새 표로 올리지 않게 멈춘다
-            running?.cancel(); soonJob?.cancel()
+            running?.cancel(); soonJob?.cancel(); vidJob?.cancel()
             marking.values.forEach { it.cancel() }; marking.clear()
             st = SyncSt()
         }
@@ -361,7 +362,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
             s.toast("다른 계정 글 ${all.size}개를 다운로드 › 블로그도우미 폴더에 백업했어요", 6000)
             s.syncWipe()
         } else if (mine.isNotEmpty()) {
-            if (!ask("이 기기에 있는 글 ${mine.size}개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본 사진·영상은 이 기기에만 두고, 줄인 사진만 올려요)\n\n[취소]하면 로그아웃해요.")) { signOut(); return false }
+            if (!ask("이 기기에 있는 글 ${mine.size}개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본은 이 기기에 두고, 줄인 사진과 720p 영상 사본만 올려요)\n\n[취소]하면 로그아웃해요.")) { signOut(); return false }
             all.forEach { p -> s.syncUpdate(p.id) { it.copy(syncDirty = true, syncRev = 0L) } }
         }
         prefs.edit().putString("syncUser", a.uid).putString("syncSince", "").putString("syncTomb", "{}").apply()
@@ -491,6 +492,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
                     monthly(uid)
                 } while (again)
                 st = SyncSt(at = now())
+                vidRun()   // 영상 사본은 글 맞추기와 따로, 뒤에서 (큰 영상 때문에 글 맞추기가 멈추지 않게)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SyncErr) {
@@ -689,13 +691,13 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     // ---------- 사진 (보관함 media, 비공개: <계정 id>/<사진 id>.jpg 와 _t.jpg) ----------
     private fun mediaPath(name: String): String = "/storage/v1/object/media/${auth?.uid ?: throw SyncErr(-1, "로그인해 주세요")}/$name"
 
-    private suspend fun upFile(name: String, bytes: ByteArray, uid: String) {
+    private suspend fun upFile(name: String, bytes: ByteArray, uid: String, type: String = "image/jpeg") {
         same(uid)
-        val r = raw(mediaPath(name), "POST", bytes, "image/jpeg", mapOf("x-upsert" to "true"))
+        val r = raw(mediaPath(name), "POST", bytes, type, mapOf("x-upsert" to "true"))
         if (r.ok) return
         val j = r.json() as? JSONObject
         val full = r.code == 403 && Regex("row-level security|Unauthorized", RegexOption.IGNORE_CASE).containsMatchIn(j?.toString() ?: "")
-        throw SyncErr(r.code, if (full) "내 사진 보관함(150MB)이 가득 찼어요. 오래된 글을 지우면 비워져요" else "사진을 올리지 못했어요 (${r.code})")
+        throw SyncErr(r.code, if (full) "내 사진·영상 보관함(300MB)이 가득 찼어요. 오래된 글을 지우면 비워져요" else "사진을 올리지 못했어요 (${r.code})")
     }
 
     /** 없으면 null (없는 파일은 400 안에 404 가 온다) */
@@ -740,13 +742,21 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     fun fetchMedia(id: String) {
         if (!canSync || id in fetching) return
         val p = s.syncFind(id) ?: return
-        val need = p.media.filter { it.file.isEmpty() && !it.gone && ID.matches(it.id) && (it.remote || (it.th && it.thumb == null)) }
+        // 영상 사본(vr)도: 이 기기에 파일이 없거나, 받은 사본(cp)인데 원래 기기가 구간을 바꿔 다시 올렸으면(cpo != vo) 새로 받음
+        val need = p.media.filter { !it.gone && ID.matches(it.id) && (it.file.isEmpty() && (it.remote || it.vr || (it.th && it.thumb == null)) || newCopy(it)) }
         if (need.isEmpty()) return
         fetching = fetching + id
         scope.launch {
             try {
                 for (m in need) {
-                    if (m.remote) {
+                    if (m.kind == "영상" && (m.file.isEmpty() || newCopy(m)) && m.vr) {   // 영상 720p 사본 (원본과 다른 이름으로)
+                        val b = getFile("${m.id}.mp4")
+                        if (b != null) {
+                            val rel = "media/${m.id}_cp.mp4"
+                            write(rel, b)
+                            setMedia(id, m.id) { it.copy(file = rel, cp = true, cpo = m.vo ?: 0.0) }
+                        } else setMedia(id, m.id) { it.copy(gone = true) }   // 30일 지나 지워졌다
+                    } else if (m.remote) {
                         val b = getFile("${m.id}.jpg")
                         if (b != null) {
                             val rel = "media/${m.id}.jpg"
@@ -778,9 +788,58 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
         }
     }
 
+    private fun newCopy(m: Media) = m.cp && m.vr && (m.cpo ?: 0.0) != (m.vo ?: 0.0)
+
+    // ---------- 영상 사본 (영상공유설계안_V01): 다른 기기에서도 릴스를 만들 수 있게 720p·60초 사본을 <계정>/<영상id>.mp4 에 ----------
+    private var vidJob: Job? = null
+
+    /** 이 기기 원본 영상 중 사본이 없거나 구간이 바뀐 것을 하나씩 줄여 올린다 (동시에 하나만). 다 올리면 vr 을 켜 글을 다시 보낸다 (웹 vidRun) */
+    private fun vidRun() {
+        if (vidJob?.isActive == true || !canSync) return
+        val uid = auth?.uid ?: return
+        vidJob = scope.launch { try { vidAll(uid) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Sync", "영상 사본 건너뜀: ${e.javaClass.simpleName}") } }
+    }
+
+    private suspend fun vidAll(uid: String) {
+        for (p0 in s.syncAll()) {
+            if (Rules.isEmpty(p0) || p0.syncRev <= 0L) continue   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
+            for (m0 in p0.media) {
+                if (m0.kind != "영상" || m0.file.isEmpty() || m0.cp || m0.noUpV || !ID.matches(m0.id)) continue
+                same(uid)
+                val p = s.syncFind(p0.id) ?: break
+                val m = p.media.find { it.id == m0.id } ?: continue
+                val src = s.repo.file(m.file).takeIf { it.isFile } ?: continue
+                val dur = if (m.vr) 0.0 else withContext(Dispatchers.IO) { Shrink.duration(src.path) }
+                val want = if ((if (m.vr) m.vdur ?: 0.0 else dur) > Rules.VID_MAX) Rules.vidFrom(p, m) else 0.0
+                if (m.vr && (m.vo ?: 0.0) == want) continue
+                val out = File(s.app.cacheDir, "vid_copy.mp4")
+                try {
+                    try { Shrink.make(src.path, want, out) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        Log.w("Sync", "영상 줄이기 실패: ${e.javaClass.simpleName}")
+                        setMedia(p.id, m.id) { it.copy(noUpV = true) }
+                        s.toast("이 영상은 줄이지 못해 다른 기기로 보내지 못했어요. 이 폰에서는 그대로 쓸 수 있어요", 7000)
+                        continue
+                    }
+                    upFile("${m.id}.mp4", withContext(Dispatchers.IO) { out.readBytes() }, uid, "video/mp4")
+                } catch (e: SyncErr) {
+                    if (e.status == 403) {
+                        setMedia(p.id, m.id) { it.copy(noUpV = true) }
+                        s.toast("내 계정 보관함(300MB)이 차서 영상 사본을 올리지 못했어요. 오래된 글을 지우면 비워져요", 7000)
+                    }
+                    continue   // 잠깐 끊김 등은 다음 맞추기 때 다시
+                } finally { out.delete() }
+                same(uid)
+                s.syncUpdate(p.id) { q ->
+                    q.copy(syncDirty = true, media = q.media.map { if (it.id != m.id) it else it.copy(vr = true, vdur = if (dur > 0) dur else it.vdur, vo = want.takeIf { w -> w > 0 }) })
+                }
+                soon()
+            }
+        }
+    }
+
     /** 기기 파일이 없는 사진·영상 자리의 문구 (웹 goneMsg) */
     fun goneMsg(postId: String, m: Media): String = when {
-        m.kind == "영상" -> "영상은 처음 넣은 기기에 있어요"
+        m.kind == "영상" -> if (m.vr && !m.gone && canSync) "영상을 받는 중…" else "영상은 처음 넣은 기기에 있어요"
         m.remote && !m.gone && canSync -> "사진을 받는 중…"
         else -> "사진은 처음 넣은 기기에 있어요"
     }

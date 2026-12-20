@@ -81,6 +81,16 @@ object Rules {
 
     /** 마지막 정보 카드 초 (웹 CARD_SEC, R-03: 1.5초는 다 읽기 전에 지나가서 2.2초) */
     const val CARD_SEC = 2.8   // 릴스영상고도화_V01: 다 읽고 저장할 틈 (2.2 → 2.8)
+    /** 영상 사본 최대 길이 초 (웹 VID_MAX, 영상공유설계안_V01) */
+    const val VID_MAX = 60.0
+
+    /** 60초 넘는 영상: 초안 장면들이 이 영상에서 쓰는 시작점 중 가장 이른 것 1초 앞부터 자른다 (없으면 처음부터, 웹 vidFrom) */
+    fun vidFrom(p: Post, m: Media): Double {
+        val d = p.draft ?: return 0.0
+        val st = d.blocks.filter { b -> b.media?.let { d.media.getOrNull(it - 1)?.file } == m.id }.map { it.start ?: 0.0 }
+        return if (st.isEmpty()) 0.0 else maxOf(0.0, st.min() - 1)
+    }
+
     /** 마지막 영상 컷 재생 빠르기 (웹 SLOW, 여운) */
     const val SLOW = 0.7
 

@@ -713,7 +713,7 @@ class Store(val app: Application) {
                     val o = JSONObject().put("name", m.id).put("kind", m.kind).put("b64", b64 ?: JSONObject.NULL)
                     // 릴스(또는 둘 다)면 영상 장면 모음도: AI 가 좋은 구간을 골라 여러 컷으로 자른다 (웹 sheet, 릴스영상고도화_V01)
                     if (m.kind == "영상" && m.file.isNotEmpty() && reels)
-                        Reel.sheet(File(app.filesDir, m.file).path)?.let { (b, dur, lo) -> total += b.length; o.put("sheet", b).put("dur", dur).put("lo", lo) }
+                        Reel.sheet(File(app.filesDir, m.file).path, m.off)?.let { (b, dur, lo) -> total += b.length; o.put("sheet", b).put("dur", dur).put("lo", lo) }
                     media.put(o)
                 }
             }
@@ -1164,7 +1164,7 @@ class Store(val app: Application) {
                 Gallery.saveVideo(app, f, Rules.reelFileName(p.info))
                 igKeep(f, igKeyOf(p))   // 지우지 않고 남겨 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel)
                 edit(p.id) { it.copy(savedPhotos = true) }
-                toast("릴스 영상을 저장했어요", 6000)
+                toast(if (Reel.lowered) "릴스 영상을 저장했어요 · 이 폰에서는 720 으로 만들었어요" else "릴스 영상을 저장했어요", 6000)
             } catch (e: Exception) {
                 val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
                 toast(msg, 6000)
@@ -1675,7 +1675,7 @@ class Store(val app: Application) {
     internal fun heal(p: Post, all: List<Post> = posts + bin): Post {
         if (p.media.none { it.file.isEmpty() }) return p
         val have = all.asSequence().filter { it.id != p.id }.flatMap { it.media }.filter { it.file.isNotEmpty() }.associateBy { it.id }
-        val m = p.media.map { m -> if (m.file.isNotEmpty()) m else have[m.id]?.let { h -> m.copy(file = h.file, thumb = m.thumb ?: h.thumb) } ?: m }
+        val m = p.media.map { m -> if (m.file.isNotEmpty()) m else have[m.id]?.let { h -> m.copy(file = h.file, thumb = m.thumb ?: h.thumb, cp = h.cp, cpo = h.cpo) } ?: m }
         return if (m == p.media) p else p.copy(media = m)
     }
 
@@ -2008,7 +2008,7 @@ class Store(val app: Application) {
                 }
                 igKeep(f, key)
                 igVideo = f
-                toast("영상을 만들었어요 · 확인해 주세요")
+                toast(if (Reel.lowered) "영상을 만들었어요 · 이 폰에서는 720 으로 만들었어요" else "영상을 만들었어요 · 확인해 주세요")
             } catch (e: Exception) {
                 val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
                 toast(msg, 6000)
@@ -2040,6 +2040,7 @@ class Store(val app: Application) {
                 val fields = mapOf(
                     "token" to token, "caption" to RulesJs.exportCaption(d, igUser),
                     "ad" to if (d.notice.any { it.startsWith("[광고]") }) "1" else "0",
+                    "keep" to "1",   // 앱이 만든 고정 30fps H.264 는 서버가 다시 압축하지 않고 그대로 (화질 회의)
                     "thumb" to Reel.coverMs(d).toString(),   // 표지 = 대표 사진(best) 장면 가운데, 없으면 첫 장면 가운데 (ms)
                 )
                 val jid = api.upload("/api/ig/reel", fields, "video", f, "video/mp4").str("job")

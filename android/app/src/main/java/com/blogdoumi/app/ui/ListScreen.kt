@@ -506,7 +506,7 @@ private fun BackupCard(store: Store) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("백업", style = MaterialTheme.typography.titleSmall)
             Text(
-                if (store.sync.canSync) "글과 줄인 사진은 내 계정에도 보관돼 다른 기기(웹·폰 앱)에서도 보여요. 원본 사진·영상은 이 기기에만 있어요."
+                if (store.sync.canSync) "글과 줄인 사진·720p 영상 사본은 내 계정에도 보관돼 다른 기기(웹·폰 앱)에서도 릴스를 만들 수 있어요. 원본은 이 기기에만 있어요."
                 else "글은 이 폰에만 있어요.${if (store.sync.on) " ☁️ 로그인하면 다른 기기와 글·사진이 맞춰져요." else ""} 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.",
                 Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium,
             )

@@ -48,21 +48,49 @@ object Clip {
         return maxOf(1, w * max / m) to maxOf(1, h * max / m)
     }
 
+    // 색 변환 계수 (>>10): [y 기준점, y 배율, v→r, u→g, v→g, u→b]. 디코더가 알려 준 색 표준·범위로 고른다 (릴스화질_회의결과_V01 B)
+    val BT601 = intArrayOf(16, 1192, 1634, 400, 833, 2066)
+    val BT709 = intArrayOf(16, 1192, 1836, 218, 546, 2163)
+    private val BT601_FULL = intArrayOf(0, 1024, 1436, 352, 731, 1815)
+    private val BT709_FULL = intArrayOf(0, 1024, 1613, 192, 479, 1900)
+
+    /** 디코더 출력 형식 → 계수. 표준을 안 알려 주면 HD(짧은 변 720 이상)는 BT.709, 그 밖은 BT.601 (방송·폰 관례) */
+    fun coefOf(fmt: MediaFormat?, w: Int, h: Int): IntArray {
+        val std = fmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_STANDARD) }?.getInteger(MediaFormat.KEY_COLOR_STANDARD)
+        val full = fmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_RANGE) }?.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
+        val sd = std == MediaFormat.COLOR_STANDARD_BT601_PAL || std == MediaFormat.COLOR_STANDARD_BT601_NTSC || (std == null && minOf(w, h) < 720)
+        return if (sd) (if (full) BT601_FULL else BT601) else (if (full) BT709_FULL else BT709)
+    }
+
+    private fun at(a: ByteArray, i: Int, d: Int) = if (i >= 0 && i < a.size) a[i].toInt() and 0xFF else d
+
     /**
-     * YUV_420_888 한 장 → ARGB (BT.601). 원본(crop left·top, w×h)을 sw×sh 로 가까운 점 뽑기로 줄이고,
-     * rot(0·90·180·270, 시계 방향)만큼 돌려 out 에 쓴다. y 는 픽셀 간격 1(규격), u·v 는 같은 행·픽셀 간격. 반환 = (가로, 세로)
-     * 프레임마다 도는 곳이라 픽셀마다 객체를 만들지 않는다.
+     * YUV_420_888 한 장 → ARGB. 원본(crop left·top, w×h)을 sw×sh 로 줄이고, rot(0·90·180·270, 시계 방향)만큼 돌려 out 에 쓴다.
+     * 줄이기: 2배 이상이면 칸 넓이 평균(계단·반짝임 없음), 그 밖은 쌍선형. 색(u·v)은 늘 쌍선형 (예전 '가까운 점 뽑기' 대신, 화질 회의 A).
+     * y 는 픽셀 간격 1(규격), u·v 는 같은 행·픽셀 간격. 반환 = (가로, 세로). 프레임마다 도는 곳이라 픽셀마다 객체를 만들지 않는다.
      */
     fun yuvToArgb(
         y: ByteArray, yRow: Int, u: ByteArray, v: ByteArray, cRow: Int, cPix: Int,
-        left: Int, top: Int, w: Int, h: Int, sw: Int, sh: Int, rot: Int, out: IntArray,
+        left: Int, top: Int, w: Int, h: Int, sw: Int, sh: Int, rot: Int, out: IntArray, k: IntArray = BT601,
     ): Pair<Int, Int> {
         val ow = if (rot == 90 || rot == 270) sh else sw
-        val xs = IntArray(sw) { left + it * w / sw }
+        val box = w >= 2 * sw && h >= 2 * sh
+        // 가로 위치 미리 계산: 상자면 [x0,x1), 아니면 쌍선형 (x0, 무게 0~255). 색은 원본 가운데 위치 기준 (256배 고정소수점)
+        val x0 = IntArray(sw); val x1 = IntArray(sw); val cx = IntArray(sw)
+        for (sx in 0 until sw) {
+            val f = maxOf(0, ((2L * sx + 1) * w * 128 / sw).toInt() - 128)   // 출력 칸 가운데의 원본 위치 ×256
+            if (box) { x0[sx] = left + sx * w / sw; x1[sx] = maxOf(x0[sx] + 1, left + (sx + 1) * w / sw) }
+            else { x0[sx] = left + minOf(f shr 8, w - 1); x1[sx] = if ((f shr 8) + 1 < w) f and 255 else 0 }
+            cx[sx] = maxOf(0, (left * 256 + f - 128) / 2)
+        }
+        val (yo, ym, rv, gu, gv, bu) = k
         for (sy in 0 until sh) {
-            val yy0 = top + sy * h / sh
-            val yi = yy0 * yRow
-            val ci = (yy0 / 2) * cRow
+            val fy = maxOf(0, ((2L * sy + 1) * h * 128 / sh).toInt() - 128)
+            val y0: Int; val y1: Int
+            if (box) { y0 = top + sy * h / sh; y1 = maxOf(y0 + 1, top + (sy + 1) * h / sh) }
+            else { y0 = top + minOf(fy shr 8, h - 1); y1 = if ((fy shr 8) + 1 < h) fy and 255 else 0 }
+            val cy = maxOf(0, (top * 256 + fy - 128) / 2)
+            val cr0 = (cy shr 8) * cRow; val cr1 = cr0 + cRow; val cwy = cy and 255
             // 이 줄의 첫 점이 out 에서 놓일 자리와, 다음 점으로 갈 때 더할 값
             val (o0, dx) = when (rot) {
                 90 -> (sh - 1 - sy) to ow
@@ -72,20 +100,32 @@ object Clip {
             }
             var o = o0
             for (sx in 0 until sw) {
-                val xx = xs[sx]
-                val l = ((y.getOrElse(yi + xx) { 16 }.toInt() and 0xFF) - 16).coerceAtLeast(0) * 1192
-                val c = ci + (xx / 2) * cPix
-                val cu = (u.getOrElse(c) { -128 }.toInt() and 0xFF) - 128
-                val cv = (v.getOrElse(c) { -128 }.toInt() and 0xFF) - 128
-                val r = ((l + 1634 * cv) shr 10).coerceIn(0, 255)
-                val g = ((l - 833 * cv - 400 * cu) shr 10).coerceIn(0, 255)
-                val b = ((l + 2066 * cu) shr 10).coerceIn(0, 255)
+                val luma: Int
+                if (box) {
+                    var sum = 0
+                    for (yy in y0 until y1) { val r = yy * yRow; for (xx in x0[sx] until x1[sx]) sum += at(y, r + xx, 16) }
+                    luma = sum / ((y1 - y0) * (x1[sx] - x0[sx]))
+                } else {
+                    val i = y0 * yRow + x0[sx]; val ax = x1[sx]; val n = if (ax > 0) 1 else 0; val m = if (y1 > 0) yRow else 0
+                    val top2 = at(y, i, 16) * (256 - ax) + at(y, i + n, 16) * ax
+                    val bot2 = at(y, i + m, 16) * (256 - ax) + at(y, i + m + n, 16) * ax
+                    luma = (top2 * (256 - y1) + bot2 * y1) shr 16
+                }
+                val c0 = (cx[sx] shr 8) * cPix; val cwx = cx[sx] and 255
+                val cu = ((at(u, cr0 + c0, 128) * (256 - cwx) + at(u, cr0 + c0 + cPix, 128) * cwx) * (256 - cwy) + (at(u, cr1 + c0, 128) * (256 - cwx) + at(u, cr1 + c0 + cPix, 128) * cwx) * cwy shr 16) - 128
+                val cv = ((at(v, cr0 + c0, 128) * (256 - cwx) + at(v, cr0 + c0 + cPix, 128) * cwx) * (256 - cwy) + (at(v, cr1 + c0, 128) * (256 - cwx) + at(v, cr1 + c0 + cPix, 128) * cwx) * cwy shr 16) - 128
+                val l = (luma - yo).coerceAtLeast(0) * ym
+                val r = ((l + rv * cv) shr 10).coerceIn(0, 255)
+                val g = ((l - gv * cv - gu * cu) shr 10).coerceIn(0, 255)
+                val b = ((l + bu * cu) shr 10).coerceIn(0, 255)
                 out[o] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 o += dx
             }
         }
         return if (rot == 90 || rot == 270) sh to sw else sw to sh
     }
+
+    private operator fun IntArray.component6() = this[5]
 
     /** 디코더 한 프레임을 덮어쓸 그림·버퍼 (프레임마다 새로 만들지 않게) */
     private class Holder {
@@ -100,7 +140,7 @@ object Clip {
         return a
     }
 
-    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int): Bitmap {
+    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int, k: IntArray): Bitmap {
         val cr = img.cropRect
         val (sw, sh) = fit(cr.width(), cr.height(), max)
         val pl = img.planes
@@ -110,7 +150,7 @@ object Clip {
         if (hd.px.size != sw * sh) hd.px = IntArray(sw * sh)
         val (ow, oh) = yuvToArgb(
             hd.y, pl[0].rowStride, hd.u, hd.v, pl[1].rowStride, pl[1].pixelStride,
-            cr.left, cr.top, cr.width(), cr.height(), sw, sh, rot, hd.px,
+            cr.left, cr.top, cr.width(), cr.height(), sw, sh, rot, hd.px, k,
         )
         val b = hd.bmp?.takeIf { it.width == ow && it.height == oh } ?: Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888).also { hd.bmp = it }
         b.setPixels(hd.px, 0, ow, 0, 0, ow, oh)
@@ -139,6 +179,7 @@ object Clip {
             codec = c
             c.configure(fmt, null, null, 0)
             c.start()
+            var coef = coefOf(fmt, fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT))
             val pick = Picker(n, rate)
             val info = MediaCodec.BufferInfo()
             var cur: Bitmap? = null
@@ -155,6 +196,10 @@ object Clip {
                     }
                 }
                 val oi = c.dequeueOutputBuffer(info, 10_000)
+                if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {   // 실제로 풀어 보니 알게 된 색 표준·범위로 다시 고름
+                    val of = c.outputFormat
+                    coef = coefOf(of, of.getInteger(MediaFormat.KEY_WIDTH), of.getInteger(MediaFormat.KEY_HEIGHT))
+                }
                 if (oi < 0) {
                     if (++idle > 300) throw IllegalStateException("디코더 멈춤")   // 약 3초
                     continue
@@ -166,7 +211,7 @@ object Clip {
                     repeat(k) { emit(cur) }
                     if (need) {
                         val img = c.getOutputImage(oi) ?: throw IllegalStateException("그림을 못 받음")
-                        cur = img.use { toBitmap(it, rot, hd, maxSide) }
+                        cur = img.use { toBitmap(it, rot, hd, maxSide, coef) }
                     }
                 }
                 c.releaseOutputBuffer(oi, false)
