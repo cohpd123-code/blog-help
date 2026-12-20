@@ -663,12 +663,25 @@ enum Reel {
 }
 
 // ---------- 배경 음악 (웹 MUSIC·musicOf·musicPlay). 곡은 Resources/music/*.m4a (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음) ----------
-// 글마다 Post.music, 새 글은 마지막에 고른 곡 (UserDefaults "music"), 처음은 '' = 없음
+// 글마다 Post.music, 새 글은 마지막에 고른 곡 (UserDefaults "music"), 처음은 분야 기본곡
 @MainActor enum Music {
     static let list: [(id: String, name: String)] = [("", "없음"), ("lofi", "잔잔한 로파이"), ("acoustic", "경쾌한 기타"), ("beat", "신나는 비트"), ("piano", "따뜻한 피아노"),
                                                         ("cafe", "카페 보사노바"), ("kids", "귀여운 우쿨렐레"), ("summer", "여름 트로피컬"), ("cinema", "감성 시네마틱")]
 
-    static func of(_ p: Post) -> String { p.music ?? UserDefaults.standard.string(forKey: "music") ?? "" }
+    /// '없음'을 직접 고르면 그대로 없음. 한 번도 안 골랐으면 분야 기본곡 (2026-12-20 사용자 결정, 사진 장면이 무음으로 끊기지 않게)
+    static func of(_ p: Post) -> String { p.music ?? UserDefaults.standard.string(forKey: "music") ?? defaultFor(Rules.areaOf(p.info)) }
+
+    /// 분야별 기본곡 (안드로이드 Sound.defaultFor·웹과 같게)
+    nonisolated static func defaultFor(_ area: String) -> String {
+        switch area {
+        case "다이빙", "골프": return "summer"
+        case "카페·디저트": return "cafe"
+        case "아기랑 맛집", "아이랑 갈 곳", "육아템", "육아 일상": return "kids"
+        case "맛집": return "acoustic"
+        case "제품", "뷰티": return "beat"
+        default: return "lofi"
+        }
+    }
 
     static func url(_ id: String) -> URL? {
         guard !id.isEmpty, list.contains(where: { $0.id == id }) else { return nil }   // 정해진 곡만 (글에 저장된 값은 믿지 않음)
