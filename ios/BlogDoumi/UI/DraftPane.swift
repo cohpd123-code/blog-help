@@ -35,6 +35,9 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
                 NoteCard(icon: "photo.badge.exclamationmark", text: "사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.",
                          button: "바뀐 사진으로 다시 쓰기") { store.redraft() }
             }
+        } else if let was = post.draftFeel, Rules.feeling(post) != was {   // 웹 feelBox (사진도 바뀌었으면 위 안내 하나만)
+            NoteCard(icon: "text.bubble", text: "질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.",
+                     button: "바뀐 내용 반영하기") { store.feelFix() }
         }
     }
 }

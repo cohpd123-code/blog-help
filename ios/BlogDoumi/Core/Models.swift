@@ -77,8 +77,9 @@ struct Job: Codable, Equatable {
     var kind: String          // draft | revise | guide
     var at: Int               // 시작 ms
     var msg: String
+    var feel: String? = nil   // 요청 때의 질문 답·느낀 점 (웹 job.feel, 끝나면 Post.draftFeel 로)
 
-    enum CodingKeys: String, CodingKey { case id, kind, at, msg }
+    enum CodingKeys: String, CodingKey { case id, kind, at, msg, feel }
 }
 
 struct DraftMedia: Codable, Equatable {
@@ -153,6 +154,7 @@ struct Post: Codable, Equatable, Identifiable {
     var stats: Stats?         // 조회수 등 성과 (G-01·R-04, 웹 p.stats)
     var after: [String: Bool]?   // 게시 뒤 할 일 체크 (R-05, 웹 p.after: label = 유료 파트너십 레이블)
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
+    var draftFeel: String?    // 이 초안이 본 질문 답·느낀 점 (웹 p.draftFeel). 지금 feeling 과 다르면 초안 위 [바뀐 내용 반영하기]
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
     var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
     var trashed: Int?         // 휴지통에 넣은 시각 ms (웹 p.trashed, 키 없음 = 휴지통 아님). 2일 지나면 지움
@@ -166,7 +168,7 @@ struct Post: Codable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music, igJob, trashed, labelOk
+        case attached, stats, after, igPosted, music, draftFeel, igJob, trashed, labelOk
         case syncRev, syncDirty, syncSig
     }
 }
@@ -439,6 +441,7 @@ extension Post {
         after = c.soft([String: Bool].self, .after)
         igPosted = c.soft(String.self, .igPosted)
         music = c.soft(String.self, .music)
+        draftFeel = c.soft(String.self, .draftFeel)
         igJob = c.soft(IgJob.self, .igJob)
         trashed = c.softInt(.trashed)
         labelOk = c.softInt(.labelOk)
@@ -477,6 +480,7 @@ extension Post {
         try c.encodeIfPresent(after, forKey: .after)
         try c.encodeIfPresent(igPosted, forKey: .igPosted)
         try c.encodeIfPresent(music, forKey: .music)
+        try c.encodeIfPresent(draftFeel, forKey: .draftFeel)
         try c.encodeIfPresent(igJob, forKey: .igJob)
         try c.encodeIfPresent(trashed, forKey: .trashed)
         try c.encodeIfPresent(labelOk, forKey: .labelOk)

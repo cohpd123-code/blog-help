@@ -275,6 +275,20 @@ extension Store {
         Task { await self.startJob(id, "revise", "/api/revise", body) }
     }
 
+    /// [바뀐 내용 반영하기] (웹 feelFix): 바뀐 줄만 알려 그 사실이 들어간 곳만 고치게 한다. 말투 배우기는 안 함
+    func feelFix() {
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
+        guard let p = cur, let d = p.draft else { return }
+        func lines(_ t: String?) -> [String] { (t ?? "").components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        let was = lines(p.draftFeel), now = lines(Rules.feeling(p))
+        let add = now.filter { !was.contains($0) }, gone = was.filter { !now.contains($0) }
+        func say(_ k: String, _ xs: [String]) -> String { xs.isEmpty ? "" : "\n[\(k)]\n" + xs.joined(separator: "\n") }
+        let req = "작성자가 질문 답·느낀 점을 바꿨어. 바뀐 사실이 들어가야 할 \(d.isReels ? "장면 자막·캡션" : "문단")만 고치고 나머지는 그대로 둬. "
+            + "예전 내용은 이제 맞지 않으니 글에서 지금 내용으로 바꾸거나 빼 줘." + say("지금 내용", add) + say("예전 내용", gone)
+        let id = p.id
+        Task { await self.startJob(id, "revise", "/api/revise", ReviseReq(info: infoFor(p), draft: d, request: req)) }
+    }
+
     func guide(_ text: String) {
         if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
         guard let id = curID else { return }
@@ -295,7 +309,8 @@ extension Store {
         edit(id) { $0.error = "" }
         do {
             let r = try await API.postData(path, data, as: JobStart.self)
-            let job = Job(id: r.job, kind: kind, at: nowMs, msg: "")
+            let info = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["info"] as? [String: Any]
+            let job = Job(id: r.job, kind: kind, at: nowMs, msg: "", feel: info?["한줄평"] as? String)
             edit(id) { $0.job = job }
             reqs[id] = (path: path, body: data, tried: false)
         } catch {
@@ -410,6 +425,7 @@ extension Store {
             p.copied = false; p.copiedText = false; p.savedPhotos = false; p.titleCopied = false
             p.dirty = false
             if job.kind == "draft" { p.mediaChanged = false }
+            if let f = job.feel { p.draftFeel = f }   // 이 초안이 본 질문 답·느낀 점 (바뀌면 초안 위 안내)
         }
         sel = nil
         if job.kind == "draft" && curID == id { tab = .draft }
