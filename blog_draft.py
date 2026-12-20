@@ -390,19 +390,35 @@ def reels_rules(info):
     """릴스 초안·수정 둘 다 지키는 규칙. 사실 규칙은 블로그와 같다."""
     rule = (info.get("금지사항") or "").strip()
     return f"""[릴스 구성]
-- 장면 1개 = 미디어 1개. 모든 사진·영상을 한 번씩, 보기 좋은 순서로 쓴다 (촬영 순서와 달라도 된다).
+- 사진은 장면 1개 = 사진 1장, 모든 사진을 한 번씩. 보기 좋은 순서로 쓴다 (촬영 순서와 달라도 된다).
+- 영상은 장면 모음(칸마다 노란 숫자 = 시각 초)을 보고 잘 나온 구간만 잘라 쓴다. 장면마다 "start"(그 영상의 몇 초부터)를 꼭 적는다.
+  한 영상에서 겹치지 않는 구간을 최대 4컷까지 써도 된다 (구간 사이 0.5초 이상). 흔들리거나 하얗게 날아가거나 어둡거나 아무것도 없는 구간, 영상 맨 앞 0.3초·맨 끝 0.5초는 쓰지 않는다.
+  '저화질' 영상은 멀리 찍힌 장면·실루엣에만 쓰고 첫 장면(훅)에는 쓰지 않는다. 컷 전환 효과는 없으니 움직이는 방향이 이어지게 순서를 짠다.
+- 모든 장면에 "x": 그 장면 주인공(사람·동물·음식)의 가로 위치 0~1 을 적는다 (왼쪽 끝 0, 가운데 0.5, 오른쪽 끝 1. 영상은 그 구간 칸들 기준, 사진은 사진 전체 기준). 가로 사진·영상을 세로로 자를 때 그 자리를 가운데에 둔다.
 - 스타일: 단골 친구가 결론부터 알려 주는 솔직한 릴스 (이 설명은 자막·캡션에 쓰지 않는다). 아래 예시 문구는 모양만 참고하고 그대로 베끼지 않는다.
-- 첫 장면(1~2초)은 훅: 가장 맛있어 보이는(눈길 끄는) 사진 + 아래 셋 중 하나의 자막. 인사·자기소개·가게 외관으로 시작하지 않는다.
+- 첫 장면(1~2초)은 훅: 눈길 끄는 장면 + 아래 셋 중 하나의 자막. 인사·자기소개·가게 외관으로 시작하지 않는다.
+  영상이 있으면 영상 우선: 움직임이 있고 주인공이 크게 보이는 영상 구간 1.2~1.8초로 연다 (지글지글·김·치즈 늘어남·붓기·입수처럼 움직이는 순간). 첫 1초에 움직임이 있어야 넘기지 않고 멈춘다.
+  다음이면 영상 대신 best 사진으로 연다: 영상이 모두 '저화질'이거나, 흔들림·어두움·주인공이 멀리 작게만 보이는 구간뿐일 때, 또는 음식이 주인공인데 영상에 음식이 크게 보이는 구간이 없을 때.
+  사진은 첫 장면에 몰지 말고 영상 컷 사이에 끼운다 (메뉴판·가격·전체 모습 같은 정보 장면). 마지막 장면은 잔잔한 영상 구간이 있으면 그것.
+  음식·제품이 주인공인 글에서 영상으로 열었으면 둘째 장면은 best 사진으로 (3초 안에 대표 메뉴가 보이게).
   질문형("이 ○○ 진짜일까?") / 결론형("○○에서 ○○ 정착") / 숫자형("○○원에 이 양?" — 숫자는 작성자가 알려 준 것만)
   hooks 에 세 유형 후보를 하나씩(각 15자 이내) 쓰고, 그중 가장 센 것을 첫 장면 자막으로 쓴다 (작성자가 화면에서 바꿔 고를 수 있다).
   첫 장면에는 훅 하나만 크게 들어간다 (커버 문구는 첫 장면에 따로 그리지 않는다).
-- 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → 아쉬운 점 한 가지 → 마지막 장면 = 솔직 한줄평 자막 (작성자의 느낀 점 그대로. 작성자가 말하지 않은 재방문 의사·추천은 쓰지 않는다).
-- 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초), 영상 2~6초. 전체 15~30초 (맛집 릴스는 보통 15~30초. 첫 장면 훅만 1.5~2초로 짧게).
+- 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → (작성자가 아쉬운 점을 말했을 때만) 아쉬운 점 한 가지 → 마지막 장면 = 마무리 한마디.
+  작성자가 아쉬운 점을 말하지 않았으면 아쉬운 점 장면·캡션 줄을 만들지 않는다 (작성자 말에 없는 단점·사정을 짐작해서 지어내지 않는다).
+- outro: 마무리 한마디 14자 이내. 작성자의 느낀 점에 있는 말로만 (작성자가 말하지 않은 재방문 의사·추천·감탄은 쓰지 않는다). 마지막 장면 자막으로 크게 들어간다.
+  릴스 편집 전문가처럼 쓴다: 작성자 문장을 그대로 옮기지 말고, 영상 전체를 한 줄로 정리하는 여운 있는 말로 다듬는다.
+  ① 첫 장면 훅에 답하듯 끝낸다 (질문 훅이면 그 답, 결론 훅이면 그 이유) ② 작성자 말 중 가장 구체적인 사실 하나(누가·무엇이·어땠는지)를 담는다
+  ③ '~했던 ○○'·'○○, 이 맛'처럼 명사로 끝내거나 짧게 끊어 말끝을 남긴다 ④ 앞 장면 자막에 나온 말을 되풀이하지 않는다 ⑤ 상투어(최고·강추·꼭 가세요·인생○○·여기 어때요)·이모지·팔로우/저장 권유는 쓰지 않는다 (권유는 끝 카드가 한다).
+  예) 작성자 '국물이 진해서 해장이 됐어요' + 훅 '이 국물 실화?' → '해장까지 끝낸 진한 국물' (모양만 참고, 그대로 쓰지 않는다)
+  마지막 장면은 여운 있는 장면(영상이면 2.5~3.5초의 잔잔한 구간 — 조금 느리게 재생된다).
+- 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초). 영상 컷은 훅 1.2~1.8초, 중간 1.5~2.5초, 마무리 2.5~3.5초.
+  영상 길이 합이 15초 이상이면 전체 15~22초·컷 7~10개로 좋은 구간을 빠짐없이 쓴다. 사진만이면 전체 15~30초 (첫 장면 훅만 1.5~2초로 짧게).
 - 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지. 그 장면 사진에 보이는 것과 맞는 말만.
 - 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다). 커버(title)에 있는 말을 되풀이하지 말고 커버에 없는 정보(지점·메뉴·숫자)를 붙인다. '솔직 후기' 같은 말은 커버에만.
 - 자막은 감탄보다 정보: 메뉴 이름·맵기·양처럼 화면과 작성자 말에 있는 구체적인 것을 쓴다.
 - title: 커버(썸네일) 문구, 12자 이내, 이모지 없이. 첫 장면 자막과 같은 말을 되풀이하지 않는다 (커버 = 가게·메뉴 이름, 첫 자막 = 훅).
-- best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 첫 장면과 썸네일이 된다.
+- best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 썸네일(커버)이 된다. 첫 장면은 위 '영상 우선'을 따른다.
 - 메뉴판·영수증·안내문처럼 글씨를 끝까지 읽어야 하는 사진 장면에는 "whole": true 를 붙인다 (화면이 잘리지 않게 훑어 보여 준다).
 - pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 둘째 장면 자막에 같은 말이 있으면 "". 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
 - card: 영상 마지막 1.5초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내.
@@ -425,15 +441,20 @@ def reels_rules(info):
 - 치료·개선·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다. 판매가·할인 여부는 쓰지 않는다.{f"{chr(10)}- 가이드 금지 사항(반드시 지킨다): {rule}" if rule else ""}
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "blocks": [{{"media": 1, "sec": 2, "text": "자막"}}, {{"media": 2, "sec": 3, "text": "메뉴판 자막", "whole": true}}], "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
-- see 를 먼저 쓴다: 미디어마다 번호와 화면에 실제로 보이는 것을 한 줄씩 (예: "3: 가게 입구와 간판"). 장면 자막·best·whole 은 이 see 와 맞게 고른다 (입구 사진에 좌석 이야기를 붙이는 식으로 섞지 않는다).
-- blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음).
+{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: 0~4초 …, 6~11초 …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "blocks": [{{"media": 1, "sec": 2, "x": 0.5, "text": "자막"}}, {{"media": 2, "start": 6.5, "sec": 2, "x": 0.45, "text": "영상 구간 자막"}}, {{"media": 3, "sec": 3, "text": "메뉴판 자막", "whole": true}}], "outro": "마무리 한마디", "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
+- see 를 먼저 쓴다: 미디어마다 번호와 화면에 실제로 보이는 것을 한 줄씩 (예: "3: 가게 입구와 간판"). 영상은 구간마다 (예: "2: 0~4초 입수, 6~11초 산호 위 유영, 18~20초 수면 실루엣"). 장면 자막·best·whole 은 이 see 와 맞게 고른다 (입구 사진에 좌석 이야기를 붙이는 식으로 섞지 않는다).
+- blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음). 영상 장면은 start 도 꼭 있음.
 - hashtags 는 3~5개 (인스타는 5개까지만 허용). 지역+맛집 → 상호 → 메뉴 → 상황 순서.
 - 광고 표시 문구, 쿠팡 고지, 구매 링크, 위치, 계정 태그는 프로그램이 따로 넣으니 쓰지 마라."""
 
 
+def media_line(i, m):
+    """미디어 목록 한 줄. 영상은 길이(초)와 저화질 여부를 붙인다 (구간을 고를 때 끝을 넘지 않게)."""
+    return f"{i}. {m['kind']}" + (f" {m['dur']:g}초" if m.get("dur") else "") + (" (저화질)" if m.get("lo") else "")
+
+
 def build_reels_prompt(info, media):
-    lines = [f"{i}. {m['kind']}" for i, m in enumerate(media, 1)]
+    lines = [media_line(i, m) for i, m in enumerate(media, 1)]
     return f"""너는 인스타그램 릴스(세로 숏폼 영상)를 기획하는 작가다. 아래 정보와 사진·영상을 보고 장면 구성·자막·커버 문구·캡션을 써라.
 
 [글 정보]
@@ -486,13 +507,14 @@ def build_prompt(info, media):
 def build_reels_revise_prompt(info, draft, request):
     current = {
         "title": draft["title"],
-        "blocks": [{"장면": i, "media": b["media"], "sec": b.get("sec", 2), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "blocks": [{"장면": i, "media": b["media"], **{k: b[k] for k in ("start", "x") if k in b}, "sec": b.get("sec", 2), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "outro": draft.get("outro", ""),
         "pin": draft.get("pin", ""),
         "card": draft.get("card", []),
         "caption": draft.get("caption", ""),
         "hashtags": draft["hashtags"],
     }
-    media = "\n".join(f"{i}. {m['kind']}" for i, m in enumerate(draft["media"], 1))
+    media = "\n".join(media_line(i, m) for i, m in enumerate(draft["media"], 1))
     return f"""너는 인스타그램 릴스 편집자다. 아래 [현재 릴스]를 작성자의 [수정 요청]대로 고쳐라.
 요청한 부분만 고치고, 요청하지 않은 장면·캡션은 글자 하나 바꾸지 말고 그대로 둔다.
 "장면 N" 은 아래 번호를 말한다. 작성자가 요청에서 알려 준 사실은 써도 된다. 장면을 빼 달라고 하면 그 장면을 blocks 에서 없앤다.
@@ -511,7 +533,7 @@ def build_reels_revise_prompt(info, draft, request):
 
 [미디어 목록]
 {media}
-
+{("[미디어에 보이는 것 (처음 볼 때 적어 둔 것, 영상 구간을 고를 때 쓴다)]" + chr(10) + chr(10).join(draft["see"]) + chr(10)) if draft.get("see") else ""}
 {reels_rules(info)}
 - 출력의 blocks 에는 "장면" 번호를 넣지 않는다."""
 
@@ -785,13 +807,38 @@ def naver_map(info):
 
 
 REEL_MIN = 15   # 맛집 릴스는 보통 15~30초 (릴스분석_V01.md)
+CUT_HEAD, CUT_TAIL, CUT_MAX = .3, .5, 4   # 영상 컷: 맨 앞 0.3초·맨 끝 0.5초는 흔들림·하얗게 날아감이 잦아 피하고, 한 영상 최대 4컷
+
+
+def cut_fit(dur, start, sec):
+    """영상 컷 (시작, 길이)를 영상 길이 안으로. 길이를 모르면(예전 초안) 그대로."""
+    if not dur:
+        return start, sec
+    sec = min(sec, max(.5, dur - CUT_HEAD - CUT_TAIL))
+    start = max(min(CUT_HEAD, dur / 10), min(start, dur - CUT_TAIL - sec))
+    return round(max(0, start), 1), round(sec, 1)
+
+
+def card_head(info):
+    """정보 카드 머리말 = 권유 하나 (마케팅 회의 2026-12-20): 내돈내산 맛집·여행은 같이 갈 사람에게 보내기, 그 밖(체험단·정보형)은 저장."""
+    go = area(info) in ("맛집", "카페·디저트", "아기랑 맛집", "아이랑 갈 곳", "다이빙", "골프")
+    return "같이 갈 사람에게 보내 두세요" if self_paid(info) and go else "가기 전에 저장해 두세요" if go else "저장해 두고 꺼내 보세요"
 
 
 def stretch(blocks, media):
-    """사진이 적어 15초가 안 되면 사진 장면을 장면당 3초까지 고르게 늘린다 (영상·첫 장면 훅은 그대로).
+    """15초가 안 되면 영상 컷을 먼저 재료 안에서(다음 컷·영상 끝 전까지, 컷당 3.5초까지) 늘리고, 그래도 모자라면 사진 장면을 3초까지 고르게 늘린다 (첫 장면 훅은 그대로).
     4초짜리 정지 사진은 지루해 넘겨 버린다 (이치란 릴스 분석 2026-12-19): 사진이 적으면 15초보다 짧아도 빠른 쪽이 낫다."""
-    photo = [b for k, b in enumerate(blocks) if k and media[b["media"] - 1]["kind"] == "사진"]
     short = REEL_MIN - sum(b["sec"] for b in blocks)
+    for k, b in enumerate(blocks):
+        m = media[b["media"] - 1]
+        if short <= 0 or not k or m["kind"] != "영상" or not m.get("dur"):
+            continue
+        st = b.get("start", 0)
+        nxt = min([c.get("start", 0) - .5 for c in blocks if c is not b and c["media"] == b["media"] and c.get("start", 0) > st] + [m["dur"] - CUT_TAIL])
+        add = min(short, 3.5 - b["sec"], nxt - st - b["sec"])
+        if add > 0:
+            b["sec"] = round(b["sec"] + add, 1); short -= add
+    photo = [b for k, b in enumerate(blocks) if k and media[b["media"] - 1]["kind"] == "사진"]
     for i, b in enumerate(sorted(photo, key=lambda b: b["sec"])):
         add = min(3.0 - b["sec"], short / (len(photo) - i))   # 남은 모자람을 남은 사진에 고르게
         if add > 0:
@@ -808,34 +855,52 @@ def card_rows(v):
 def carry(ai, draft):
     """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다."""
     out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best") if k in draft}, **ai}
-    start = {b["media"]: b["start"] for b in draft.get("blocks", []) if b.get("start")}
-    for b in out.get("blocks", []):
-        if isinstance(b, dict) and b.get("media") in start and "start" not in b:
-            b["start"] = start[b["media"]]
+    out["blocks"] = [dict(b) if isinstance(b, dict) else b for b in out.get("blocks", [])]
+    old = [b for b in draft.get("blocks", []) if b.get("start") or "x" in b]
+    for b in out.get("blocks", []):   # 한 영상을 여러 컷 쓰므로 같은 미디어의 n번째 컷 ← 예전 n번째 컷 (릴스영상고도화_V01)
+        if isinstance(b, dict) and ("start" not in b or "x" not in b):
+            same = [c for c in old if c["media"] == b.get("media")]
+            k = sum(1 for c in out["blocks"][:out["blocks"].index(b)] if isinstance(c, dict) and c.get("media") == b.get("media"))
+            if k < len(same):
+                b.update({f: same[k][f] for f in ("start", "x") if f in same[k] and f not in b})
+    for k in ("outro", "see"):
+        if k not in ai and draft.get(k):
+            out[k] = draft[k]
     return out
 
 
 def assemble_reels(ai, info, media, fill_missing):
     n = len(media)
-    blocks, used = [], set()
+    blocks, used, cuts = [], set(), {}
     for b in ai.get("blocks", []):
-        m = b.get("media")
+        m = b.get("media") if isinstance(b, dict) else None
         if not (isinstance(m, int) and 1 <= m <= n and m not in used):
             continue   # 릴스 장면은 사진·영상이 꼭 있어야 한다
-        if blocks:
-            used.add(m)   # 첫 장면(훅)은 대표 사진을 미리 보여 주는 장면이라 뒤에서 그 사진을 한 번 더 써도 된다
         try:
             sec = min(10.0, max(0.5, float(b.get("sec") or 2)))
         except (TypeError, ValueError):
             sec = 2.0
-        try:   # 영상 장면을 몇 초부터 쓸지 (화면에서 고름, R-03)
+        try:   # 영상 장면을 몇 초부터 쓸지 (AI 가 장면 모음을 보고 고름, 화면에서 ±1초)
             start = round(max(0.0, min(600.0, float(b.get("start") or 0))), 1)
         except (TypeError, ValueError):
             start = 0
-        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text", "")).strip(), **({"start": start} if start else {}),
+        if media[m - 1]["kind"] == "영상":   # 한 영상에서 겹치지 않는 구간 최대 4컷 (릴스영상고도화_V01)
+            start, sec = cut_fit(media[m - 1].get("dur"), start, sec)
+            if len(cuts.get(m, [])) >= CUT_MAX or any(start < e + .3 and s < start + sec for s, e in cuts.get(m, [])):
+                continue
+            cuts.setdefault(m, []).append((start, start + sec))
+        elif blocks:
+            used.add(m)   # 첫 장면(훅)은 대표 사진을 미리 보여 주는 장면이라 뒤에서 그 사진을 한 번 더 써도 된다
+        try:   # 주인공 가로 위치 (AI 가 장면 모음에서 봄, 화면이 그 근처를 따라감)
+            x = round(min(1.0, max(0.0, float(b["x"]))), 2) if b.get("x") is not None else None
+        except (TypeError, ValueError):
+            x = None
+        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text", "")).strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
                        **({"whole": True} if b.get("whole") is True else {})})
     best = ai.get("best")
-    if isinstance(best, int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" and blocks and blocks[0]["media"] != best:
+    if isinstance(best, int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" and blocks and blocks[0]["media"] != best \
+            and (media[blocks[0]["media"] - 1]["kind"] == "사진" or media[blocks[0]["media"] - 1].get("lo")):
+        # 움직이는 영상 구간으로 연 훅은 그대로 (릴스영상고도화_V01, 첫 장면 영상 우선). 단 저화질 영상으로 열었으면 대표 사진으로
         # 첫 장면·썸네일은 대표 메뉴 사진 (릴스첫게시_점검보고_V01: 입구 사진이 첫 장면이라 썸네일에 음식이 없었음).
         # 원래 첫 장면(입구 등)은 자막 없이 둘째 장면으로 → 위치 칩이 붙는다
         old = blocks[0]
@@ -845,11 +910,15 @@ def assemble_reels(ai, info, media, fill_missing):
             old["text"] = blocks.pop(2)["text"]                 # 그 자막(가게 이름·동네)은 원래 첫 장면(입구 등)으로
     if len(blocks) > 1 and (pin := re.sub(r"\s", "", str(ai.get("pin") or ""))) and pin in re.sub(r"\s", "", blocks[1]["text"]):
         ai = {**ai, "pin": ""}   # 둘째 장면 자막에 같은 위치가 있으면 칩은 겹쳐서 뺀다
+    outro = str(ai.get("outro") or "").strip()[:20]
     if fill_missing:
         seen = {b["media"] for b in blocks}
         for m in range(1, n + 1):
             if m not in seen:
-                blocks.append({"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 2.5, "text": ""})
+                at = len(blocks) - 1 if outro and len(blocks) > 1 else len(blocks)   # 마무리 한마디가 있으면 그 장면 앞에
+                blocks.insert(at, {"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 2.5, "text": ""})
+    if outro and len(blocks) > 1:
+        blocks[-1]["text"] = outro   # 마무리 한마디는 마지막 장면 자막으로
     stretch(blocks, media)
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     notice = insta_notice(info)
@@ -863,6 +932,9 @@ def assemble_reels(ai, info, media, fill_missing):
         **({"best": ai["best"]} if isinstance(ai.get("best"), int) else {}),
         "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip()][:3] if isinstance(ai.get("hooks"), list) else [],
         "card": card_rows(ai.get("card")),
+        **({"outro": outro} if outro else {}),
+        **({"see": [str(x)[:120] for x in ai["see"][:30]]} if isinstance(ai.get("see"), list) else {}),   # 고치기 때 AI 가 사진을 다시 못 보니 영상 구간 설명을 남겨 둔다
+        "cardHead": card_head(info),
         "caption": str(ai.get("caption", "")).strip(),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
@@ -982,7 +1054,10 @@ def check_reels(d, info):
     if photos < need:
         warn.append(f"사진이 {photos}장이에요. 최소 {need}장 필요 — 사진을 더 넣어 주세요")
     secs = round(sum(b.get("sec", 2) for b in d["blocks"]), 1)
-    if secs < 12:
+    vid = sum(m.get("dur") or 0 for m in media if m["kind"] == "영상")
+    if vid >= REEL_MIN and secs < REEL_MIN:
+        warn.append(f"릴스가 {secs:g}초라 짧아요. 영상이 {vid:g}초 있으니 — '영상에서 잘 나온 구간을 더 잘라 15~22초로 만들어 줘'라고 요청")
+    elif secs < 12:
         warn.append(f"릴스가 {secs:g}초라 짧아요. 맛집 릴스는 보통 15~30초라 사진·영상이 5개 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
     elif secs > 90:
         warn.append(f"릴스가 {secs:g}초라 너무 길어요 — '30초 안으로 장면을 줄여 줘'라고 요청")
@@ -998,7 +1073,7 @@ def check_reels(d, info):
         warn.append(f"인스타는 해시태그가 5개까지라 필수 해시태그 {len(req)}개 중 앞 5개만 넣었어요 — 체험단 사이트에 어떤 걸 쓸지 물어보세요")
     if len(EMOJI.findall(subs + d["title"])) > 2:
         warn.append("자막·커버에 이모지가 많아요 — '자막 이모지를 2개 이하로 줄여 줘'라고 요청")
-    long = [i for i, b in enumerate(d["blocks"], 1) if len(b["text"]) > 20]
+    long = [i for i, b in enumerate(d["blocks"], 1) if len(b["text"]) > 15]   # 규칙(15자)과 같게 (전문가 검수 2026-12-20: 실제 17~20자가 그냥 나갔음)
     if long:
         warn.append(f"장면 {long[0]} 자막이 길어요 (화면에서 읽기 어려움) — '자막을 모두 15자 안으로 줄여 줘'라고 요청")
     flat_all = d["title"] + subs + d.get("caption", "") + d.get("pin", "") + " ".join(v for _, v in d.get("card", []))
@@ -1192,7 +1267,7 @@ def settings():
 def read_settings():
     """(API 키, 모델). 키가 없으면 빈 문자열."""
     s = settings()
-    return s.get("API_KEY", ""), s.get("MODEL") or "gemini-flash-latest"
+    return s.get("API_KEY") or s.get("제미나이API_KEY", ""), s.get("MODEL") or "gemini-flash-latest"   # 줄 이름을 '제미나이API_KEY' 로 바꿔 적어도 읽는다 (2026-12-20)
 
 
 def write_settings(key, model):

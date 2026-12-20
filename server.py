@@ -204,8 +204,18 @@ def need_key():
 
 
 def media_meta(media):
-    return [{"file": m.get("name") or f"{i}.jpg", "kind": "영상" if m.get("kind") == "영상" else "사진"}
-            for i, m in enumerate(media, 1)]
+    out = []
+    for i, m in enumerate(media, 1):
+        mm = {"file": m.get("name") or f"{i}.jpg", "kind": "영상" if m.get("kind") == "영상" else "사진"}
+        try:   # 영상 길이(초): 릴스가 구간을 자를 때 끝을 넘지 않게 (릴스영상고도화_V01)
+            if mm["kind"] == "영상" and 0 < float(m.get("dur") or 0) < 3600:
+                mm["dur"] = round(float(m["dur"]), 1)
+                if m.get("lo") is True:
+                    mm["lo"] = True   # 짧은 변 720 미만: 훅에 쓰지 않게
+        except (TypeError, ValueError):
+            pass
+        out.append(mm)
+    return out
 
 
 def naver_local(q):
@@ -241,13 +251,19 @@ def do_draft(info, media):
     filled = fill_address(info)   # 초안의 📍 위치 줄에 들어가고, 화면은 이 값을 주소 칸에 저장한다
     meta = media_meta(media)
     parts = [{"text": bd.build_prompt(info, meta)}]
+    reel = bd.reels(info)
     for i, (m, mm) in enumerate(zip(media, meta), 1):
+        if reel and m.get("sheet") and mm.get("dur"):   # 릴스는 영상 전체 장면 모음을 보고 좋은 구간을 고른다
+            parts.append({"text": f"미디어 {i} (영상 {mm['dur']:g}초) — 장면 모음: 칸 왼쪽 위 노란 숫자가 그 칸의 시각(초), 왼쪽→오른쪽·위→아래 순서"})
+            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": m["sheet"]}})
+            continue
         parts.append({"text": f"미디어 {i} ({mm['kind']})" + ("" if m.get("b64") else " — 장면 이미지 없음, 앞뒤 사진과 맥락으로 설명")})
         if m.get("b64"):
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": m["b64"]}})
-    print(f"사진·영상 {len(media)}개를 보고 {'릴스를 구성하는' if bd.reels(info) else '글을 쓰는'} 중이에요")
+    print(f"사진·영상 {len(media)}개를 보고 {'릴스를 구성하는' if reel else '글을 쓰는'} 중이에요")
     t0 = time.time()
-    draft = bd.assemble(ask_ai(parts, models_for("reels" if bd.reels(info) else "blog")), info, meta)
+    vids = reel and any(m.get("dur") for m in meta)   # 영상 장면 모음은 글 잘 쓰는 모델이 더 잘 읽는다 (릴스 회의 2026-12-20)
+    draft = bd.assemble(ask_ai(parts, MODELS if vids or not reel else TEXT_MODELS), info, meta)
     warns = bd.check(draft, info)
     took = time.time() - t0
     fixed = auto_fix(info, draft, warns) if took < AUTO_FIX_WITHIN else None

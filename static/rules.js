@@ -260,7 +260,42 @@ function syncConflict(local, row, newId) {   // 보낸 수정이 거절됨: 서�
   return { keep: row.deleted ? null : syncTake(local, row), copy };
 }
 
+// ---------- 릴스 화면이 주인공을 따라가기 (릴스_reel 점검 2026-12-20) ----------
+// 가로 사진·영상을 세로 화면에 담을 때 어디를 보여 줄지. 픽셀은 각 기기가 가로 64칸으로 줄여 넘기고, 여기서는 숫자만 계산한다.
+// 줄마다 흔한 색(물·하늘·바닥·벽)을 빼면 사람·물고기처럼 튀는 것만 남는다 → 그 가로 위치를 화면 가운데에 둔다.
+function aimCols(px, w, h) {   // px = RGBA 한 줄 (w×h×4) → 열마다 '튀는 정도' 합
+  const cols = new Array(w).fill(0), med = a => [...a].sort((x, y) => x - y)[a.length >> 1];
+  for (let y = 0; y < h; y++) {
+    const r = [], g = [], b = [];
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; r.push(px[i]); g.push(px[i + 1]); b.push(px[i + 2]); }
+    const mr = med(r), mg = med(g), mb = med(b);
+    for (let x = 0; x < w; x++) cols[x] += Math.max(0, Math.abs(r[x] - mr) + Math.abs(g[x] - mg) + Math.abs(b[x] - mb) - 40);
+  }
+  return cols;
+}
+const AIM_NEAR = .08;   // AI 위치 ± 이만큼만 화면이 보정 (다이빙 견본: .15 면 막대기·해초 쪽으로 끌려감)
+function aimAt(cols, frac, near) {   // 화면 폭(원본의 frac)만한 창을 밀어 가장 튀는 곳 → 그 안의 무게중심(0~1). 고르게 퍼진 풍경이면 null
+  // near: AI 가 장면 모음에서 본 주인공 가로 위치(0~1). 있으면 그 ±AIM_NEAR 안에서만 찾고, 못 찾으면 near 그대로 (다이빙 견본: 산호·수면 반짝임을 사람으로 잡던 것)
+  const n = cols.length, win = Math.max(1, Math.round(frac * n)), total = cols.reduce((a, c) => a + c, 0), hint = typeof near === 'number' && near >= 0 && near <= 1;
+  if (frac >= .95) return null;
+  if (total < n * 4) return hint ? near : null;
+  const lo = hint ? Math.max(0, Math.round((near - AIM_NEAR) * n - win / 2)) : 0, hi = hint ? Math.max(lo, Math.min(n - win, Math.round((near + AIM_NEAR) * n - win / 2))) : n - win;
+  let sum = 0, best = -1, at = lo;
+  for (let x = 0; x < n; x++) { sum += cols[x] - (x >= win ? cols[x - win] : 0); const a = x - win + 1; if (a >= lo && a <= hi && sum > best) { best = sum; at = a; } }
+  if (!hint && best / total < Math.min(.9, frac * 1.4)) return null;   // 창 안에 고르게 퍼졌을 때보다 1.4배 넘게 몰려 있어야 '주인공'
+  if (hint && best <= 0) return near;
+  let m = 0, s = 0;
+  for (let x = at; x < at + win; x++) { m += (x + .5) * cols[x]; s += cols[x]; }
+  return hint ? Math.min(near + AIM_NEAR, Math.max(near - AIM_NEAR, m / s / n)) : m / s / n;
+}
+function aimPath(xs, r = 3) {   // 영상: 0.2초마다 잡은 위치를 잇는다. 못 잡은 칸은 가까운 값, 앞뒤 같은 칸 수 평균 두 번 → 흔들림·급히 꺾임 없이 따라감
+  if (!xs.some(x => x != null)) return null;   // 끝 쪽은 평균 폭을 양쪽 같게 줄인다 (한쪽만 보면 지나간 자리로 처짐)
+  let v = xs.map((x, i) => { if (x != null) return x; for (let d = 1; ; d++) { if (xs[i - d] != null) return xs[i - d]; if (xs[i + d] != null) return xs[i + d]; } });
+  for (let k = 0; k < 2; k++) v = v.map((_, i) => { const q = Math.min(r, i, v.length - 1 - i), a = v.slice(i - q, i + q + 1); return a.reduce((p, c) => p + c, 0) / a.length; });
+  return v;
+}
+
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------
-const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict,
+const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }

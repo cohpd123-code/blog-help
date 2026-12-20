@@ -174,6 +174,27 @@ async function still(m, side, q) {
     return draw(v, v.videoWidth, v.videoHeight, side, q);
   } finally { URL.revokeObjectURL(url); }
 }
+// 릴스용 영상 장면 모음 (릴스영상고도화_V01): 영상 전체를 최대 12칸에 시간(초)과 함께 한 장으로 → AI 가 좋은 구간을 골라 자른다
+const SHEET_N = 16;   // 4×4 칸: 16초까지는 1초마다
+async function sheet(m) {
+  const v = document.createElement('video'), url = URL.createObjectURL(m.blob);
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  try {
+    await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000);
+    const dur = v.duration || 0, step = Math.max(1, Math.ceil(dur / SHEET_N)), ts = [];
+    for (let t = 0; t < dur - .3 && ts.length < SHEET_N; t += step) ts.push(Math.min(t + .3, dur - .1));
+    const wide = v.videoWidth >= v.videoHeight, cw = wide ? 256 : 144, ch = Math.round(cw * v.videoHeight / v.videoWidth) || 144;
+    const cols = 4, c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = cols * cw; c.height = Math.ceil(ts.length / cols) * ch;
+    for (const [k, t] of ts.entries()) {
+      await seekTo(v, t);
+      const x = k % cols * cw, y = Math.floor(k / cols) * ch;
+      g.drawImage(v, x, y, cw, ch);
+      g.fillStyle = '#000'; g.fillRect(x, y, 46, 24); g.fillStyle = '#ff0'; g.font = 'bold 18px sans-serif'; g.fillText(`${Math.floor(t)}초`, x + 4, y + 18);
+    }
+    return { b64: c.toDataURL('image/jpeg', .8).split(',')[1], dur: Math.round(dur * 10) / 10, step, lo: Math.min(v.videoWidth, v.videoHeight) < 720 };
+  } finally { URL.revokeObjectURL(url); }
+}
 async function shotTime(f) {
   // ponytail: EXIF 를 다 해석하지 않고 앞부분의 'YYYY:MM:DD HH:MM:SS' 첫 값을 쓴다. 틀리면 손으로 순서 바꾸기.
   if (/jpe?g$/i.test(f.type) || /\.jpe?g$/i.test(f.name)) {
@@ -470,7 +491,8 @@ function draftPane(p) {
   </article>${W ? '</div>' : ''}`;
 }
 
-const CARD_SEC = 2.2;   // 마지막 정보 카드 (릴스디벨롭안_V01 → R-03: 1.5초는 다 읽기 전에 지나가서 2.2초)
+const CARD_SEC = 2.8;   // 마지막 정보 카드 (R-03 2.2초 → 릴스영상고도화_V01: 다 읽고 저장할 틈이 있게 2.8초)
+const SLOW = .7;   // 마지막 영상 컷은 0.7배로 느리게 (여운, 릴스영상고도화_V01)
 // 배경 음악 (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음). 글마다 p.music, 새 글은 마지막에 고른 곡(localStorage.music)
 const MUSIC = [['', '없음'], ['lofi', '잔잔한 로파이'], ['acoustic', '경쾌한 기타'], ['beat', '신나는 비트'], ['piano', '따뜻한 피아노']];
 const musicOf = p => p.music ?? localStorage.music ?? '';
@@ -523,13 +545,38 @@ async function reelSources(p) {
   return Promise.all(d.blocks.map(async b => {
     const m = p.media.find(x => x.id === d.media[b.media - 1]?.file);
     if (!m || (!m.blob && !m.thumb)) return null;
-    if (!m.blob) return bitmap(await (await fetch(m.thumb)).blob()).catch(() => null);   // 다른 기기에서만 있는 사진은 썸네일로
-    if (m.kind === '사진') return bitmap(m.blob).catch(() => null);
+    const pic = async blob => { const s = await bitmap(blob).catch(() => null); if (s) s._aim = await aimFind(s, `${m.id}|${b.x}`, 0, b.x); return s; };
+    if (!m.blob) return pic(await (await fetch(m.thumb)).blob());   // 다른 기기에서만 있는 사진은 썸네일로
+    if (m.kind === '사진') return pic(m.blob);
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = urlOf(m);
     await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000).catch(() => {});
+    const sec = b.sec || 2;
+    v._at = clipStart(v, b, sec); v._aim = await aimFind(v, `${m.id}|${v._at}|${sec}|${b.x}`, sec, b.x);
+    await seekTo(v, v._at);   // 녹화 전에 시작 지점에 미리 가 둔다 (장면이 바뀔 때 화면이 멈칫하지 않게)
     return v;
   }));
 }
+// 주인공 따라가기 (릴스_reel 점검 2026-12-20): 계산은 rules.js 의 aimCols·aimAt·aimPath, 여기서는 화면을 64칸으로 줄여 픽셀만 넘긴다
+const AIM_DT = .2, aimMemo = new Map();
+const clipStart = (v, b, sec) => Math.max(0, Math.min(b.start || 0, (v.duration || 0) - sec));
+const seekTo = (v, t) => Math.abs(v.currentTime - t) < .01 ? Promise.resolve() : timeout(new Promise(ok => { v.onseeked = ok; v.currentTime = t; }), 3000).catch(() => {});
+const aimFrac = src => { const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height; return sw && sh ? Math.min(1, 9 / 16 * sh / sw) : 1; };
+function aimSee(src, frac, near) {
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, w = 64, h = Math.max(8, Math.round(64 * sh / sw));
+  const c = aimSee.cv ||= document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+  return aimAt(aimCols(g.getImageData(0, 0, w, h).data, w, h), frac, near);
+}
+async function aimFind(src, key, sec, near) {   // 사진: 위치 하나, 영상: 0.2초마다 위치 목록 (같은 장면은 다시 계산 안 함). near = AI 가 본 주인공 가로 위치
+  if (aimMemo.has(key)) return aimMemo.get(key);
+  const frac = aimFrac(src); let r = null;
+  if (frac < .95) try {
+    if (!(src instanceof HTMLVideoElement)) r = aimSee(src, frac, near);
+    else { const xs = []; for (let t = 0; t <= sec + .01; t += AIM_DT) { await seekTo(src, src._at + t); xs.push(aimSee(src, frac, near)); } r = aimPath(xs); }
+  } catch { r = null; }   // 못 읽으면 예전처럼 가운데
+  aimMemo.set(key, r); return r;
+}
+const aimNow = v => { const xs = v._aim, f = Math.max(0, (v.currentTime - v._at) / AIM_DT), j = Math.min(xs.length - 1, Math.floor(f)); return xs[j] + ((xs[j + 1] ?? xs[j]) - xs[j]) * Math.min(1, f - j); };
 
 function reelFrame(ctx, d, i, src, t, sec) {
   const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360;
@@ -543,7 +590,11 @@ function reelFrame(ctx, d, i, src, t, sec) {
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = t / sec;
     const punch = i ? 1 : 1 + .12 * (1 - Math.min(1, t / .4)) ** 2;   // 첫 장면은 0.4초 동안 살짝 다가오며 시작
     const move = src.videoWidth || pan ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
-    if (pan) {
+    const cx = src._aim == null || b0?.whole || pano ? null : typeof src._aim === 'number' ? src._aim : aimNow(src);
+    if (cx != null) {   // 주인공(사람·물고기)을 화면 가운데에: 영상은 주인공을 따라가고, 사진은 그 자리에서 아주 천천히(화면 폭 6%) 흐른다
+      const s = Math.max(W / sw, H / sh) * punch * move, dw = sw * s, dh = sh * s, drift = src.videoWidth ? 0 : (i % 2 ? -1 : 1) * (k - .5) * .06 * W;
+      ctx.drawImage(src, Math.min(0, Math.max(W - dw, W / 2 - cx * dw + drift)), (H - dh) / 2, dw, dh);
+    } else if (pan && !src.videoWidth) {   // 주인공이 없는 가로 사진(풍경)·메뉴판만 끝에서 끝까지 훑는다. 가로 영상은 이미 움직이니 가운데 고정
       const s = Math.max(W / sw, H / sh) * punch, e = k * k * (3 - 2 * k), q = i % 2 ? 1 - e : e;   // 처음·끝은 천천히, 장면마다 방향을 번갈아
       ctx.drawImage(src, -(sw * s - W) * q, -(sh * s - H) * q, sw * s, sh * s);
     } else if (fit) {
@@ -604,21 +655,24 @@ function reelCard(ctx, d, src, t) {
   const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360, a = Math.min(1, t / .25);
   if (src) {
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, s = Math.max(W / sw, H / sh) * 1.05;
-    ctx.drawImage(src, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
+    const cx = src._aim == null ? .5 : typeof src._aim === 'number' ? src._aim : aimNow(src);   // 마지막 장면처럼 주인공을 가운데에
+    ctx.drawImage(src, Math.min(0, Math.max(W - sw * s, W / 2 - cx * sw * s)), (H - sh * s) / 2, sw * s, sh * s);
   }
   ctx.fillStyle = `rgba(12,13,15,${.62 * a})`; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.globalAlpha = a; ctx.textBaseline = 'middle';
-  const top = H * .17, head = d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요';
+  const top = H * .17, head = d.cardHead || (d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요');   // 권유 하나 (서버가 글 종류·분야로 정함)
   ctx.font = `900 ${16 * u}px ${REEL_FONT}`; ctx.textAlign = 'center';
   const hw = ctx.measureText(head).width + 28 * u;
   ctx.fillStyle = '#FFE38A'; ctx.beginPath(); ctx.roundRect((W - hw) / 2, top - 15 * u, hw, 30 * u, 3 * u); ctx.fill();
   ctx.fillStyle = '#16181B'; ctx.fillText(head, W / 2, top + u);
   const rows = d.card || [], gap = Math.min(44 * u, (H * .62 - H * .25) / Math.max(1, rows.length - 1));
+  ctx.font = `700 ${15 * u}px ${REEL_FONT}`;
+  const vx = Math.max(100 * u, 50 * u + Math.max(0, ...rows.map(([k]) => ctx.measureText(k).width)));   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
   rows.forEach(([k, v], j) => {
     const y = H * .25 + j * gap;
     ctx.textAlign = 'left'; ctx.font = `700 ${15 * u}px ${REEL_FONT}`; ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.fillText(k, 36 * u, y);
     ctx.font = `900 ${19 * u}px ${REEL_FONT}`;
-    let x = 100 * u;
+    let x = vx;
     const R = W - 36 * u - SIDE(ctx, y, u);
     for (const [part, hi] of numParts(v)) { ctx.fillStyle = hi ? '#FFE14D' : '#fff'; ctx.fillText(part, x, y, R - x); x += ctx.measureText(part).width; }
     ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(36 * u, y + 22 * u, R - 36 * u, Math.max(1, u / 2));
@@ -687,41 +741,44 @@ function say(ctx, txt, y, u, a, big) {
 }
 
 let reelRun = 0;
+// 창이 가려지거나 다른 탭으로 가면 브라우저가 그리기를 멈춘다 (릴스_reel: 녹화만 계속돼 같은 화면이 38초 찍힘).
+// 미리보기는 멈춘 시간을 장면 시계에서 빼서 그 자리부터 이어 그린다. 녹화는 처음부터 다시 (recordReel 의 hide).
+const reelHold = { ms: 0, stalls: 0, off: false, hid: false };
+function reelScene(me, draw, sec) {
+  const t0 = performance.now(), base = reelHold.ms;
+  let last = 0;
+  return new Promise(done => {
+    const step = () => {
+      if (me !== reelRun) return done();
+      const now = performance.now();
+      if (last && now - last > 400) { if (!reelHold.off && now - last > 1000) reelHold.stalls++; reelHold.ms += now - last - 1000 / 30; }
+      reelHold.off = false; last = now;
+      const t = (now - t0 - (reelHold.ms - base)) / 1000;
+      draw(Math.min(t, sec));
+      t < sec ? requestAnimationFrame(step) : done();
+    };
+    step();
+  });
+}
 async function runReel(p, cv, pre) {
   const d = p.draft, ctx = cv.getContext('2d'), srcs = pre || await reelSources(p), me = ++reelRun;
   for (const [i, b] of d.blocks.entries()) {
     const src = srcs[i], sec = b.sec || 2, vid = src instanceof HTMLVideoElement;
-    if (vid) { src.currentTime = Math.max(0, Math.min(b.start || 0, (src.duration || 0) - sec)); await src.play().catch(() => {}); }   // 장면마다 고른 시작 지점부터 (R-03)
-    const t0 = performance.now();
-    await new Promise(done => {
-      const step = () => {
-        if (me !== reelRun) return done();
-        const t = (performance.now() - t0) / 1000;
-        reelFrame(ctx, d, i, src, Math.min(t, sec), sec);
-        t < sec ? requestAnimationFrame(step) : done();
-      };
-      step();
-    });
+    if (vid) { await seekTo(src, src._at ?? clipStart(src, b, sec)); src.playbackRate = i === d.blocks.length - 1 ? SLOW : 1; await src.play().catch(() => {});}   // 장면마다 고른 시작 지점부터 (R-03), 마지막 컷은 느리게
+    await reelScene(me, t => reelFrame(ctx, d, i, src, t, sec), sec);
     if (vid) src.pause();
     if (me !== reelRun) return false;
   }
-  if (d.card?.length) {   // 마지막 정보 카드 1.5초 (마지막 장면 사진 위)
-    const src = srcs[srcs.length - 1], t0 = performance.now();
-    await new Promise(done => {
-      const step = () => {
-        if (me !== reelRun) return done();
-        const t = (performance.now() - t0) / 1000;
-        reelFrame(ctx, d, d.blocks.length, src, Math.min(t, CARD_SEC), CARD_SEC);
-        t < CARD_SEC ? requestAnimationFrame(step) : done();
-      };
-      step();
-    });
+  if (d.card?.length) {   // 마지막 정보 카드 (마지막 장면 사진 위)
+    const src = srcs[srcs.length - 1];
+    await reelScene(me, t => reelFrame(ctx, d, d.blocks.length, src, t, CARD_SEC), CARD_SEC);
     if (me !== reelRun) return false;
   }
   return true;
 }
-async function recordReel(p, cv) {
+async function recordReel(p, cv, tries = 0) {
   if (!window.MediaRecorder || !cv.captureStream) throw new Error('nosupport');
+  Object.assign(reelHold, { stalls: 0, hid: false });
   const hd = !matchMedia('(pointer: coarse)').matches;   // PC 는 인스타 권장 1080×1920, 폰은 버벅이지 않게 720×1280 (점검보고 5번)
   cv.width = hd ? 1080 : 720; cv.height = hd ? 1920 : 1280;
   const srcs = await reelSources(p);   // 먼저 다 불러 둔다: 녹화를 먼저 켜면 첫 0.x초가 검게 찍혀 표지가 검어진다 (B-01)
@@ -747,8 +804,21 @@ async function recordReel(p, cv) {
   reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);
   rec.start(250);
   if (bed) { const t = ac.currentTime, g = bed.g.gain; g.linearRampToValueAtTime(bed.vol, t + 0.2); g.setValueAtTime(bed.vol, t + Math.max(0.3, bed.len - 1.2)); g.linearRampToValueAtTime(0, t + bed.len); bed.start(); }
-  const ok = await runReel(p, cv, srcs);
+  // 창이 가려지면 브라우저가 그리기를 멈추는데 녹화는 그 시간을 그대로 남긴다(쉬기를 눌러도 크롬은 빈 시간이 남음, 2026-12-20 시험).
+  // 그래서 이번 녹화는 버리고, 창이 다시 보이면 처음부터 새로 만든다. 1초 넘게 멈칫한 적이 있어도 한 번 더.
+  const hide = () => { if (document.hidden) { reelHold.off = reelHold.hid = true; reelRun++; } };
+  document.addEventListener('visibilitychange', hide);
+  const ok = await runReel(p, cv, srcs).finally(() => document.removeEventListener('visibilitychange', hide));
   rec.stop(); await stopped; ac?.close();
+  srcs.forEach(v => v instanceof HTMLVideoElement && v.pause());
+  if (reelHold.hid || reelHold.stalls) {
+    if (tries >= 2) { if (reelHold.hid) throw new Error('stopped'); }   // 세 번째에도 멈칫하면(느린 PC) 그대로 쓴다
+    else {
+      if (document.hidden) await new Promise(ok => document.addEventListener('visibilitychange', function back() { if (!document.hidden) { document.removeEventListener('visibilitychange', back); ok(); } }));
+      toast('만드는 중에 창이 가려져서 처음부터 다시 만들어요 · 다 될 때까지 이 창을 띄워 두세요', 8000);
+      return recordReel(p, cv, tries + 1);
+    }
+  }
   if (!ok) throw new Error('stopped');
   const ext = type.includes('mp4') ? 'mp4' : 'webm';
   return new File([new Blob(parts, { type: type.split(';')[0] })], `릴스_${(p.info.대상 || 'reel').replace(/[\\/:*?"<>|\s]+/g, '_')}.${ext}`, { type: type.split(';')[0] });
@@ -1064,7 +1134,9 @@ async function igPost(p, el) {
   const d = p.draft, fd = new FormData(), msg = t => { const m = $('#igMsg'); if (m) m.textContent = t; };
   fd.append('video', p._reel); fd.append('caption', exportCaption(d, localStorage.igUser)); fd.append('token', igTok);
   fd.append('ad', d.notice.some(x => x.startsWith('[광고]')) ? '1' : '0');
-  fd.append('thumb', Math.round((d.blocks[0]?.sec || 2) * 500));   // 표지 = 첫 장면 가운데 (ms)
+  // 표지 = 대표 사진(best) 장면 가운데, 없으면 첫 장면 가운데 (ms). 첫 장면을 영상으로 열어도 표지는 먹음직한 사진 (전문가 검수 2026-12-20)
+  const bi = Math.max(0, d.blocks.findIndex(b => b.media === d.best));
+  fd.append('thumb', Math.round((d.blocks.slice(0, bi).reduce((a, b) => a + (b.sec || 2), 0) + (d.blocks[bi]?.sec || 2) / 2) * 1000));
   el.disabled = true; msg('영상을 서버로 보내는 중이에요…');
   try {
     let r = await fetch('/api/ig/reel', { method: 'POST', body: fd }).catch(() => { throw new Error('인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.'); });
@@ -1269,8 +1341,10 @@ async function makeDraft(p) {
   for (const m of p.media) {
     let b64 = null;
     try { b64 = (await still(m, side, .8)).split(',')[1]; } catch {}
-    total += b64?.length || 0;
-    media.push({ name: m.id, kind: m.kind, b64 });
+    let cut = null;   // 영상이면 장면 모음도 (릴스는 이걸 보고 좋은 구간을 고른다)
+    if (m.kind === '영상' && m.blob && (isReels(p) || both(p))) try { cut = await sheet(m); } catch {}
+    total += (b64?.length || 0) + (cut?.b64.length || 0);
+    media.push({ name: m.id, kind: m.kind, b64, ...(cut && { sheet: cut.b64, dur: cut.dur, lo: cut.lo }) });
   }
   if (total > MAX_B64) { p.error = '사진이 너무 많아요. 30장 정도로 줄여 주세요.'; render(); return; }
   if (both(p)) {   // 둘 다: 같은 사진으로 인스타 글을 하나 더 만들고 두 초안을 함께 요청 (사진 줄이기는 한 번만)
