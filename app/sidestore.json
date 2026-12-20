@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.5",
-     "buildVersion": "13",
-     "date": "2026-12-20T15:42:02+09:00",
-     "localizedDescription": "영상 사본 공유: 폰에서 고른 영상으로 PC·다른 기기에서도 릴스를 만들 수 있어요 (로그인 시 720p 사본 30일 보관)\n릴스 화질 개선: 계단 현상·반짝임 줄임, 16Mbps, 1080 다시 시도 후 720",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.5/BlogDoumi.ipa",
-     "size": 7390895,
+     "version": "4.6",
+     "buildVersion": "14",
+     "date": "2026-12-20T16:54:48+09:00",
+     "localizedDescription": "앱이 갑자기 꺼지면 다음에 켤 때 이유를 알려 주고 [기록 복사]를 보여 줘요\n초안·릴스를 만드는 동안 영상 사본 줄이기를 잠시 멈춰 앱이 꺼지지 않게 했어요\n안드로이드: 사진을 2장씩 줄여 초안이 빨라졌어요 (메모리 작은 폰은 1장씩)",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.6/BlogDoumi.ipa",
+     "size": 7392359,
      "minOSVersion": "17.0"
     }
    ],
