@@ -108,6 +108,9 @@ extension Store {
                 edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.hookFocus += 1 }   // 훅 카드까지 내려야 05 와 다른 화면
             }
+            if env["SHOT_FEEL"] != nil {   // 질문 답·느낀 점 바뀜 안내 (초안이 본 답을 다르게)
+                edit(id) { $0.draftFeel = "초안 뒤에 바꾸기 전 답" }
+            }
             if let m = env["SHOT_MUSIC"] {   // 릴스 배경 음악 카드: 그 곡을 고른 상태로 그 카드까지 스크롤 (소리는 안 냄)
                 edit(id) { $0.music = m }
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.musicFocus += 1 }
