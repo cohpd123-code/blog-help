@@ -139,6 +139,7 @@ struct Post: Codable, Equatable, Identifiable {
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
     var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
     var trashed: Int?         // 휴지통에 넣은 시각 ms (웹 p.trashed, 키 없음 = 휴지통 아님). 2일 지나면 지움
+    var labelOk: Int?         // 유료 파트너십 레이블을 켰다고 체크한 시각 ms (웹 p.labelOk, 0·키 없음 = 체크 안 함)
     // 기기 간 동기화 (웹 sync.js, 기기 전용 칸 = rules.js SYNC_SKIP). nil = 키 없음
     var syncRev: Int? = nil       // 서버 판 번호 (0·nil = 아직 안 올림)
     var syncDirty: Bool? = nil    // 안 보낸 수정이 있음
@@ -148,7 +149,7 @@ struct Post: Codable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music, igJob, trashed
+        case attached, stats, after, igPosted, music, igJob, trashed, labelOk
         case syncRev, syncDirty, syncSig
     }
 }
@@ -417,6 +418,7 @@ extension Post {
         music = c.soft(String.self, .music)
         igJob = c.soft(IgJob.self, .igJob)
         trashed = c.softInt(.trashed)
+        labelOk = c.softInt(.labelOk)
         syncRev = c.softInt(.syncRev)
         syncDirty = c.soft(Bool.self, .syncDirty)
         syncSig = c.soft(String.self, .syncSig)
@@ -454,6 +456,7 @@ extension Post {
         try c.encodeIfPresent(music, forKey: .music)
         try c.encodeIfPresent(igJob, forKey: .igJob)
         try c.encodeIfPresent(trashed, forKey: .trashed)
+        try c.encodeIfPresent(labelOk, forKey: .labelOk)
         try c.encodeIfPresent(syncRev, forKey: .syncRev)
         try c.encodeIfPresent(syncDirty, forKey: .syncDirty)
         try c.encodeIfPresent(syncSig, forKey: .syncSig)

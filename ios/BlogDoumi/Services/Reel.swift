@@ -42,7 +42,7 @@ enum Reel {
             let k = CGFloat(t / max(sec, 0.001))
             let q: CGFloat = 1 - CGFloat(min(1, t / 0.4))
             let punch: CGFloat = i == 0 ? 1 + 0.12 * q * q : 1                                  // 첫 장면 0.4초 살짝 다가오며 시작 (1.12배 → 1배)
-            let move: CGFloat = (isVideo || pan || sec <= 0) ? 1 : (i % 2 == 1 ? 1.06 - 0.06 * k : 1 + 0.06 * k)   // 사진은 다가가기·물러나기를 번갈아 (6%)
+            let move: CGFloat = (isVideo || pan || sec <= 0 || i == 0) ? 1 : (i % 2 == 1 ? 1.06 - 0.06 * k : 1 + 0.06 * k)   // 사진은 다가가기·물러나기를 번갈아 (6%)
             let aim: Double? = (fit || b0?.whole == true) ? nil : cx
             if let aim = aim {   // 주인공(사람·물고기)을 화면 가운데에 (웹 reelFrame 2026-12-20): 영상은 따라가고, 사진은 화면 폭 6%만 천천히 흐름
                 let s: CGFloat = max(W / sw, H / sh) * punch * move
@@ -444,7 +444,7 @@ enum Reel {
                     clips.append(SoundClip(url: Disk.url(m.file), from: r.start, len: Double(n) / 30, at: at, rate: i == d.blocks.count - 1 ? Rules.SLOW : 1))
                 } else {
                     var src: CGImage? = nil
-                    if let m = m { src = await MediaTools.cgImage(m, maxSide: 1920) }   // 사진은 한 번만 읽음
+                    if let m = m { src = await MediaTools.cgImage(m, maxSide: (big ? 1920 : 1280) * 16 / 9) }   // 사진은 한 번만 읽음. 가로 사진을 세로 화면에 꽉 채울 때도 흐리지 않게 긴 변을 넉넉히 (릴스구도점검_V01)
                     let cx = aimSee(src, near: b.x)
                     for k in 0..<n { try await put(i, src, false, Double(k) / 30, sec, cx) }
                     lastSrc = src
@@ -485,8 +485,9 @@ enum Reel {
             for c in clips {
                 let a = AVURLAsset(url: c.url)
                 guard let at = try? await a.loadTracks(withMediaType: .audio).first,
-                      let d = try? await a.load(.duration) else { continue }
-                let len = min(c.len * c.rate, CMTimeGetSeconds(d) - c.from)   // 원본에서 가져올 길이 (느린 장면은 len×0.7)
+                      let tr = try? await at.load(.timeRange) else { continue }
+                // 소리 트랙 끝까지만 (영상 길이보다 소리가 짧은 파일에서 시작 지점이 끝 근처면 넣기가 실패해 장면이 무음이던 것, 릴스구도점검_V01)
+                let len = min(c.len * c.rate, CMTimeGetSeconds(tr.end) - c.from)   // 원본에서 가져올 길이 (느린 장면은 len×0.7)
                 guard len > 0.05 else { continue }
                 let pos = CMTime(seconds: c.at, preferredTimescale: 600)
                 if pos > end { ca.insertEmptyTimeRange(CMTimeRange(start: end, end: pos)); end = pos }   // 사진 장면은 무음
@@ -534,21 +535,42 @@ enum Reel {
             }
         }
         guard end > .zero || mix != nil else { return nil }
-        let out = Disk.tempURL("sound.mp4")
-        // 소리 형식이 섞여 통과가 안 되면 다시 인코딩. 음악이 있으면 두 소리를 하나로 섞고 볼륨을 적용해야 해서 처음부터 다시 인코딩
         let slow = clips.contains { $0.rate < 1 }   // 늘린 소리는 다시 인코딩해야 적용됨
+        // 음악을 섞거나 소리를 늘릴 때: 소리만 m4a 로 따로 만들고, 영상은 다시 압축하지 않고 그대로 붙인다
+        // (평가 V02: 예전엔 HighestQuality 로 영상까지 다시 인코딩해 화질이 한 번 더 떨어졌음)
+        if mix != nil || slow, let a = await export(comp, preset: AVAssetExportPresetAppleM4A, type: .m4a, mix: mix, dur: vDur, name: "sound.m4a") {
+            defer { try? FileManager.default.removeItem(at: a.deletingLastPathComponent()) }
+            let fin = AVMutableComposition()
+            let aa = AVURLAsset(url: a)
+            if let at = try? await aa.loadTracks(withMediaType: .audio).first,
+               let aDur = try? await aa.load(.duration),
+               // 앞쪽 무음(사진 장면)이 사라져 소리가 당겨지면 화면과 어긋남 → 길이가 영상 또는 넣은 소리 끝과 같을 때만
+               abs(CMTimeGetSeconds(aDur) - CMTimeGetSeconds(vDur)) < 0.15 || abs(CMTimeGetSeconds(aDur) - CMTimeGetSeconds(end)) < 0.15,
+               let fv = fin.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+               let fa = fin.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
+               (try? fv.insertTimeRange(CMTimeRange(start: .zero, duration: vDur), of: vt, at: .zero)) != nil,
+               (try? fa.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(aDur, vDur)), of: at, at: .zero)) != nil,
+               let r = await export(fin, preset: AVAssetExportPresetPassthrough, type: .mp4, mix: nil, dur: vDur, name: "sound.mp4") { return r }
+        }
+        // 현장음만 있으면 통과, 안 되면(또는 위가 실패하면) 예전처럼 다시 인코딩
         let presets: [String] = mix == nil && !slow ? [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] : [AVAssetExportPresetHighestQuality]
         for preset in presets {
-            guard let ex = AVAssetExportSession(asset: comp, presetName: preset) else { continue }
-            try? FileManager.default.removeItem(at: out)
-            ex.outputURL = out
-            ex.outputFileType = .mp4
-            ex.audioMix = mix
-            ex.audioTimePitchAlgorithm = .spectral   // 늘려도 음높이 그대로
-            ex.timeRange = CMTimeRange(start: .zero, duration: vDur)
-            await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in ex.exportAsynchronously { k.resume() } }
-            if ex.status == .completed { return out }
+            if let r = await export(comp, preset: preset, type: .mp4, mix: mix, dur: vDur, name: "sound.mp4") { return r }
         }
+        return nil
+    }
+
+    private static func export(_ asset: AVAsset, preset: String, type: AVFileType, mix: AVAudioMix?, dur: CMTime, name: String) async -> URL? {
+        guard let ex = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
+        let out = Disk.tempURL(name)
+        ex.outputURL = out
+        ex.outputFileType = type
+        ex.audioMix = mix
+        ex.audioTimePitchAlgorithm = .spectral   // 늘려도 음높이 그대로
+        ex.timeRange = CMTimeRange(start: .zero, duration: dur)
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in ex.exportAsynchronously { k.resume() } }
+        if ex.status == .completed { return out }
+        try? FileManager.default.removeItem(at: out.deletingLastPathComponent())   // 실패한 반쪽 파일·임시 폴더 정리
         return nil
     }
 
@@ -560,7 +582,7 @@ enum Reel {
         let asset = AVURLAsset(url: Disk.url(m.file))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: side, height: side)
+        gen.maximumSize = CGSize(width: side * 16 / 9, height: side)   // 세로 길이 side 까지: 가로 영상을 세로 화면에 채워도 흐리지 않게 (릴스구도점검_V01)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)   // 반 프레임: 이웃 프레임과 겹치지 않게
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
         let dur: Double = (try? await asset.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0

@@ -16,7 +16,8 @@ import UserNotifications
             RootView()
                 .environmentObject(store)
                 .preferredColorScheme(store.dark ? .dark : .light)   // 폰 설정과 상관없이 기본 밝게
-                .task { store.boot() }   // boot 는 동기 함수 (await 를 붙이면 경고)
+                .task { store.boot(); takeShortcut() }   // boot 는 동기 함수 (await 를 붙이면 경고)
+                .onReceive(NotificationCenter.default.publisher(for: Shortcut.note)) { _ in takeShortcut() }   // 단축어 [새 글 쓰기]
                 .onChange(of: phase) { _, p in
                     if p == .active {
                         store.onActive()   // 앱이 다시 앞으로 오면 진행 중 작업 확인
@@ -26,5 +27,12 @@ import UserNotifications
                     }
                 }
         }
+    }
+
+    @MainActor private func takeShortcut() {
+        guard Shortcut.newPost else { return }
+        Shortcut.newPost = false
+        store.boot()   // 콜드 스타트에서 알림이 .task 보다 먼저 오면 boot 가 새 글을 덮어씀 → 먼저 (두 번째부터는 그냥 넘어감)
+        store.newPost()
     }
 }

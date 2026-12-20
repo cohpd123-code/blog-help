@@ -312,7 +312,13 @@ enum Rules {
         return (done, now)
     }
 
+    /// 평가 V02 3단계: 광고 릴스는 '유료 파트너십' 레이블을 켰다고 체크할 때까지 (웹 needLabel)
+    static func needLabel(_ p: Post) -> Bool {
+        p.draft?.isReels == true && !p.url.isEmpty && (p.labelOk ?? 0) == 0 && p.after?["label"] != true && !(p.draft?.notice.isEmpty ?? true) && p.info["유형"] != "쿠팡"
+    }
+
     static func trackNote(_ p: Post, now ms: Int = Int(Date().timeIntervalSince1970 * 1000)) -> String {   // 굵게 = **…**
+        if needLabel(p) { return "인스타 앱에서 이 릴스의 **유료 파트너십 레이블**을 켰나요? 켰으면 [인스타에 올리기] 창 아래에서 체크해 주세요" }
         if needViews(p, now: ms) { return "발행 7일이 지났어요 — [\(upTo(p))에 올리기] 창 맨 아래에 **조회수**를 적어 주세요" }   // G-01
         if let j = p.job {
             return "**\(JOB[j.kind] ?? "")**" + (j.msg.isEmpty ? "" : " — " + cutNote(j.msg))
@@ -713,6 +719,12 @@ enum Rules {
         var last: [String: String]    // 분야 → 마지막 발행일
         var gap: Int?                 // 마지막 발행 뒤 지난 날 (발행 글이 없으면 nil)
         var warn: Bool                // 14일 이상 비었음
+        // 평가 V02 3단계: 블로그·릴스 나눠서 (경고는 블로그 14일 공백)
+        var blog: Int                 // 이번 주 블로그 발행 수
+        var reels: Int                // 이번 주 릴스 발행 수
+        var gapBlog: Int?             // 마지막 블로그 뒤 지난 날 (없으면 nil)
+        var gapReels: Int?            // 마지막 릴스 뒤 지난 날 (없으면 nil)
+        var warnBlog: Bool            // 블로그가 14일 이상 비었음
     }
     /// G-02 발행 리듬 (웹 rhythm)
     static func rhythm(_ list: [Post], now: Int) -> Rhythm {
@@ -726,8 +738,10 @@ enum Rules {
         }
         let latest: Int = pub.map { $0.doneAt ?? 0 }.max() ?? 0
         let gap: Int? = latest != 0 ? today - kstDay(latest) : nil
-        return Rhythm(week: pub.filter { kstDay($0.doneAt ?? 0) >= monday }.count,
-                      last: last.mapValues(kst), gap: gap, warn: (gap ?? 0) >= 14)
+        let week = pub.filter { kstDay($0.doneAt ?? 0) >= monday }.count
+        // 새 칸은 엔진이 없을 때만 쓰는 대체값 (블로그·릴스를 나누지 않고 전체로)
+        return Rhythm(week: week, last: last.mapValues(kst), gap: gap, warn: (gap ?? 0) >= 14,
+                      blog: week, reels: 0, gapBlog: gap, gapReels: nil, warnBlog: (gap ?? 0) >= 14)
     }
 
     struct MonthRow: Equatable { var area: String; var n: Int; var views: Int }
@@ -775,9 +789,9 @@ enum Rules {
                        rate: apply != 0 ? Int((Double(picked) / Double(apply) * 100).rounded()) : nil, focus: focus)
     }
 
-    /// G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개, 웹 portfolio)
-    static func portfolio(_ list: [Post]) -> String {
-        if let v: String = RulesJS.call("portfolio", [list]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
+    /// G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개, 웹 portfolio). ch = 채널 숫자 {neighbors, visitors, followers} (웹 channel())
+    static func portfolio(_ list: [Post], ch: [String: String] = [:]) -> String {
+        if let v: String = RulesJS.call("portfolio", [list, ch]) { return v }   // 3.7: 웹 rules.js 그대로 (아래는 얼려 둔 예전 본문, 엔진이 없을 때만)
         let pub = list.enumerated().filter { !$0.element.url.isEmpty }
             .sorted { ($0.element.doneAt ?? 0) != ($1.element.doneAt ?? 0) ? ($0.element.doneAt ?? 0) > ($1.element.doneAt ?? 0) : $0.offset < $1.offset }
             .prefix(10).map { $0.element }

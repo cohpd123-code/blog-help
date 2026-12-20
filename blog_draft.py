@@ -416,8 +416,8 @@ def reels_rules(info):
   ③ '~했던 ○○'·'○○, 이 맛'처럼 명사로 끝내거나 짧게 끊어 말끝을 남긴다 ④ 앞 장면 자막에 나온 말을 되풀이하지 않는다 ⑤ 상투어(최고·강추·꼭 가세요·인생○○·여기 어때요)·이모지·팔로우/저장 권유는 쓰지 않는다 (권유는 끝 카드가 한다).
   예) 작성자 '국물이 진해서 해장이 됐어요' + 훅 '이 국물 실화?' → '해장까지 끝낸 진한 국물' (모양만 참고, 그대로 쓰지 않는다)
   마지막 장면은 여운 있는 장면(영상이면 2.5~3.5초의 잔잔한 구간 — 조금 느리게 재생된다).
-- 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초). 영상 컷은 훅 1.2~1.8초, 중간 1.5~2.5초, 마무리 2.5~3.5초.
-  영상 길이 합이 15초 이상이면 전체 15~22초·컷 7~10개로 좋은 구간을 빠짐없이 쓴다. 사진만이면 전체 15~30초 (첫 장면 훅만 1.5~2초로 짧게).
+- 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초). 영상 컷은 훅 1.2~1.8초, 중간 1.5~2.5초, 마무리 2.5~3.5초. 같은 길이를 세 장면 넘게 잇지 말고 짧은 장면과 긴 장면을 섞는다 (리듬).
+  릴스는 기본 20초 이상 (사용자 기준). 영상 길이 합이 20초 이상이면 전체 20~28초·컷 9~13개로 좋은 구간을 빠짐없이 쓴다. 영상이 적으면 한 영상의 서로 다른 구간을 여러 컷으로 나눠 20초를 채운다. 사진만이면 전체 20~30초 (첫 장면 훅만 1.5~2초로 짧게).
   사진·영상이 많으면(합쳐서 8개 이상, 또는 영상 길이 합 40초 이상) 20초 안에서 끊지 말고 좋은 장면을 더 넣어 최대 40초·컷 16개까지 쓴다 (40초는 넘기지 않는다).
   같은 미디어(사진·영상 구간)를 장면 두 번에 쓰지 않는다 — 장면마다 다른 사진이나 영상의 다른 구간. 자막도 장면마다 다른 말로 (같은 말·같은 정보를 두 번 쓰지 않는다).
 - 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지. 그 장면 사진에 보이는 것과 맞는 말만.
@@ -820,7 +820,7 @@ def naver_map(info):
     return "https://map.naver.com/p/search/" + urllib.parse.quote(q) if q else ""
 
 
-REEL_MIN = 15   # 맛집 릴스는 보통 15~30초 (릴스분석_V01.md). 재료가 많으면 40초까지 (사용자 2026-12-20)
+REEL_MIN = 20   # 릴스는 기본 20초 이상, 재료가 많으면 40초까지 (사용자 2026-12-20. 예전 15초는 릴스분석_V01.md)
 REEL_MAX = 40
 CUT_HEAD, CUT_TAIL, CUT_MAX = .3, .5, 4   # 영상 컷: 맨 앞 0.3초·맨 끝 0.5초는 흔들림·하얗게 날아감이 잦아 피하고, 한 영상 최대 4컷
 
@@ -841,8 +841,8 @@ def card_head(info):
 
 
 def stretch(blocks, media):
-    """15초가 안 되면 영상 컷을 먼저 재료 안에서(다음 컷·영상 끝 전까지, 컷당 3.5초까지) 늘리고, 그래도 모자라면 사진 장면을 3초까지 고르게 늘린다 (첫 장면 훅은 그대로).
-    4초짜리 정지 사진은 지루해 넘겨 버린다 (이치란 릴스 분석 2026-12-19): 사진이 적으면 15초보다 짧아도 빠른 쪽이 낫다."""
+    """20초(REEL_MIN)가 안 되면 영상 컷을 먼저 재료 안에서(다음 컷·영상 끝 전까지, 컷당 4초까지) 늘리고, 그래도 모자라면 사진 장면을 3.5초까지 고르게 늘린다 (첫 장면 훅은 그대로).
+    4초짜리 정지 사진은 지루해 넘겨 버린다 (이치란 릴스 분석 2026-12-19): 사진이 적으면 20초보다 짧아도 빠른 쪽이 낫다 (짧다는 안내만)."""
     short = REEL_MIN - sum(b["sec"] for b in blocks)
     for k, b in enumerate(blocks):
         m = media[b["media"] - 1]
@@ -850,14 +850,44 @@ def stretch(blocks, media):
             continue
         st = b.get("start", 0)
         nxt = min([c.get("start", 0) - .5 for c in blocks if c is not b and c["media"] == b["media"] and c.get("start", 0) > st] + [m["dur"] - CUT_TAIL])
-        add = min(short, 3.5 - b["sec"], nxt - st - b["sec"])
+        add = min(short, 4.0 - b["sec"], nxt - st - b["sec"])
         if add > 0:
             b["sec"] = round(b["sec"] + add, 1); short -= add
+    # 그래도 모자라면 영상의 아직 안 쓴 구간을 자막 없는 컷(3초)으로 마지막 장면 앞에 더한다 (영상당 CUT_MAX 컷까지, 사용자 2026-12-20 '기본 20초')
+    for n, m in enumerate(media, 1):
+        if m["kind"] != "영상" or not m.get("dur"):
+            continue
+        while short > 0.5 and sum(c["media"] == n for c in blocks) < CUT_MAX:
+            used = sorted((c.get("start", 0), c.get("start", 0) + c["sec"]) for c in blocks if c["media"] == n)
+            at, gap = CUT_HEAD, None
+            for st, en in used + [(m["dur"] - CUT_TAIL, 0)]:
+                if st - at >= 2:
+                    gap = (round(at + .2, 1), round(min(3.0, st - at - .4, short), 1))
+                    break
+                at = max(at, en)
+            if not gap or gap[1] < 1.5:
+                break
+            blocks.insert(max(1, len(blocks) - 1), {"media": n, "start": gap[0], "sec": gap[1], "text": ""})
+            short -= gap[1]
     photo = [b for k, b in enumerate(blocks) if k and media[b["media"] - 1]["kind"] == "사진"]
     for i, b in enumerate(sorted(photo, key=lambda b: b["sec"])):
-        add = min(3.0 - b["sec"], short / (len(photo) - i))   # 남은 모자람을 남은 사진에 고르게
+        add = min(3.5 - b["sec"], short / (len(photo) - i))   # 남은 모자람을 남은 사진에 고르게
         if add > 0:
             b["sec"] = round(b["sec"] + add, 1); short -= add
+
+
+def vary(blocks, media):
+    """같은 길이 사진 장면이 이어지면 짧게·길게 번갈아(합은 그대로) — 똑같은 박자는 지루하다 (평가 V02 3단계 장면 길이 변화). 첫 장면 훅·영상 컷은 그대로."""
+    run = []
+    for k, b in enumerate(blocks + [None]):
+        if b and k and media[b["media"] - 1]["kind"] == "사진" and (not run or run[-1]["sec"] == b["sec"]):
+            run.append(b)
+            continue
+        for a, c in zip(run[0::2], run[1::2]):   # 둘씩 짝지어 -0.4 / +0.4
+            d = min(.4, a["sec"] - 1.5, 3.4 - c["sec"])
+            if d > 0:
+                a["sec"], c["sec"] = round(a["sec"] - d, 1), round(c["sec"] + d, 1)
+        run = [b] if b and k and media[b["media"] - 1]["kind"] == "사진" else []
 
 
 CARD_PLAIN = {"좋음", "최대", "상태", "정말", "아주", "보통", "있음", "없음"}
@@ -889,8 +919,9 @@ def carry(ai, draft):
     old = [b for b in draft.get("blocks", []) if b.get("start") or "x" in b]
     for b in out.get("blocks", []):   # 한 영상을 여러 컷 쓰므로 같은 미디어의 n번째 컷 ← 예전 n번째 컷 (릴스영상고도화_V01)
         if isinstance(b, dict) and ("start" not in b or "x" not in b):
-            same = [c for c in old if c["media"] == b.get("media")]
-            k = sum(1 for c in out["blocks"][:out["blocks"].index(b)] if isinstance(c, dict) and c.get("media") == b.get("media"))
+            t = bool(b.get("text"))   # 20초 채우기로 더한 자막 없는 컷은 자막 없는 컷끼리 짝 (자막 컷 순서가 밀리지 않게)
+            same = [c for c in old if c["media"] == b.get("media") and bool(c.get("text")) == t]
+            k = sum(1 for c in out["blocks"][:out["blocks"].index(b)] if isinstance(c, dict) and c.get("media") == b.get("media") and bool(c.get("text")) == t)
             if k < len(same):
                 b.update({f: same[k][f] for f in ("start", "x") if f in same[k] and f not in b})
     for k in ("outro", "see"):
@@ -934,7 +965,9 @@ def assemble_reels(ai, info, media, fill_missing):
         # 첫 장면·썸네일은 대표 메뉴 사진 (릴스첫게시_점검보고_V01: 입구 사진이 첫 장면이라 썸네일에 음식이 없었음).
         # 원래 첫 장면(입구 등)은 자막 없이 둘째 장면으로 → 위치 칩이 붙는다
         old = blocks[0]
-        blocks.insert(0, {"media": best, "sec": min(2.0, old["sec"]), "text": old["text"]})
+        # AI 가 그 사진에 적은 주인공 위치(x)도 함께 (릴스구도점검_V01: 빠지면 가로 음식 사진을 풍경처럼 끝에서 끝까지 훑었음)
+        x = next((c["x"] for c in ai.get("blocks", []) if isinstance(c, dict) and c.get("media") == best and isinstance(c.get("x"), (int, float))), None)
+        blocks.insert(0, {"media": best, "sec": min(2.0, old["sec"]), "text": old["text"], **({"x": round(min(1.0, max(0.0, float(x))), 2)} if x is not None else {})})
         old["text"], old["sec"] = "", max(old["sec"], 2.0)
         if len(blocks) > 2 and blocks[2]["media"] == best:   # 대표 사진이 바로 다음 '어디·무엇' 장면이었으면 같은 그릇이 연달아 나오지 않게
             old["text"] = blocks.pop(2)["text"]                 # 그 자막(가게 이름·동네)은 원래 첫 장면(입구 등)으로
@@ -946,10 +979,16 @@ def assemble_reels(ai, info, media, fill_missing):
         for m in range(1, n + 1):
             if m not in seen:
                 at = len(blocks) - 1 if outro and len(blocks) > 1 else len(blocks)   # 마무리 한마디가 있으면 그 장면 앞에
-                blocks.insert(at, {"media": m, "sec": 3.0 if media[m - 1]["kind"] == "영상" else 2.5, "text": ""})
+                if media[m - 1]["kind"] == "영상":   # AI 가 빠뜨린 영상은 흔들리기 쉬운 첫 부분 대신 가운데 구간 (릴스구도점검_V01)
+                    dur = media[m - 1].get("dur")
+                    st, sec = cut_fit(dur, (dur - 3.0) / 2 if dur else 0, 3.0)
+                    blocks.insert(at, {"media": m, "sec": sec, "text": "", **({"start": st} if st else {})})
+                else:
+                    blocks.insert(at, {"media": m, "sec": 2.5, "text": ""})
     if outro and len(blocks) > 1:
         blocks[-1]["text"] = outro   # 마무리 한마디는 마지막 장면 자막으로
     stretch(blocks, media)
+    vary(blocks, media)
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     notice = insta_notice(info)
     return {
@@ -1092,9 +1131,9 @@ def check_reels(d, info):
     if area(info) in FOOD and not any(m["kind"] == "영상" for m in d["media"]):   # 강제하지 않는 안내 (평가 V02 1단계)
         warn.append("영상이 없어요. 김이 오르는 모습·젓가락으로 드는 모습 같은 3초 영상 하나만 있어도 첫 장면이 살아나요")
     if vid >= REEL_MIN and secs < REEL_MIN:
-        warn.append(f"릴스가 {secs:g}초라 짧아요. 영상이 {vid:g}초 있으니 — '영상에서 잘 나온 구간을 더 잘라 15~22초로 만들어 줘'라고 요청")
-    elif secs < 12:
-        warn.append(f"릴스가 {secs:g}초라 짧아요. 맛집 릴스는 보통 15~40초라 사진·영상이 5개 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
+        warn.append(f"릴스가 {secs:g}초라 짧아요. 영상이 {vid:g}초 있으니 — '영상에서 잘 나온 구간을 더 잘라 20~28초로 만들어 줘'라고 요청")
+    elif secs < REEL_MIN - 4:
+        warn.append(f"릴스가 {secs:g}초라 짧아요. 릴스는 20~40초가 좋아서 사진·영상이 6개 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
     elif secs > REEL_MAX + 5:
         warn.append(f"릴스가 {secs:g}초라 너무 길어요 — '{REEL_MAX}초 안으로 장면을 줄여 줘'라고 요청")
     if yes(info.get("영상필수")) and not any(m["kind"] == "영상" for m in media):

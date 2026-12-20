@@ -138,7 +138,7 @@ function sync(full) {
   syncing = (async () => {
     syncSt = { ...syncSt, busy: true }; syncLine(); runUid = auth.user.id;
     try {
-      do { again = false; curHit = false; await pushTombs(); await pull(full); full = false; await pushAll(); } while (again);   // 지운 글 알리기를 먼저 (받기가 지운 글을 되살리지 않게)
+      do { again = false; curHit = false; await pushTombs(); await pull(full); full = false; await pushAll(); await syncMonthly(); } while (again);   // 지운 글 알리기를 먼저 (받기가 지운 글을 되살리지 않게)
       syncSt = { at: Date.now() };
     } catch (e) {
       if (e.status === -1) { syncSt = { at: 0 }; return; }
@@ -147,6 +147,23 @@ function sync(full) {
     } finally { syncing = null; syncLine(); }
   })();
   return syncing;
+}
+// 달별 숫자 (평가 V02 3단계, tools/supabase_setup_v5.sql): 고친 게 있으면 push_kv 로 보내고(칸마다 합침), 없으면 받아서 합친다.
+// 표가 아직 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에)
+async function syncMonthly() {   // 기기 저장(읽기·쓰기·표시)은 app.js 의 ML 이 맡는다 (이 파일은 기기 저장소를 직접 쓰지 않음)
+  try {
+    const was = ML.uid(), other = was && was !== runUid;   // 다른 계정이 쓰던 기기면 그 숫자를 이 계정에 올리지 않고 이 계정 것으로 바꾼다 (보안 점검 원칙)
+    if (other) { ML.undirty(); ML.put({}); }
+    const mine = ML.get(), stamp = ML.dirty();
+    if (stamp || !was && Object.keys(mine).length) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
+      const out = await rpc('push_kv', { p_key: 'monthly', p_data: monthlyClean(mine) }); alive();
+      if (ML.dirty() === stamp) { ML.put(monthlyMerge(ML.get(), out)); ML.undirty(); }
+    } else {
+      const [row] = await sb(`/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.${runUid}`); alive();
+      if (row && !ML.dirty()) ML.put(monthlyMerge(mine, row.data));
+    }
+    ML.uid(runUid);
+  } catch (e) { if (e.status === -1) throw e; }
 }
 function replaceIn(local, post) { for (const k of Object.keys(local)) if (!(k in post)) delete local[k]; return Object.assign(local, post); }
 async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정한 대로). 받은 글은 save() 가 아니라 그대로 저장 — 다시 '고친 글'이 되지 않게

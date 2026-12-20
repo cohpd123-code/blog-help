@@ -396,7 +396,8 @@ def ig_me(token, refresh=False):
         accts = graph("GET", f"{FB}/me/assigned_instagram_accounts", fields="id,username", access_token=token).get("data") or []
         if not accts:
             raise RuntimeError("이 토큰에 인스타 계정이 들어 있지 않아요. 개발자 화면 [토큰 생성]에서 인스타 계정을 골라 다시 만들어 주세요.")
-        return {"username": accts[0].get("username", ""), "id": str(accts[0]["id"]), "type": "", "token": None}
+        mid = str(accts[0]["id"])
+        return {"username": accts[0].get("username", ""), "id": mid, "type": "", "token": None, "followers": followers(f"{FB}/{mid}", token)}
     new = None
     if refresh:   # 60일 토큰은 만든 지 24시간이 지나야 연장된다. 실패해도 지금 토큰은 그대로 쓸 수 있다.
         try:
@@ -406,7 +407,16 @@ def ig_me(token, refresh=False):
             new = None
     me = graph("GET", f"{IG}/me", fields="user_id,username,account_type", access_token=new or token)
     return {"username": me.get("username", ""), "id": str(me.get("user_id") or me.get("id") or ""),
-            "type": me.get("account_type", ""), "token": new}
+            "type": me.get("account_type", ""), "token": new, "followers": followers(f"{IG}/me", new or token)}
+
+
+def followers(url, token):
+    """팔로워 수 (평가 V02 3단계 채널 숫자 자동). 권한·계정 종류 때문에 안 나오면 None — 연결은 그대로 된다."""
+    try:
+        n = graph("GET", url, fields="followers_count", access_token=token).get("followers_count")
+        return int(n) if isinstance(n, int) or str(n).isdigit() else None
+    except Exception:
+        return None
 
 
 def to_reel_mp4(src, dst):

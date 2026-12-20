@@ -764,6 +764,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
         if let m = Backup.mergeMonthly(data, mine: monthAll), let d = try? JSONEncoder().encode(m) {   // 직접 적은 달별 숫자도 (없던 달만)
             UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "monthly")
+            UserDefaults.standard.set(String(nowMs), forKey: "monthlyDirty")   // 불러온 달별 숫자도 내 계정에 (웹 monthlySet)
+            pushSoon()
         }
         var failed = false
         for p in r.changed {   // 바뀐 글만 파일로 (updated 는 파일 값 그대로)

@@ -72,6 +72,8 @@ import UniformTypeIdentifiers
                     Label("아직 글이 없어요", systemImage: "photo.on.rectangle.angled")
                 } description: {
                     Text("사진 고르기 → 느낀 점 체크 → 초안 만들기. 글은 이 폰에만 보관돼요.")
+                } actions: {
+                    ConnectRow()   // 메뉴 밖 [인스타 연결]·☁️ 계정 (웹 .backup 줄)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,40 +98,40 @@ import UniformTypeIdentifiers
                 Image(systemName: "questionmark.circle")
             }
             .accessibilityLabel("도움말")
-            Menu {
-                if store.cloud.conf != nil {   // 동기화 정보가 없으면 숨김 (웹 acctBtns)
-                    Button { store.openAccount() } label: {
-                        Label(store.cloud.auth == nil ? "로그인·가입" : "내 계정", systemImage: "icloud")
+            Menu {   // ⋯ 더 보기 (웹 [⋯ 더 보기]와 같은 항목·이름, 평가 V02 T6). [인스타 연결](연결 전)·☁️ 계정은 메뉴 밖 ConnectRow
+                Section {
+                    Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
+                        .disabled(store.posts.isEmpty)
+                    Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
+                    if store.igOn {
+                        Button { store.igSetupOpen = true } label: { Label("인스타 @\(store.igUser)", systemImage: "play.rectangle") }
+                    }
+                    Button { store.myStyleOpen = true } label: {
+                        Label(store.myStyle.isEmpty ? "내 말투 배우기" : "내 말투 ✓", systemImage: "text.quote")
+                    }
+                    Button {
+                        instaText = !store.myInsta.isEmpty ? store.myInsta : (store.igOn ? "@" + store.igUser : "")
+                        store.myInstaOpen = true
+                    } label: {
+                        Label(store.myInsta.isEmpty ? "글 끝 인스타 안내" : "글 끝 \(store.myInsta)", systemImage: "link")
                     }
                 }
-                Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
-                    .disabled(store.posts.isEmpty)
-                Button { importing = true } label: { Label("불러오기", systemImage: "square.and.arrow.down") }
-                Text(store.autoBackupLine)   // 3.6 S-02 (누를 수 없는 안내 줄)
-                Text(RulesJS.ready ? "규칙 엔진 준비됨" : "규칙 엔진 꺼짐 · 예전 규칙으로 동작")   // 3.7 웹 rules.js
-                Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
-                Toggle(isOn: $store.dark) { Label("다크모드", systemImage: "moon") }
-                Button { store.igSetupOpen = true } label: {
-                    Label(store.igOn ? "인스타 @\(store.igUser)" : "인스타 연결", systemImage: "play.rectangle")
+                Section {
+                    Toggle(isOn: $store.dark) { Label("다크모드", systemImage: "moon") }
+                    Button { askServer() } label: { Label("서버 주소", systemImage: "server.rack") }
                 }
-                if AppInfo.sideloaded {   // SideStore 설치본만 (앱스토어·TestFlight 는 스토어가 업데이트)
-                    Button { store.checkUpdate(manual: true) } label: { Label("업데이트 확인", systemImage: "arrow.triangle.2.circlepath") }
-                    Button { store.addSource() } label: { Label("업데이트 받는 곳 추가", systemImage: "plus.app") }
+                Section {
+                    if AppInfo.sideloaded {   // SideStore 설치본만 (앱스토어·TestFlight 는 스토어가 업데이트)
+                        Button { store.checkUpdate(manual: true) } label: { Label("업데이트 확인", systemImage: "arrow.triangle.2.circlepath") }
+                        Button { store.addSource() } label: { Label("업데이트 받는 곳 추가", systemImage: "plus.app") }
+                    }
+                    Button { store.openPrivacy() } label: { Label("개인정보 처리방침", systemImage: "hand.raised") }
+                    if !RulesJS.ready { Text("규칙 엔진 꺼짐 · 예전 규칙으로 동작") }   // 3.7 웹 rules.js (켜져 있으면 숨김)
                 }
-                Button { store.myStyleOpen = true } label: {
-                    Label(store.myStyle.isEmpty ? "내 말투 배우기" : "내 말투 ✓", systemImage: "text.quote")
-                }
-                Button {
-                    instaText = !store.myInsta.isEmpty ? store.myInsta : (store.igOn ? "@" + store.igUser : "")
-                    store.myInstaOpen = true
-                } label: {
-                    Label(store.myInsta.isEmpty ? "글 끝 인스타 안내" : "글 끝 \(store.myInsta)", systemImage: "link")
-                }
-                Button { store.openPrivacy() } label: { Label("개인정보 처리방침", systemImage: "hand.raised") }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
-            .accessibilityLabel("메뉴")
+            .accessibilityLabel("더 보기")
             if !store.posts.isEmpty {   // 맨 오른쪽: 고르는 중엔 같은 자리가 [완료]
                 Button("선택") { setEditing(true) }
                     .accessibilityHint("여러 글을 골라 한꺼번에 휴지통으로 옮겨요")
@@ -487,6 +489,8 @@ private struct FoldHeader: View {
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(lastLine).font(.footnote).foregroundStyle(stale ? Color.primary : Color.secondary)
+                Text(store.autoBackupLine).font(.footnote).foregroundStyle(.secondary)   // 3.6 S-02 (예전엔 ⋯ 메뉴 안)
+                ConnectRow().padding(.top, 4)
             }
             .padding(.vertical, 4)
             .listRowBackground(bg)
@@ -626,5 +630,23 @@ struct ListCard<Buttons: View>: View {
         .background(Capsule().fill(.regularMaterial))
         .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+// 메뉴 밖 버튼 줄 (웹 .backup 줄, 평가 V02 T6): [인스타 연결](연결 전에만) · [☁️ 로그인·가입 / 내 계정](동기화 서버일 때만). 둘 다 없으면 안 그림
+@MainActor private struct ConnectRow: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        if !store.igOn || store.cloud.conf != nil {
+            HStack(spacing: 8) {
+                if !store.igOn { Button("인스타 연결") { store.igSetupOpen = true } }
+                if store.cloud.conf != nil {
+                    Button(store.cloud.auth == nil ? "☁️ 로그인·가입" : "☁️ 내 계정") { store.openAccount() }
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+        }
     }
 }

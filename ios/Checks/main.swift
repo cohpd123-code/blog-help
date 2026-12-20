@@ -144,6 +144,9 @@ if let pin = try? JSONDecoder().decode(PerfInputs.self, from: inputsData) {
         same(r.last, (w["last"] as? [String: String]) ?? [:], "실패: rhythm '\(g.name)' last")
         same(r.gap, intOrNil(w["gap"]), "실패: rhythm '\(g.name)' gap")
         same(r.warn, (w["warn"] as? Bool) ?? !r.warn, "실패: rhythm '\(g.name)' warn")
+        same([r.blog, r.reels], [intOrNil(w["blog"]) ?? -1, intOrNil(w["reels"]) ?? -1], "실패: rhythm '\(g.name)' blog·reels")
+        same([r.gapBlog, r.gapReels], [intOrNil(w["gapBlog"]), intOrNil(w["gapReels"])], "실패: rhythm '\(g.name)' gapBlog·gapReels")
+        same(r.warnBlog, (w["warnBlog"] as? Bool) ?? !r.warnBlog, "실패: rhythm '\(g.name)' warnBlog")
     }
     let wantM = (expTop["monthly"] as? [String: [String: Any]]) ?? [:]
     check(!wantM.isEmpty, "실패: expected.json 에 monthly 가 없어요")
@@ -159,6 +162,8 @@ if let pin = try? JSONDecoder().decode(PerfInputs.self, from: inputsData) {
         same(m.focus, (w["focus"] as? String) ?? "", "실패: monthly '\(g.name)' focus")
     }
     same(Rules.portfolio(posts), ((expTop["portfolio"] as? [String: String]) ?? [:])["all"] ?? "", "실패: portfolio")
+    same(Rules.portfolio(posts, ch: ["neighbors": "1234", "visitors": "310", "followers": "856"]),
+         ((expTop["portfolio"] as? [String: String]) ?? [:])["channel"] ?? "", "실패: portfolio 채널 숫자")
     let wantRep = (expTop["resultReport"] as? [String: String]) ?? [:]
     check(!wantRep.isEmpty, "실패: expected.json 에 resultReport 가 없어요")
     for (id, want) in wantRep.sorted(by: { $0.key < $1.key }) {
@@ -173,6 +178,17 @@ nv.url = "https://blog.naver.com/s/9"; nv.doneAt = 1_000
 same(Rules.needViews(nv, now: 1_000 + 8 * 86_400_000), true, "실패: needViews 발행 8일째 조회수 없음")
 nv.stats = Stats(views: 10)
 same(Rules.needViews(nv, now: 1_000 + 8 * 86_400_000), false, "실패: needViews 조회수 적음")
+// 평가 V02 3단계: 광고 릴스 유료 파트너십 레이블 체크 (웹 needLabel·labelOk)
+var lb = Post(id: "lb", created: 0, updated: 0)
+var lbd = Draft(kind: "reels", title: "릴스")
+lbd.notice = ["[광고] 업체에서 제공받아 쓴 글이에요"]
+lb.draft = lbd; lb.url = "https://www.instagram.com/reel/x"; lb.doneAt = 1_000
+check(Rules.trackNote(lb, now: 1_000 + 8 * 86_400_000).hasPrefix("인스타 앱에서 이 릴스의 **유료 파트너십 레이블**"), "실패: needLabel 안내가 조회수 안내보다 먼저 나오지 않아요")
+lb.labelOk = 1_700_000_000_000
+check(!Rules.needLabel(lb), "실패: labelOk 체크 뒤에도 needLabel")
+same((try? JSONEncoder().encode(lb)).flatMap { try? JSONDecoder().decode(Post.self, from: $0) }?.labelOk, 1_700_000_000_000, "실패: labelOk 저장·읽기")
+lb.info["유형"] = "쿠팡"; lb.labelOk = 0
+check(!Rules.needLabel(lb), "실패: 쿠팡 릴스에 needLabel")
 var hk = Draft(title: "t")
 hk.hooks = ["훅 하나"]; hk.blocks = [Block(media: 1, text: "a", sec: 2, start: 3)]
 let hkBack = (try? JSONEncoder().encode(hk)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }

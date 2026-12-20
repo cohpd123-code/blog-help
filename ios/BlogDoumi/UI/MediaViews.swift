@@ -1,6 +1,7 @@
 // 사진·영상·릴스 미리보기 뷰. 설계 문서 §7.5·§8, 아이폰안 6-2·8-1.
 import SwiftUI
 import AVKit
+import AVFoundation
 import UIKit
 
 // 파일 사진 (AsyncImage 안 씀). 부모가 .frame + .clipped() 로 크기를 정한다
@@ -102,7 +103,10 @@ private struct ReelPreviewKey: Equatable {
             let video = m?.kind == "영상"
             if let m = m {
                 if video {   // 시작 지점을 옮긴 장면은 그 초의 그림 (R-03)
-                    let st: Double = j < d.blocks.count ? (d.blocks[j].start ?? 0) : 0
+                    var st: Double = j < d.blocks.count ? (d.blocks[j].start ?? 0) : 0
+                    if st > 0, j < d.blocks.count, let dur = try? await AVURLAsset(url: Disk.url(m.file)).load(.duration) {   // 녹화와 같게 끝에서 장면 길이만큼 앞으로 (Reel videoScene)
+                        st = max(0, min(st, CMTimeGetSeconds(dur) - Reel.secOf(d.blocks[j])))
+                    }
                     cg = await MediaTools.videoFrame(Disk.url(m.file), at: st, maxSide: 480)
                 } else {
                     cg = await MediaTools.cgImage(m, maxSide: 480)   // ponytail: 장면마다 긴 변 480 (화면 폭 180pt 미리보기엔 충분)

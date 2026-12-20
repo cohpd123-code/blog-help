@@ -57,10 +57,11 @@ enum MediaTools {
         let r = CGRect(origin: .zero, size: props.0).applying(props.1)
         let vw: Double = abs(r.width), vh: Double = abs(r.height)
         guard vw > 0, vh > 0 else { return nil }
-        let step: Double = max(1, ceil(dur / 16))
+        let n: Int = dur > 16 ? 24 : 16   // 웹 sheetN: 16초 넘으면 4×6 칸 (릴스구도점검_V01)
+        let step: Double = max(1, ceil(dur / Double(n)))
         var ts: [Double] = []
         var t: Double = 0
-        while t < dur - 0.3 && ts.count < 16 { ts.append(min(t + 0.3, dur - 0.1)); t += step }
+        while t < dur - 0.3 && ts.count < n { ts.append(min(t + 0.3, dur - 0.1)); t += step }
         let cw: Double = vw >= vh ? 256 : 144
         let chr: Double = (cw * vh / vw).rounded()
         let ch: Double = chr > 0 ? chr : 144
@@ -99,6 +100,10 @@ enum MediaTools {
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: maxSide, height: maxSide)
+        if let s = sec, s > 0 {   // 시작 지점을 고른 장면: 근처 키프레임 말고 그 초의 그림 (녹화 videoScene 과 같게, 릴스구도점검_V01)
+            gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)
+            gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
+        }
         var at: Double = sec ?? 0
         if sec == nil {
             let dur: Double = (try? await asset.load(.duration)).map { CMTimeGetSeconds($0) } ?? 0

@@ -442,7 +442,6 @@ private struct ShipWarnLines: View {
         let title = reels ? (done ? "게시 완료" : "릴스 주소 넣기") : (done ? "발행 완료" : "글 주소 넣기")
         let keep = Rules.GUIDE.contains(post.info["유형"]) ? " 체험단 사이트에 낼 주소로 보관돼요." : ""
         let n: Int = (reels ? 5 : 4) + (Rules.attachList(post.info).isEmpty ? 0 : 1)   // 필수 첨부 단계가 있으면 한 칸 뒤로
-        let paid: Bool = !(post.draft?.notice ?? []).isEmpty && post.info["유형"] != "쿠팡"
         ShipStep(n, done: done, title: title) {
             ShipNote(text: (reels ? "릴스의 [⋯] → 링크 복사로 주소를 가져오세요." : "발행한 뒤 글 주소를 복사해 와요.") + keep)
             field
@@ -459,9 +458,6 @@ private struct ShipWarnLines: View {
             }
             if siteLabel != nil {
                 ShipNote(text: "\(post.info["플랫폼"])에서 로그인 → 내 캠페인(마이페이지) → 리뷰 등록 칸에 붙여넣으세요.")
-            }
-            if reels && done && paid {   // R-05 유료 파트너십 레이블은 API 로 못 켜서 사람이 체크
-                ShipCheck(text: "인스타 앱에서 유료 파트너십 레이블을 켰어요", on: post.after?["label"] == true) { store.setAfter("label", $0) }
             }
             if done { ShipStats(post: post, reels: reels) }
         }
@@ -571,6 +567,10 @@ private struct ShipCheck: View {
                 if Rules.GUIDE.contains(post.info["유형"]) {
                     ShipSheet.act("업체 결과 보고 문구", icon: "doc.on.doc", strong: false) { store.copyReport() }
                 }
+            }
+            // 평가 V02 3단계: 광고 릴스는 유료 파트너십 레이블을 켰는지 체크 (체크 전엔 글 안내 줄이 먼저 알림, 웹 statsBox labelOk)
+            if reels && !post.url.isEmpty && !(post.draft?.notice.isEmpty ?? true) && post.info["유형"] != "쿠팡" {
+                ShipCheck(text: "인스타 앱에서 유료 파트너십 레이블을 켰어요 (릴스 [⋯] → 수정)", on: (post.labelOk ?? 0) != 0 || post.after?["label"] == true) { store.setLabelOk($0) }   // 예전 체크(R-05 after.label)와 하나로
             }
             if s.reach != nil {
                 let watch: String = s.watch.map { (w: Double) -> String in " · 평균 시청 " + (w == w.rounded() ? String(Int(w)) : String(w)) + "초" } ?? ""

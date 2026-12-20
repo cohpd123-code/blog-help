@@ -186,14 +186,14 @@ async function still(m, side, q) {
   } finally { URL.revokeObjectURL(url); }
 }
 // 릴스용 영상 장면 모음 (릴스영상고도화_V01): 영상 전체를 최대 12칸에 시간(초)과 함께 한 장으로 → AI 가 좋은 구간을 골라 자른다
-const SHEET_N = 16;   // 4×4 칸: 16초까지는 1초마다
+const sheetN = dur => dur > 16 ? 24 : 16;   // 4×4 칸: 16초까지는 1초마다. 더 길면 4×6 칸 (릴스구도점검_V01: 30초 영상이 2초 간격이라 컷 고르기가 거칠었음)
 async function sheet(m) {
   const v = document.createElement('video'), url = URL.createObjectURL(m.blob);
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
   try {
     await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000);
-    const dur = v.duration || 0, step = Math.max(1, Math.ceil(dur / SHEET_N)), ts = [];
-    for (let t = 0; t < dur - .3 && ts.length < SHEET_N; t += step) ts.push(Math.min(t + .3, dur - .1));
+    const dur = v.duration || 0, N = sheetN(dur), step = Math.max(1, Math.ceil(dur / N)), ts = [];
+    for (let t = 0; t < dur - .3 && ts.length < N; t += step) ts.push(Math.min(t + .3, dur - .1));
     const wide = v.videoWidth >= v.videoHeight, cw = wide ? 256 : 144, ch = Math.round(cw * v.videoHeight / v.videoWidth) || 144;
     const cols = 4, c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = cols * cw; c.height = Math.ceil(ts.length / cols) * ch;
@@ -253,7 +253,9 @@ function track(p) {
     `<li class="${i === now ? 'now' : done[i] ? 'done' : ''}"${i === now ? ' aria-current="step"' : ''}><i></i>${s}</li>`).join('')}</ol>`;
 }
 const fixable = w => w.map(s => (s.match(/'([^']+)'라고 요청/) || [])[1]).filter(Boolean);   // [모두 고치기]로 AI 가 고칠 수 있는 요청
+const needLabel = p => p.draft?.kind === 'reels' && p.url && !p.labelOk && !p.after?.label && p.draft.notice?.length && p.info.유형 !== '쿠팡';   // 평가 V02 3단계: 광고 릴스는 '유료 파트너십' 레이블을 켰는지 체크할 때까지
 function trackNote(p) {
+  if (needLabel(p)) return `인스타 앱에서 이 릴스의 <b>유료 파트너십 레이블</b>을 켰나요? 켰으면 [인스타에 올리기] 창 아래에서 체크해 주세요`;
   if ((p.info.대상 || '').endsWith(COPY_MARK)) return '<b>동기화 사본</b> — 다른 기기와 같은 글을 동시에 고쳐서 이 기기 쪽 내용을 따로 남겼어요. 원래 글과 비교해 필요 없는 쪽을 지우세요';   // 평가 V02 2단계
   if (needViews(p)) return `발행 7일이 지났어요 — [${upTo(p)}에 올리기] 창 맨 아래에 <b>조회수</b>를 적어 주세요`;
   if (p.job) return `<b>${JOB[p.job.kind]}</b>${p.job.msg ? ' — ' + h(p.job.msg.replace(/\s*—.*$/, '')) : ''}`;
@@ -321,8 +323,9 @@ function renderSide() {
 function rhythmHtml() {   // G-02: 발행한 글이 있을 때만
   if (!posts.some(p => p.url)) return '';
   const r = rhythm(posts, Date.now()), last = Object.entries(r.last).sort((a, b) => a[1] < b[1] ? 1 : -1);
-  return `<div class="rhythm ${r.warn ? 'warn' : ''}"><div class="row"><span>이번 주 발행 <b>${r.week}편</b> · 마지막 발행 ${r.gap ? r.gap + '일 전' : '오늘'}</span><button class="btn small" data-act="perf">성과 보기</button></div>
-    ${r.warn ? `<p class="dock-need" style="margin-top:6px">2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요</p>` : r.week < 2 ? '<p class="hint" style="margin:6px 0 0">주 2편이 목표예요</p>' : ''}
+  const ago = g => g === null ? '없음' : g ? g + '일 전' : '오늘';   // 평가 V02 3단계: 블로그·릴스 나눠서
+  return `<div class="rhythm ${r.warnBlog ? 'warn' : ''}"><div class="row"><span>이번 주 블로그 <b>${r.blog}편</b> · 릴스 <b>${r.reels}편</b><br><small>마지막 블로그 ${ago(r.gapBlog)} · 릴스 ${ago(r.gapReels)}</small></span><button class="btn small" data-act="perf">성과 보기</button></div>
+    ${r.warnBlog ? `<p class="dock-need" style="margin-top:6px">블로그를 2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요</p>` : r.blog < 2 ? '<p class="hint" style="margin:6px 0 0">블로그 주 2편이 목표예요</p>' : ''}
     <details><summary>분야별 마지막 발행일</summary>${last.map(([a, d]) => `${h(a)} ${d.slice(5).replace('-', '/')}`).join(' · ')}</details></div>`;
 }
 function listHtml() {
@@ -407,7 +410,7 @@ function infoPane(p) {
     <span class="lab">어디에 올릴까요</span>
     <div class="types chans" role="radiogroup" aria-label="올릴 곳">${CHANNELS.map(([v, c, b, d]) =>
       `<label class="type t-${c}"><input type="radio" name="채널" value="${v}" ${(p.info.채널 || '블로그') === v ? 'checked' : ''}><span class="band">${b}</span><span class="d">${d}</span></label>`).join('')}</div>
-    ${both(p) ? `<p class="hint">[초안 만들기]를 한 번 누르면 <b>블로그 글과 인스타 릴스가 각각</b> 만들어져요. 목록에 글이 2개 생겨요.</p>` : isReels(p) ? `<p class="hint">사진·영상으로 <b>15~40초 세로 릴스</b>(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요.</p>` : ''}
+    ${both(p) ? `<p class="hint">[초안 만들기]를 한 번 누르면 <b>블로그 글과 인스타 릴스가 각각</b> 만들어져요. 목록에 글이 2개 생겨요.</p>` : isReels(p) ? `<p class="hint">사진·영상으로 <b>20~40초 세로 릴스</b>(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요.</p>` : ''}
 
     <span class="lab">글 종류</span>
     <div class="types" role="radiogroup" aria-label="글 종류">${TYPES.map(([v, c, d]) =>
@@ -612,7 +615,7 @@ function reelFrame(ctx, d, i, src, t, sec) {
   if (src) {
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = t / sec;
     const punch = i ? 1 : 1 + .12 * (1 - Math.min(1, t / .4)) ** 2;   // 첫 장면은 0.4초 동안 살짝 다가오며 시작
-    const move = src.videoWidth || pan ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
+    const move = src.videoWidth || pan || !i ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
     const cx = src._aim == null || b0?.whole || pano ? null : typeof src._aim === 'number' ? src._aim : aimNow(src);
     if (cx != null) {   // 주인공(사람·물고기)을 화면 가운데에: 영상은 주인공을 따라가고, 사진은 그 자리에서 아주 천천히(화면 폭 6%) 흐른다
       const s = Math.max(W / sw, H / sh) * punch * move, dw = sw * s, dh = sh * s, drift = src.videoWidth ? 0 : (i % 2 ? -1 : 1) * (k - .5) * .06 * W;
@@ -938,6 +941,7 @@ function statsBox(p) {   // G-01 성과 기록: 발행한 글에 조회수 (릴�
       <button type="button" class="btn small" data-act="saveViews">저장</button>
       ${reel && p.igPosted && igTok ? `<button type="button" class="btn small" data-act="igStats">인스타 성과 불러오기</button>` : ''}
       ${GUIDE.has(p.info.유형) ? `<button type="button" class="btn small" data-act="copyReport">${ic('copy')}업체 결과 보고 문구</button>` : ''}</div>
+    ${reel && p.url && p.draft.notice?.length && p.info.유형 !== '쿠팡' ? `<label class="ig-ok"><input type="checkbox" data-act="labelOk" ${p.labelOk || p.after?.label ? 'checked' : ''}>인스타 앱에서 유료 파트너십 레이블을 켰어요 (릴스 [⋯] → 수정)</label>` : ''}
     ${s.reach !== undefined ? `<p class="hint">도달 ${h(s.reach ?? '-')} · 저장 ${h(s.saved ?? '-')} · 보내기 ${h(s.shares ?? '-')}${s.watch ? ` · 평균 시청 ${h(s.watch)}초` : ''} (${kst(s.at)} 기준)</p>` : ''}
     <p class="hint">발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.</p>`;
 }
@@ -991,7 +995,7 @@ function shipReels(p) {
           <button type="button" class="btn small" data-act="${p.url ? 'copyUrl' : 'pasteUrl'}">${p.url ? '주소 복사' : '붙여넣기'}</button></div>
         <div class="acts"><button type="button" class="btn small" data-act="saveUrl">주소 저장</button>${submitBtn(p)}${!p.url && igTok ? '<button type="button" class="btn small" data-act="igCheck">올라갔는지 확인</button>' : ''}</div>
         ${submitBtn(p) ? `<p class="hint">${h(p.info.플랫폼)}에서 로그인 → 내 캠페인(마이페이지) → 리뷰 등록 칸에 붙여넣으세요.</p>` : ''}
-        ${p.url && paid ? `<label class="ig-ok" style="margin-top:8px"><input type="checkbox" data-act="after" data-v="label" ${p.after?.label ? 'checked' : ''}>인스타 앱에서 유료 파트너십 레이블을 켰어요</label>` : ''}${statsBox(p)}</li>
+        ${statsBox(p)}</li>
     </ol>
     <div class="dlg-foot"><button type="button" class="btn" data-act="twin">${twinLabel(p)}</button><button class="btn ghost" value="close">닫기</button></div></form>`;
   reelSources(p).then(src => { const c = $('#reelRec'); c && reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1); });
@@ -999,10 +1003,25 @@ function shipReels(p) {
 
 // ---------- 인스타 바로 올리기 (공식 API, 인스타자동등록안_V01.md) ----------
 // 토큰은 이 기기에만 둔다. 60일짜리라 7일마다 서버를 거쳐 연장한다. 올리기는 사람이 영상·캡션을 확인하고 체크해야 된다.
-async function igRefresh() {
-  if (!igTok || Date.now() - (+localStorage.igAt || 0) < 7 * 864e5) return;
-  try { const r = await api('/api/ig/me', { token: igTok, refresh: true }); if (r.token) { await igStore(r.token); localStorage.igAt = Date.now(); } localStorage.igUser = r.username; } catch {}
+async function igRefresh(force) {
+  if (!igTok || !force && Date.now() - (+localStorage.igAt || 0) < 7 * 864e5) return;
+  try { const r = await api('/api/ig/me', { token: igTok, refresh: !force }); if (r.token) { await igStore(r.token); localStorage.igAt = Date.now(); } localStorage.igUser = r.username; keepFollowers(r.followers); } catch {}
 }
+const ML = {   // 달별 숫자 기기 저장 (sync.js syncMonthly 가 쓴다): 값 · 안 보낸 표시(dirty, 시각) · 마지막으로 맞춘 계정
+  get: () => JSON.parse(localStorage.monthly || '{}'), put: o => { localStorage.monthly = JSON.stringify(o); },
+  dirty: () => localStorage.monthlyDirty || null, undirty: () => localStorage.removeItem('monthlyDirty'),
+  uid: v => v === undefined ? localStorage.monthlyUid || null : (localStorage.monthlyUid = v),
+};
+function monthlySet(all) {   // 달별 숫자 저장 + 계정에 보낼 표시
+  ML.put(all); localStorage.monthlyDirty = String(Date.now()); typeof pushSoon === 'function' && pushSoon();
+}
+function keepFollowers(n) {   // 평가 V02 3단계: 인스타 팔로워 수는 토큰으로 자동 → 이달 숫자(monthly.followers)에. 지난 달 숫자는 나중에 채울 수 없어서 볼 때마다 적는다
+  if (!Number.isInteger(n)) return;
+  const all = JSON.parse(localStorage.monthly || '{}'), ym = kst(Date.now()).slice(0, 7);
+  all[ym] = { ...all[ym], followers: String(n) }; monthlySet(all);
+}
+const channel = () => { const all = JSON.parse(localStorage.monthly || '{}'), pick = k => Object.keys(all).sort().reverse().map(m => all[m][k]).find(v => +v) || '';   // 가장 최근에 적은 값
+  return { neighbors: pick('neighbors'), visitors: pick('visitors'), followers: pick('followers') }; };
 // 내 예전 블로그 글로 말투 배우기: 글을 붙여넣으면 서버가 문장 말투(어미·문장 길이·말버릇)만 뽑아 이 기기에 저장 → 블로그 초안마다 '내글말투'로 보냄
 function myStyle() {
   const on = localStorage.myStyle || '';
@@ -1083,16 +1102,21 @@ function perfPage() {   // 성과 보기 (네이버 블로그 통계·인스타 
       <div class="stats"><label for="mCoup">쿠팡 수익(원)<input id="mCoup" inputmode="numeric" value="${h(e.coupang ?? '')}"></label>
         <label for="mAd">애드포스트 수익(원)<input id="mAd" inputmode="numeric" value="${h(e.adpost ?? '')}"></label>
         <label for="mApply">체험단 신청 수<input id="mApply" inputmode="numeric" value="${h(e.apply ?? '')}" style="width:110px"></label>
+        <label for="mNb">블로그 이웃 수<input id="mNb" inputmode="numeric" value="${h(e.neighbors ?? '')}" style="width:110px"></label>
+        <label for="mVis">하루 방문자<input id="mVis" inputmode="numeric" value="${h(e.visitors ?? '')}" style="width:110px"></label>
+        ${e.followers ? `<span class="hint">인스타 팔로워 ${won(+e.followers)}명 (자동)</span>` : ''}
         <button type="button" class="btn small primary" data-act="perfSave" data-v="${ym}">저장</button></div>
       <details><summary>어디서 보나요?</summary><div class="mini">
         <p><b>쿠팡 수익</b>: 쿠팡 파트너스 로그인 → 위쪽 [리포트] → 그달 합계</p>
         <p><b>애드포스트 수익</b>: 네이버 애드포스트 → [수입 현황] → 그달 수입</p>
         <p><b>체험단 신청 수</b>: 체험단 사이트 로그인 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역 개수</p>
+        <p><b>이웃 수·하루 방문자</b>: 네이버 블로그 앱 → 내 블로그 → [통계] → 이웃 수, 일간 방문자(지난 7일 평균쯤). 한 달에 한 번이면 돼요. 포트폴리오에 들어가요</p>
+        <p><b>인스타 팔로워</b>: 인스타를 연결해 두면 성과 보기를 열 때 자동으로 적혀요</p>
         <p><b>조회수</b>: 글마다 발행 7일 뒤 — 블로그는 네이버 블로그 앱 [통계], 릴스는 [인스타 성과 불러오기]</p>
         <p>발행·조회수·<b>체험단 진행</b>은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).</p></div></details></section>
     <details class="pcard"><summary>표로 보기</summary><table class="mtable"><tr><th>달</th><th class="n">발행</th><th class="n">조회수</th><th class="n">글당</th><th class="n">진행</th>${kind === 'all' ? '<th class="n">수익(원)</th>' : ''}</tr>
       ${r.months.map(x => `<tr><td>${x.ym.replace('-', '.')}</td><td class="n">${x.n}</td><td class="n">${won(x.views)}</td><td class="n">${won(x.avg)}</td><td class="n">${x.picked}</td>${kind === 'all' ? `<td class="n">${won(x.income)}</td>` : ''}</tr>`).join('')}</table></details>
-    <div class="row"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button></div>
+    <div class="row"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button>${igTok && posts.some(x => x.igPosted && x.url) ? `<button type="button" class="btn" data-act="igStatsAll">릴스 성과 모두 불러오기</button>` : ''}</div>
   </div>`;
 }
 async function igCheck(p) {   // B-05: 올리기가 끊겼을 때 정말 올라갔는지 (최근 게시물 캡션 대조)
@@ -1134,7 +1158,7 @@ async function igSave(el) {
   try {
     const r = await api('/api/ig/me', { token });
     if (r.type && !/BUSINESS|CREATOR/i.test(r.type)) throw new Error('개인 계정이에요. 인스타 설정에서 프로페셔널 계정(크리에이터)으로 바꿔 주세요');
-    await igStore(token); Object.assign(localStorage, { igUser: r.username, igAt: Date.now() });
+    await igStore(token); Object.assign(localStorage, { igUser: r.username, igAt: Date.now() }); keepFollowers(r.followers);
     $('#ig').close(); renderSide(); cur && $('#ship').open && shipDialog(cur);
     toast(`@${r.username} 계정을 연결했어요`, 4000);
   } catch (e) { toast(e.message, 6000); el.disabled = false; }
@@ -1495,15 +1519,17 @@ document.addEventListener('click', async e => {
     localStorage.myInsta = '@' + v; $('#ig').close(); renderSide(); toast('다음 블로그 초안부터 글 끝에 인스타 안내가 들어가요', 5000);
   }
   else if (act === 'myInstaOff') { localStorage.removeItem('myInsta'); $('#ig').close(); renderSide(); toast('글 끝 인스타 안내를 껐어요'); }
-  else if (act === 'perf') { open(null, false); view = 'perf'; perfYm = null; history.pushState({ perf: 1 }, ''); render(); scrollTo(0, 0); }
+  else if (act === 'perf') { open(null, false); view = 'perf'; perfYm = null; history.pushState({ perf: 1 }, ''); render(); scrollTo(0, 0);
+    const ym = kst(Date.now()).slice(0, 7);
+    if (igTok && !JSON.parse(localStorage.monthly || '{}')[ym]?.followers) igRefresh(true).then(() => view === 'perf' && render()); }
   else if (act === 'perfYm') { perfYm = el.dataset.v; render(); }
   else if (act === 'perfKind') { localStorage.perfKind = el.dataset.v; render(); }
   else if (act === 'perfSave') {
     const all = JSON.parse(localStorage.monthly || '{}'), n = id => $(id).value.replace(/[^\d]/g, '');
-    all[el.dataset.v] = { ...all[el.dataset.v], coupang: n('#mCoup'), adpost: n('#mAd'), apply: n('#mApply') };
-    localStorage.monthly = JSON.stringify(all); render(); toast('이달 숫자를 저장했어요');
+    all[el.dataset.v] = { ...all[el.dataset.v], coupang: n('#mCoup'), adpost: n('#mAd'), apply: n('#mApply'), neighbors: n('#mNb'), visitors: n('#mVis') };
+    monthlySet(all); render(); toast('이달 숫자를 저장했어요');
   }
-  else if (act === 'copyPortfolio') toast(await copy(portfolio(posts)) ? '최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요' : '복사가 막혔어요', 5000);
+  else if (act === 'copyPortfolio') toast(await copy(portfolio(posts, channel())) ? '최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요' : '복사가 막혔어요', 5000);
   else if (act === 'myStyleSave') await myStyleSave(el);
   else if (act === 'myStyleOff') { localStorage.removeItem('myStyle'); $('#ig').close(); render(); toast('배운 말투를 지웠어요'); }
   else if (act === 'igOff') { igStore(''); ['igUser', 'igAt'].forEach(k => localStorage.removeItem(k)); $('#ig').close(); renderSide(); p && $('#ship').open && shipDialog(p); toast('인스타 연결을 끊었어요'); }
@@ -1534,6 +1560,21 @@ document.addEventListener('click', async e => {
       p.stats = { ...(p.stats || {}), views: r.views ?? p.stats?.views, reach: r.reach, saved: r.saved, shares: r.shares, watch: r.ig_reels_avg_watch_time ? Math.round(r.ig_reels_avg_watch_time / 100) / 10 : undefined, at: Date.now() };
       await save(p); shipDialog(p); renderSide(); toast('인스타 성과를 불러왔어요');
     } catch (e) { toast(e.message, 7000); }
+  }
+  else if (act === 'labelOk') { p.labelOk = el.checked ? Date.now() : 0; if (!el.checked && p.after?.label) delete p.after.label;   // 예전 체크(after.label)도 함께 끔 (디자인 재검토: 체크칸 하나로)
+    await save(p); renderSide(); $('#note').innerHTML = trackNote(p); }
+  else if (act === 'igStatsAll') {   // 평가 V02 3단계: 올린 릴스 성과를 한 번에 (20개씩)
+    const list = posts.filter(x => x.igPosted && x.url), ids = list.map(x => x.igPosted);
+    el.disabled = true; let n = 0, err = '';
+    try {
+      for (let i = 0; i < ids.length; i += 20) {
+        const got = (await api('/api/ig/insights', { token: igTok, ids: ids.slice(i, i + 20) })).insights;
+        for (const x of list) { const r = got[x.igPosted]; if (!r) continue; if (r.error) { err = r.error; continue; }
+          x.stats = { ...(x.stats || {}), views: r.views ?? x.stats?.views, reach: r.reach, saved: r.saved, shares: r.shares, watch: r.ig_reels_avg_watch_time ? Math.round(r.ig_reels_avg_watch_time / 100) / 10 : undefined, at: Date.now() };
+          await save(x); n++; }
+      }
+      render(); toast(n ? `릴스 ${n}편의 성과를 불러왔어요${err ? ' (일부는 못 불러왔어요)' : ''}` : err + ' (토큰을 만들 때 인사이트 권한도 체크해야 해요)', 6000);
+    } catch (e) { toast(e.message, 7000); } finally { el.disabled = false; }
   }
   else if (act === 'copyReport') toast(await copy(resultReport(p)) ? '결과 보고 문구를 복사했어요 · 업체 문자·카톡에 붙여넣어 보내세요' : '복사가 막혔어요', 5000);
   else if (act === 'igPost') await igPost(p, el);
@@ -1681,7 +1722,7 @@ $('#restore').addEventListener('change', async e => {
     if (j.monthly && typeof j.monthly === 'object' && !Array.isArray(j.monthly)) {
       const mine = JSON.parse(localStorage.monthly || '{}');
       for (const [ym, v] of Object.entries(j.monthly)) if (/^\d{4}-\d{2}$/.test(ym) && v && typeof v === 'object' && !mine[ym]) { mine[ym] = v; m++; }
-      if (m) localStorage.monthly = JSON.stringify(mine);
+      if (m) monthlySet(mine);
     }
     posts.sort((a, b) => b.created - a.created); render(); if (n) sync();
     toast(n || m ? `글 ${n}개${m ? `·달별 숫자 ${m}달` : ''}을 불러왔어요${n ? '. 사진은 다시 골라 주세요' : ''}` : '새로 불러올 글이 없었어요 (이미 같은 글이 있음)', 5000);

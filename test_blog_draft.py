@@ -222,14 +222,18 @@ assert "'질문: 답'" in b.rules({}) and "'질문: 답'" in b.reels_rules({})
 short = b.check({"title": "t", "notice": [], "link": "", "hashtags": [], "media": [], "blocks": [{"media": None, "text": "짧음"}]}, {"최소글자수": "1000"})
 assert any("질문에 더 답하거나" in w for w in short)
 
-# 릴스 길이: 사진이 적으면 사진 장면을 늘려 15초 맞춤(장면당 4초까지), 사진이 많으면 그대로, 12초 미만은 경고
+# 릴스 길이: 기본 20초(2026-12-20). 사진이 적으면 사진 장면을 3.5초까지 늘림, 사진이 많으면 그대로, 16초 미만은 경고
 M = lambda n: [{"kind": "사진"}] * n
 bl = [{"media": i + 1, "sec": 1.5 if i == 0 else 2.0, "text": ""} for i in range(6)]
-b.stretch(bl, M(6)); assert round(sum(x["sec"] for x in bl), 1) == 15 and bl[0]["sec"] == 1.5
+b.stretch(bl, M(6)); assert round(sum(x["sec"] for x in bl), 1) == 19 and bl[0]["sec"] == 1.5
 bl = [{"media": i + 1, "sec": 2.0, "text": ""} for i in range(12)]
 b.stretch(bl, M(12)); assert all(x["sec"] == 2.0 for x in bl)
 bl = [{"media": i + 1, "sec": 2.0, "text": ""} for i in range(2)]
-b.stretch(bl, M(2)); assert bl[1]["sec"] == 3.0
+b.stretch(bl, M(2)); assert bl[1]["sec"] == 3.5
+# 영상 재료가 남으면 안 쓴 구간을 자막 없는 컷으로 더해 20초 (폰에서 14초짜리 스노쿨링 초안)
+bl = [{"sec": 3, "media": 2, "start": .5, "text": "훅"}, {"sec": 3, "media": 1, "text": "어디"}, {"sec": 4, "media": 3, "start": .5, "text": "a"}, {"sec": 4, "media": 2, "start": 5, "text": "끝"}]
+b.stretch(bl, [{"kind": "사진"}, {"kind": "영상", "dur": 14.0}, {"kind": "영상", "dur": 21.5}])
+assert round(sum(x["sec"] for x in bl), 1) >= 20 and bl[-1]["text"] == "끝" and all(x["text"] or x.get("start") for x in bl), bl
 assert "같이 갈 사람에게 보내" in b.reels_rules({})
 
 # 분야 = 블로그 카테고리: 분야별 소제목·제목, 육아 일상은 일기, 예전 분야(가전·육아)는 새 이름으로
@@ -364,13 +368,13 @@ assert "겹침" not in [x["text"] for x in _vd["blocks"]], "같은 영상 겹친
 assert all(s + c <= 21.5 - b.CUT_TAIL + 1e-6 for m, s, c in _cuts if m == 2), _cuts
 assert _vd["blocks"][-1]["text"] == "시야 하나로 충분" and _vd["outro"] == "시야 하나로 충분"
 assert _vd["cardHead"] == "같이 갈 사람에게 보내 두세요" and b.card_head({"유형": "체험단", "분야": "맛집"}) == "가기 전에 저장해 두세요"
-assert sum(x["sec"] for x in _vd["blocks"]) >= 12, "영상 재료가 있으면 영상 컷을 늘려 15초 쪽으로"
+assert sum(x["sec"] for x in _vd["blocks"]) >= 12, "영상 재료가 있으면 영상 컷을 늘려 20초 쪽으로"
 _many = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": t, "sec": 1.5, "text": str(t)} for t in (1, 4, 7, 10, 13)]}, {}, _vm, False)
 assert sum(x["media"] == 2 for x in _many["blocks"]) == 4, "한 영상 최대 4컷"
 _vc = b.carry({"blocks": [{"media": 2, "sec": 2, "text": "a"}, {"media": 2, "sec": 2, "text": "b"}], "caption": "c", "hashtags": []}, _vd)
-_old2 = [x["start"] for x in _vd["blocks"] if x["media"] == 2]
+_old2 = [x["start"] for x in _vd["blocks"] if x["media"] == 2 and x["text"]]   # 자막 컷끼리 (자막 없는 채우기 컷은 따로)
 assert [x["start"] for x in _vc["blocks"]] == _old2[:2] and _vc["outro"] == _vd["outro"], "고쳐도 같은 영상의 n번째 컷 시작점·마무리 유지"
-assert any("15~22초" in w for w in b.check_reels({**_vd, "blocks": _vd["blocks"][:2]}, {"유형": "내돈내산"})), "영상 재료가 넉넉한데 짧으면 경고"
+assert any("20~28초" in w for w in b.check_reels({**_vd, "blocks": _vd["blocks"][:2]}, {"유형": "내돈내산"})), "영상 재료가 넉넉한데 짧으면 경고"
 assert "(저화질)" in b.build_reels_prompt({}, _vm) and "21.5초" in b.build_reels_prompt({}, _vm)
 # 첫 장면 영상 우선 (2026-12-20): 프롬프트에 규칙, 저화질 영상으로 연 훅은 대표 사진으로
 assert "영상 우선" in b.reels_rules({})
@@ -378,7 +382,7 @@ _lo = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": 1, "sec": 1.5, "
 assert _lo["blocks"][0]["media"] == 1 and _lo["blocks"][0]["text"] == "훅", "저화질 영상으로 연 훅은 대표 사진으로"
 print("릴스 영상 컷 점검 통과")
 _xd = b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "blocks": [{"media": 2, "start": 6, "sec": 2, "x": "0.45", "text": "a"}, {"media": 2, "start": 9, "sec": 2, "x": 7, "text": "b"}]}, {}, _vm, False)
-assert [x.get("x") for x in _xd["blocks"]] == [0.45, 1.0]
+assert [x.get("x") for x in _xd["blocks"] if x["text"]] == [0.45, 1.0]   # 자막 없는 컷은 20초 채우기로 더한 것
 assert [x.get("x") for x in b.carry({"blocks": [{"media": 2, "sec": 2, "text": "a"}, {"media": 2, "sec": 2, "text": "b"}]}, _xd)["blocks"]] == [0.45, 1.0], "고쳐도 주인공 위치 유지"
 print("주인공 위치 힌트 점검 통과")
 assert "아쉬운 점을 말했을 때만" in b.reels_rules({}), "작성자가 말하지 않은 아쉬운 점을 릴스가 지어내지 않게 (앱 세션 실측 2026-12-20)"
@@ -416,3 +420,17 @@ assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋�
 assert b.card_rows([["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"], ["웨이팅", "20분"]], "20분 기다릴 만함") == [["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"]]
 assert "최대 40초" in b.build_reels_prompt({"분야": "맛집"}, [{"kind": "사진"}] * 3)
 print("끝 카드 중복·40초 점검 통과")
+# 평가 V02 3단계: 같은 길이 사진 장면은 짧게·길게 번갈아 (합은 그대로, 첫 장면·영상은 그대로)
+_vm = [{"file": f"{i}.jpg", "kind": "사진"} for i in range(1, 6)] + [{"file": "v.mp4", "kind": "영상", "dur": 10}]
+_vb = [{"media": 1, "sec": 2.5}, {"media": 2, "sec": 2.5}, {"media": 3, "sec": 2.5}, {"media": 4, "sec": 2.5}, {"media": 6, "sec": 2.0}, {"media": 5, "sec": 2.5}]
+b.vary(_vb, _vm)
+assert [x["sec"] for x in _vb] == [2.5, 2.1, 2.9, 2.5, 2.0, 2.5], _vb
+print("장면 길이 섞기 점검 통과")
+
+# 릴스구도점검_V01: 대표 사진을 첫 장면으로 옮겨도 주인공 위치(x) 유지, AI 가 빠뜨린 영상은 가운데 구간
+_gm = [{"file": "1.jpg", "kind": "사진"}, {"file": "2.jpg", "kind": "사진"}, {"file": "v.mp4", "kind": "영상", "dur": 20}]
+_g = b.assemble_reels({"title": "t", "best": 2, "caption": "c", "hashtags": [], "blocks": [{"media": 1, "sec": 2, "text": "입구", "x": .5}, {"media": 2, "sec": 2, "text": "국밥", "x": .7}]}, {"유형": "내돈내산"}, _gm, True)
+assert _g["blocks"][0]["media"] == 2 and _g["blocks"][0]["x"] == .7, _g["blocks"]
+_gv = [x for x in _g["blocks"] if x["media"] == 3]
+assert 8.5 in [x["start"] for x in _gv], _gv   # AI 가 빠뜨린 영상은 가운데 구간 (20초 채우기 컷이 더 붙을 수 있음)
+print("릴스 구도 점검 통과")

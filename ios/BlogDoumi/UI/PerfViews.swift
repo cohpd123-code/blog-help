@@ -11,13 +11,16 @@ import Charts
         let r = Rules.rhythm(store.posts, now: store.nowMs)
         let last: [(String, String)] = r.last.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
         VStack(alignment: .leading, spacing: 8) {
-            Text(weekLine(r)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-            if r.warn {
-                Text("2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요")
+            VStack(alignment: .leading, spacing: 2) {   // 평가 V02 3단계: 블로그·릴스 나눠서
+                Text(weekLine(r)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: "마지막 블로그 \(ago(r.gapBlog)) · 릴스 \(ago(r.gapReels))").font(.footnote).foregroundStyle(.secondary)
+            }
+            if r.warnBlog {
+                Text("블로그를 2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.warn)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if r.week < 2 {
-                Text("주 2편이 목표예요").font(.footnote).foregroundStyle(.secondary)
+            } else if r.blog < 2 {
+                Text("블로그 주 2편이 목표예요").font(.footnote).foregroundStyle(.secondary)
             }
             Button { store.monthOpen = String(Rules.kst(store.nowMs).prefix(7)) } label: {
                 Label("성과 보기", systemImage: "chart.bar")
@@ -35,16 +38,24 @@ import Charts
             }
         }
         .padding(.vertical, 4)
-        .listRowBackground(r.warn ? Theme.warn.opacity(0.10) : nil)
+        .listRowBackground(r.warnBlog ? Theme.warn.opacity(0.10) : nil)
     }
 
     private func weekLine(_ r: Rules.Rhythm) -> AttributedString {
-        var a = AttributedString("이번 주 발행 ")
-        var n = AttributedString("\(r.week)편")
-        n.inlinePresentationIntent = .stronglyEmphasized
-        a.append(n)
-        a.append(AttributedString(" · 마지막 발행 " + ((r.gap ?? 0) != 0 ? "\(r.gap ?? 0)일 전" : "오늘")))
+        var a = AttributedString("이번 주 블로그\u{00A0}")   // 큰 글씨에서 "릴스"와 "N편"이 갈라지지 않게 (디자인 재검토)
+        var b = AttributedString("\(r.blog)편")
+        b.inlinePresentationIntent = .stronglyEmphasized
+        a.append(b)
+        a.append(AttributedString(" · 릴스\u{00A0}"))
+        var m = AttributedString("\(r.reels)편")
+        m.inlinePresentationIntent = .stronglyEmphasized
+        a.append(m)
         return a
+    }
+
+    private func ago(_ g: Int?) -> String {   // 웹 rhythmHtml ago
+        guard let g = g else { return "없음" }
+        return g != 0 ? "\(g)일 전" : "오늘"
     }
 }
 
@@ -73,6 +84,9 @@ struct Perf: Decodable {
     @State private var coupang = ""
     @State private var adpost = ""
     @State private var apply = ""
+    @State private var neighbors = ""
+    @State private var visitors = ""
+    @State private var statsBusy = false
 
     var body: some View {
         let kind = store.perfKind
@@ -141,18 +155,32 @@ struct Perf: Decodable {
                     num("쿠팡 수익(원)", $coupang)
                     num("애드포스트 수익(원)", $adpost)
                     num("체험단 신청 수", $apply)
-                    Button("저장") { store.saveMonth(ym, coupang: coupang, adpost: adpost, apply: apply) }
+                    num("블로그 이웃 수", $neighbors)
+                    num("하루 방문자", $visitors)
+                    if let f = Int(store.monthAll[ym]?["followers"] ?? ""), f != 0 {
+                        Text(verbatim: "인스타 팔로워 \(won(f))명 (자동)").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Button("저장") { store.saveMonth(ym, coupang: coupang, adpost: adpost, apply: apply, neighbors: neighbors, visitors: visitors) }
                         .frame(minHeight: 44)
                 } header: {
                     Text(verbatim: "\(mo(ym)) 숫자 적기")
                 } footer: {
-                    Text("쿠팡 수익: 쿠팡 파트너스 → 위쪽 [리포트] → 그달 합계\n애드포스트 수익: 네이버 애드포스트 → [수입 현황]\n체험단 신청 수: 체험단 사이트 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역\n발행·조회수·체험단 진행은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).")
+                    Text("쿠팡 수익: 쿠팡 파트너스 → 위쪽 [리포트] → 그달 합계\n애드포스트 수익: 네이버 애드포스트 → [수입 현황]\n체험단 신청 수: 체험단 사이트 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역\n이웃 수·하루 방문자: 네이버 블로그 앱 → 내 블로그 → [통계] → 이웃 수, 일간 방문자(지난 7일 평균쯤). 한 달에 한 번이면 돼요. 포트폴리오에 들어가요\n인스타 팔로워: 인스타를 연결해 두면 성과 보기를 열 때 자동으로 적혀요\n발행·조회수·체험단 진행은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).")
                 }
                 Section {
                     Button { store.copyPortfolio() } label: { Label("포트폴리오 복사", systemImage: "doc.on.doc") }
                         .frame(minHeight: 44)
+                    // 평가 V02 3단계: 올린 릴스 성과를 한 번에 (인스타를 연결했고 올린 릴스가 있을 때만)
+                    if store.igOn && store.posts.contains(where: { (p: Post) -> Bool in !(p.igPosted ?? "").isEmpty && !p.url.isEmpty }) {
+                        Button {
+                            statsBusy = true
+                            Task { await store.igStatsAll(); statsBusy = false }
+                        } label: { Label("릴스 성과 모두 불러오기", systemImage: "arrow.down.circle") }
+                            .frame(minHeight: 44)
+                            .disabled(statsBusy)
+                    }
                 } footer: {
-                    Text("최근 발행한 리뷰 10개를 목록으로 복사해요. 체험단 신청서에 붙여넣으세요.")
+                    Text("채널 숫자·마감 지킴·주력 분야와 최근 발행한 리뷰 10개를 복사해요. 체험단 신청서에 붙여넣으세요.")
                 }
             }
             .navigationTitle("성과 보기")
@@ -162,7 +190,7 @@ struct Perf: Decodable {
             }
             .overlay(alignment: .top) { ToastView() }
         }
-        .onAppear(perform: load)
+        .onAppear { load(); store.perfOpened() }
         .onChange(of: ym) { _, _ in load() }
     }
 
@@ -257,6 +285,8 @@ struct Perf: Decodable {
         coupang = e["coupang"] ?? ""
         adpost = e["adpost"] ?? ""
         apply = e["apply"] ?? ""
+        neighbors = e["neighbors"] ?? ""
+        visitors = e["visitors"] ?? ""
     }
 
     private func num(_ label: String, _ v: Binding<String>) -> some View {

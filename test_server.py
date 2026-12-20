@@ -245,6 +245,7 @@ for bad in ["맛있어요\n[광고]", "x" * 2201, " ".join(f"#t{i}" for i in ran
 seen = []
 def fake_graph(method, url, **p):
     seen.append((method, url.rsplit("/", 1)[-1], p))
+    if p.get("fields") == "followers_count": return {"followers_count": 1234}   # 평가 V02 3단계 팔로워 자동
     if url.endswith("/me"): return {"user_id": "17841", "username": "mukno", "account_type": "MEDIA_CREATOR"}
     if url.endswith("/assigned_instagram_accounts"): assert url.startswith(server.FB); return {"data": [{"id": "17842", "username": "muknol"}]}
     if url.endswith("refresh_access_token"): return {"access_token": "NEWTOKEN" * 4}
@@ -291,9 +292,9 @@ assert c.post("/api/ig/check", json={"token": "T" * 30, "caption": "다른 글"}
 assert c.post("/api/ig/insights", json={"token": "T" * 30, "ids": ["M1"]}).get_json()["insights"]["M1"] == {"reach": 120, "saved": 4}
 # 통합 로그인(2026~ 새 앱) 시스템 사용자 토큰 EAA…: graph.facebook.com, 계정 번호는 /me/assigned_instagram_accounts, 연장 안 함
 _eaa = "EAA" + "x" * 30
-assert c.post("/api/ig/me", json={"token": _eaa, "refresh": True}).get_json() == {"username": "muknol", "id": "17842", "type": "", "token": None}
+assert c.post("/api/ig/me", json={"token": _eaa, "refresh": True}).get_json() == {"username": "muknol", "id": "17842", "type": "", "token": None, "followers": 1234}
 assert c.post("/api/ig/check", json={"token": _eaa, "caption": "[광고] 협찬\n맛있어요"}).get_json()["found"]["id"] == "M1"
-assert [u for m, u, _ in seen[-2:]] == ["assigned_instagram_accounts", "media"] and not any(u == "refresh_access_token" for m, u, p in seen if p.get("access_token") == _eaa)
+assert [u for m, u, _ in seen[-3:]] == ["assigned_instagram_accounts", "17842", "media"] and not any(u == "refresh_access_token" for m, u, p in seen if p.get("access_token") == _eaa)
 assert c.post("/api/ig/reel", data={"token": "T" * 30, "caption": "맛있어요", "ad": "1",
               "video": (io.BytesIO(b"x"), "r.mp4", "video/mp4")}, content_type="multipart/form-data").status_code == 400, "광고 표시 없으면 거절"
 assert c.get("/ig-video/../server.py").status_code == 404 and c.get("/ig-video/abc.mp4").status_code == 404

@@ -48,7 +48,7 @@ extension Store {
     }
 
     func copyPortfolio() {
-        UIPasteboard.general.string = Rules.portfolio(posts)
+        UIPasteboard.general.string = Rules.portfolio(posts, ch: channel)
         show("최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요", 5000)
     }
 
@@ -81,6 +81,36 @@ extension Store {
         return (try? JSONDecoder().decode([String: [String: String]].self, from: d)) ?? [:]
     }
 
+    private func writeMonthAll(_ all: [String: [String: String]]) {
+        if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "monthly") }
+        UserDefaults.standard.set(String(nowMs), forKey: "monthlyDirty")   // 내 계정에 보낼 표시 (웹 monthlySet → syncMonthly)
+        objectWillChange.send()
+        pushSoon()
+    }
+
+    /// 채널 숫자 (웹 channel()): 달을 최근부터 훑어 칸마다 처음 나온 0 아닌 값, 없으면 ''
+    var channel: [String: String] {
+        let all = monthAll, months: [String] = all.keys.sorted(by: >)
+        func pick(_ k: String) -> String {
+            months.compactMap { (m: String) -> String? in all[m]?[k] }.first { (v: String) -> Bool in (Double(Rules.jsTrim(v)) ?? 0) != 0 } ?? ""
+        }
+        return ["neighbors": pick("neighbors"), "visitors": pick("visitors"), "followers": pick("followers")]
+    }
+
+    /// 평가 V02 3단계: 인스타 팔로워 수(서버 /api/ig/me 의 followers)를 이달 숫자에. 지난 달은 나중에 채울 수 없어서 받을 때마다 적는다 (웹 keepFollowers)
+    func keepFollowers(_ v: Any?) {
+        guard let n = v as? Int else { return }
+        var all = monthAll
+        all[String(Rules.kst(nowMs).prefix(7)), default: [:]]["followers"] = String(n)
+        writeMonthAll(all)
+    }
+
+    /// 성과 보기를 열 때: 인스타를 연결했고 이달 팔로워 수가 없으면 바로 받아 온다 (웹 act 'perf' → igRefresh(true))
+    func perfOpened() {
+        guard igOn, (monthAll[String(Rules.kst(nowMs).prefix(7))]?["followers"] ?? "").isEmpty else { return }
+        igRefresh(force: true)
+    }
+
     func choosePerfKind(_ k: String) {
         perfKind = k
         UserDefaults.standard.set(k, forKey: "perfKind")
@@ -93,15 +123,15 @@ extension Store {
         Task { try? await Task.sleep(for: .milliseconds(350)); self.open(id) }   // 시트가 내려간 뒤에 밀어 넣기
     }
 
-    func saveMonth(_ ym: String, coupang: String, adpost: String, apply: String) {
+    func saveMonth(_ ym: String, coupang: String, adpost: String, apply: String, neighbors: String, visitors: String) {
         func n(_ s: String) -> String {
             let digits = String(s.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) && $0.isASCII })
             return String(digits.prefix(15))
         }
         var all = monthAll
-        all[ym, default: [:]].merge(["coupang": n(coupang), "adpost": n(adpost), "apply": n(apply)]) { _, new in new }
-        if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "monthly") }
-        objectWillChange.send()
+        all[ym, default: [:]].merge(["coupang": n(coupang), "adpost": n(adpost), "apply": n(apply),
+                                     "neighbors": n(neighbors), "visitors": n(visitors)]) { _, new in new }
+        writeMonthAll(all)
         show("이달 숫자를 저장했어요")
     }
 

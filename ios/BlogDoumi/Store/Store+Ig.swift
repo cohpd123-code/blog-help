@@ -22,6 +22,7 @@ extension Store {
                 // 붙여넣은 토큰이 클립보드에 남아 있을 수 있어 지울지 묻는다 (hasStrings 는 '붙여넣기 허용' 창을 띄우지 않음). 창을 닫기 전에 켠다
                 self.igClipAsk = UIPasteboard.general.hasStrings
                 self.igUser = u
+                self.keepFollowers(r["followers"])
                 self.show("@\(u) 계정을 연결했어요", 4000)
             } catch {
                 self.show((error as? API.Fail)?.message ?? "연결하지 못했어요", 6000)
@@ -36,14 +37,16 @@ extension Store {
         show("인스타 연결을 끊었어요")
     }
 
-    /// 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내)
-    func igRefresh() {
+    /// 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내). 팔로워 수도 이달 숫자에.
+    /// force = 성과 보기에서 팔로워 수만 바로 받기 (연장 없이, 웹 igRefresh(true))
+    func igRefresh(force: Bool = false) {
         let d = UserDefaults.standard
-        guard let token = Keychain.read("igToken"), Date().timeIntervalSince1970 - d.double(forKey: "igAt") > 7 * 86400 else { return }
+        guard let token = Keychain.read("igToken"), force || Date().timeIntervalSince1970 - d.double(forKey: "igAt") > 7 * 86400 else { return }
         Task {
-            guard let r = try? await API.json("/api/ig/me", ["token": token, "refresh": true]) else { return }
+            guard let r = try? await API.json("/api/ig/me", ["token": token, "refresh": !force]) else { return }
             if let u = r["username"] as? String { d.set(u, forKey: "igUser") }
             if let t = r["token"] as? String, !t.isEmpty { Keychain.write("igToken", t); d.set(Date().timeIntervalSince1970, forKey: "igAt") }
+            self.keepFollowers(r["followers"])
         }
     }
 
@@ -113,21 +116,61 @@ extension Store {
                 let r = try await API.json("/api/ig/insights", ["token": token, "ids": [mid]])
                 let m = (r["insights"] as? [String: Any])?[mid] as? [String: Any] ?? [:]
                 if let e = m["error"] as? String { throw API.Fail(status: 400, message: e + " (토큰을 만들 때 인사이트 권한도 체크해야 해요)") }
-                func n(_ k: String) -> Int? { (m[k] as? NSNumber)?.intValue }
-                let watch: Double? = (m["ig_reels_avg_watch_time"] as? NSNumber).map { ($0.doubleValue / 100).rounded() / 10 }
-                let now = self.nowMs
-                self.edit(id) { q in
-                    var s = q.stats ?? Stats()
-                    s.views = n("views") ?? s.views
-                    s.reach = n("reach"); s.saved = n("saved"); s.shares = n("shares")
-                    s.watch = (watch ?? 0) > 0 ? watch : nil
-                    s.at = now
-                    q.stats = s
-                }
+                self.keepInsights(id, m)
                 self.show("인스타 성과를 불러왔어요")
             } catch {
                 self.show((error as? API.Fail)?.message ?? "불러오지 못했어요", 7000)
             }
+        }
+    }
+
+    /// 인스타 인사이트 한 편(m)을 글 성과에 적고 저장 (igStats·igStatsAll 공통, 웹과 같은 계산)
+    private func keepInsights(_ id: String, _ m: [String: Any]) {
+        func n(_ k: String) -> Int? { (m[k] as? NSNumber)?.intValue }
+        let watch: Double? = (m["ig_reels_avg_watch_time"] as? NSNumber).map { ($0.doubleValue / 100).rounded() / 10 }
+        let now = nowMs
+        edit(id) { q in
+            var s = q.stats ?? Stats()
+            s.views = n("views") ?? s.views
+            s.reach = n("reach"); s.saved = n("saved"); s.shares = n("shares")
+            s.watch = (watch ?? 0) > 0 ? watch : nil
+            s.at = now
+            q.stats = s
+        }
+    }
+
+    /// 성과 보기 [릴스 성과 모두 불러오기] (평가 V02 3단계, 웹 igStatsAll): 올린 릴스 성과를 20개씩 한 번에
+    func igStatsAll() async {
+        guard let token = Keychain.read("igToken") else { show("먼저 인스타를 연결해 주세요"); return }
+        let list: [Post] = posts.filter { !($0.igPosted ?? "").isEmpty && !$0.url.isEmpty }
+        let ids: [String] = list.compactMap { $0.igPosted }
+        var n = 0, err = ""
+        do {
+            for i in stride(from: 0, to: ids.count, by: 20) {
+                let part: [String] = Array(ids[i..<min(i + 20, ids.count)])
+                let r = try await API.json("/api/ig/insights", ["token": token, "ids": part])
+                let got = r["insights"] as? [String: Any] ?? [:]
+                for x in list {
+                    guard let mid = x.igPosted, let m = got[mid] as? [String: Any] else { continue }
+                    if let e = m["error"] as? String { err = e; continue }
+                    keepInsights(x.id, m)
+                    n += 1
+                }
+            }
+            show(n > 0 ? "릴스 \(n)편의 성과를 불러왔어요" + (err.isEmpty ? "" : " (일부는 못 불러왔어요)")
+                       : err + " (토큰을 만들 때 인사이트 권한도 체크해야 해요)", 6000)
+        } catch {
+            show((error as? API.Fail)?.message ?? "불러오지 못했어요", 7000)
+        }
+    }
+
+    /// 올리기 창 조회수 아래 체크: 인스타 앱에서 유료 파트너십 레이블을 켰음 (켜면 시각 ms, 끄면 0 — 웹 labelOk)
+    func setLabelOk(_ on: Bool) {
+        guard let id = curID else { return }
+        let now = nowMs
+        edit(id) {
+            $0.labelOk = on ? now : 0
+            if !on { $0.after?["label"] = nil }   // 예전 체크(after.label)도 함께 끔
         }
     }
 

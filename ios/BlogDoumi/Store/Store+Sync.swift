@@ -162,7 +162,7 @@ extension Store {
                 _ = setAuth(Supa.parse(d) as? [String: Any], conf: a.conf)
             } else if st == 400 || st == 401 {
                 clearAuth()
-                show("로그인이 풀렸어요. ⋯ 메뉴 → 로그인·가입에서 다시 로그인해 주세요", 6000)
+                show("로그인이 풀렸어요. 목록 아래 [☁️ 로그인·가입]에서 다시 로그인해 주세요", 6000)
             }
         } catch {}   // 인터넷이 끊겼으면 지금 표로 두고 다음에 다시
         return cloud.auth?.access_token ?? ""
@@ -232,6 +232,45 @@ extension Store {
 
     private func rpc(_ fn: String, _ body: Data, uid: String? = nil) async throws -> [String: Any] {
         (try await sb("/rest/v1/rpc/" + fn, method: "POST", raw: body, uid: uid) as? [String: Any]) ?? [:]
+    }
+
+    /// 달별 숫자 (웹 syncMonthly, tools/supabase_setup_v5.sql): 고친 게 있으면 push_kv 로 보내고(칸마다 합침), 없으면 받아서 합친다.
+    /// 표가 아직 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에). 계정이 바뀌면 멈춤
+    private func syncMonthly(_ uid: String) async throws {
+        let ud = UserDefaults.standard
+        func obj(_ s: String?) -> Any { s.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]() }
+        func text(_ o: Any) -> String {
+            guard JSONSerialization.isValidJSONObject(o), let d = try? JSONSerialization.data(withJSONObject: o) else { return "{}" }
+            return String(decoding: d, as: UTF8.self)
+        }
+        do {
+            let was: String? = ud.string(forKey: "monthlyUid")
+            if let w = was, w != uid { ud.removeObject(forKey: "monthlyDirty"); ud.set("{}", forKey: "monthly") }   // 다른 계정 숫자는 올리지 않음
+            let mine: Any = obj(ud.string(forKey: "monthly"))
+            let stamp: String? = ud.string(forKey: "monthlyDirty")
+            if stamp != nil || (was == nil && !((mine as? [String: Any])?.isEmpty ?? true)) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
+                guard let clean = RulesJS.rawJSON("monthlyClean", "[" + text(mine) + "]") else { return }
+                let body = try JSONSerialization.data(withJSONObject: ["p_key": "monthly", "p_data": obj(clean)])
+                let out = try await rpc("push_kv", body, uid: uid)
+                try live(uid)
+                if ud.string(forKey: "monthlyDirty") == stamp,
+                   let m = RulesJS.rawJSON("monthlyMerge", "[" + text(obj(ud.string(forKey: "monthly"))) + "," + text(out) + "]") {
+                    ud.set(m, forKey: "monthly")
+                    ud.removeObject(forKey: "monthlyDirty")
+                }
+            } else {
+                let rows = try await sb("/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq." + Store.qv(uid), uid: uid) as? [[String: Any]]
+                try live(uid)
+                if let data = rows?.first?["data"], ud.string(forKey: "monthlyDirty") == nil,
+                   let m = RulesJS.rawJSON("monthlyMerge", "[" + text(mine) + "," + text(data) + "]") {
+                    ud.set(m, forKey: "monthly")
+                }
+            }
+            ud.set(uid, forKey: "monthlyUid")
+            objectWillChange.send()
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw error }   // 계정이 바뀜·멈춤만 위로
+        }
     }
 
     /// 맞추기를 시작한 계정 그대로이고 멈추지 않았는지 (아니면 CancellationError)
@@ -496,6 +535,7 @@ extension Store {
                 try await pull(full, uid)
                 full = false
                 try await pushAll(uid)
+                try await syncMonthly(uid)
             } while syncAgain && canSync
             try live(uid)
             cloud.at = nowMs

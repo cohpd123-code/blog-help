@@ -71,9 +71,10 @@ enum Aim {
         for _ in 0..<2 {
             let u = v
             v = u.indices.map { (i: Int) -> Double in
-                let q: Int = min(r, i, u.count - 1 - i)
-                let sum: Double = u[(i - q)...(i + q)].reduce(0, +)
-                return sum / Double(2 * q + 1)
+                // 끝은 끝 값을 이어 붙여 같은 폭으로 평균 (웹 aimPath, 릴스구도점검_V01)
+                var sum: Double = 0
+                for d in -r...r { sum += u[min(u.count - 1, max(0, i + d))] }
+                return sum / Double(2 * r + 1)
             }
         }
         return v
