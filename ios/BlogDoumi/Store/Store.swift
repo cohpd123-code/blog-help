@@ -90,6 +90,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     var pushTask: Task<Void, Never>? = nil     // 저장 3초 뒤 맞추기 (연속 저장은 묶음)
     var tokTask: Task<String, Never>? = nil    // 로그인 표 새로 받기 (한 번에 하나)
     var vidTask: Task<Void, Never>? = nil      // 영상 720p 사본 올리기 (맞추기와 따로, 한 번에 하나)
+    var vidFails: [String: Int] = [:]          // 사본 줄이기 실패 횟수 (앱을 다시 켜면 처음부터)
 
     // 내부 상태 (Store+Jobs 도 씀)
     var reqs: [String: (path: String, body: Data, tried: Bool)] = [:]   // 마지막 요청, 메모리에만
@@ -676,6 +677,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }   // d.media 순서 (기기에 없는 사진은 썸네일로)
         let music: URL? = Music.url(Music.of(p))
         show("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        pauseVid()   // 뒤에서 줄이던 영상 사본은 멈추고(다음 맞추기 때 다시) 이 일이 먼저
         reelProgress = 0
         stepFail["reel"] = nil
         UIApplication.shared.isIdleTimerDisabled = true

@@ -236,37 +236,40 @@ extension Store {
         (try await sb("/rest/v1/rpc/" + fn, method: "POST", raw: body, uid: uid) as? [String: Any]) ?? [:]
     }
 
-    /// 달별 숫자 (웹 syncMonthly, tools/supabase_setup_v5.sql): 고친 게 있으면 push_kv 로 보내고(칸마다 합침), 없으면 받아서 합친다.
-    /// 표가 아직 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에). 계정이 바뀌면 멈춤
+    /// 달별 숫자 (웹 syncMonthly, tools/supabase_setup_v5.sql). 고친 게 있으면 서버 값을 먼저 받아, 마지막으로 맞춘 값(monthlyBase)과
+    /// 달라진 칸만 push_kv 로 보낸다 — 예전엔 기기 사본 전체(빈 칸 포함)를 보내 다른 기기가 고친 값을 지웠다 (평가V03 P0-4).
+    /// 고친 게 없으면 받아서 합친다(서버 칸이 이김). 표가 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에). 계정이 바뀌면 멈춤
     private func syncMonthly(_ uid: String) async throws {
         let ud = UserDefaults.standard
-        func obj(_ s: String?) -> Any { s.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]() }
+        func obj(_ s: String?) -> [String: Any] { s.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:] }
         func text(_ o: Any) -> String {
             guard JSONSerialization.isValidJSONObject(o), let d = try? JSONSerialization.data(withJSONObject: o) else { return "{}" }
             return String(decoding: d, as: UTF8.self)
         }
+        func clean(_ o: Any) -> [String: Any]? { RulesJS.rawJSON("monthlyClean", "[" + text(o) + "]").map { obj($0) } }
         do {
             let was: String? = ud.string(forKey: "monthlyUid")
-            if let w = was, w != uid { ud.removeObject(forKey: "monthlyDirty"); ud.set("{}", forKey: "monthly") }   // 다른 계정 숫자는 올리지 않음
-            let mine: Any = obj(ud.string(forKey: "monthly"))
+            if let w = was, w != uid { ud.removeObject(forKey: "monthlyDirty"); ud.removeObject(forKey: "monthlyBase"); ud.set("{}", forKey: "monthly") }   // 다른 계정 숫자는 올리지 않음
+            guard let mine = clean(obj(ud.string(forKey: "monthly"))) else { return }
             let stamp: String? = ud.string(forKey: "monthlyDirty")
-            if stamp != nil || (was == nil && !((mine as? [String: Any])?.isEmpty ?? true)) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
-                guard let clean = RulesJS.rawJSON("monthlyClean", "[" + text(mine) + "]") else { return }
-                let body = try JSONSerialization.data(withJSONObject: ["p_key": "monthly", "p_data": obj(clean)])
-                let out = try await rpc("push_kv", body, uid: uid)
-                try live(uid)
-                if ud.string(forKey: "monthlyDirty") == stamp,
-                   let m = RulesJS.rawJSON("monthlyMerge", "[" + text(obj(ud.string(forKey: "monthly"))) + "," + text(out) + "]") {
-                    ud.set(m, forKey: "monthly")
-                    ud.removeObject(forKey: "monthlyDirty")
+            let rows = try await sb("/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq." + Store.qv(uid), uid: uid) as? [[String: Any]]
+            try live(uid)
+            guard let server = clean(rows?.first?["data"] ?? [String: Any]()) else { return }
+            var now: [String: Any] = server
+            if stamp != nil || (was == nil && !mine.isEmpty) {   // 로그인 전에 적은 숫자는 처음 한 번 (빈 서버 칸만 채움)
+                let diff = Rules.monthlyDiff(mine, base: ud.string(forKey: "monthlyBase").map { obj($0) }, server: server)
+                if !diff.isEmpty {
+                    let body = try JSONSerialization.data(withJSONObject: ["p_key": "monthly", "p_data": diff])
+                    let out = try await rpc("push_kv", body, uid: uid)
+                    now = clean(out) ?? server
+                    try live(uid)
                 }
-            } else {
-                let rows = try await sb("/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq." + Store.qv(uid), uid: uid) as? [[String: Any]]
-                try live(uid)
-                if let data = rows?.first?["data"], ud.string(forKey: "monthlyDirty") == nil,
-                   let m = RulesJS.rawJSON("monthlyMerge", "[" + text(mine) + "," + text(data) + "]") {
-                    ud.set(m, forKey: "monthly")
-                }
+            }
+            if ud.string(forKey: "monthlyDirty") == stamp,   // 보내는 사이 또 고쳤으면 그 칸은 다음 번에
+               let m = RulesJS.rawJSON("monthlyMerge", "[" + text(obj(ud.string(forKey: "monthly"))) + "," + text(now) + "]") {
+                ud.set(m, forKey: "monthly")
+                ud.set(text(now), forKey: "monthlyBase")
+                ud.removeObject(forKey: "monthlyDirty")
             }
             ud.set(uid, forKey: "monthlyUid")
             objectWillChange.send()
@@ -851,6 +854,9 @@ extension Store {
 
     // ---------- 영상 사본 (영상공유설계안_V01, 웹 vidRun): 다른 기기에서도 릴스를 만들 수 있게 720p·60초 사본을 <계정>/<영상id>.mp4 에 ----------
     /// 맞추기가 끝난 뒤 따로, 한 번에 하나. 이 기기 원본 영상 중 사본이 없거나 구간이 바뀐 것을 하나씩 올리고 vr 을 켜 글을 다시 보낸다
+    /// 초안 준비·릴스 만들기가 먼저: 뒤에서 줄이던 사본은 멈춘다. 사본 표시(vr)가 안 켜졌으니 다음 맞추기 때 처음부터 다시
+    func pauseVid() { vidTask?.cancel(); vidTask = nil }
+
     func vidRun() {
         guard vidTask == nil, canSync, let uid = cloud.auth?.user.id, MediaItem.safeID(uid) else { return }
         vidTask = Task {
@@ -860,6 +866,12 @@ extension Store {
     }
 
     private func vidLoop(_ uid: String) async {
+        // 4.8: 예전엔 한 번 실패(화면 뒤로 가서 줄이기가 끊기는 등)로 '못 보냄'이 굳어 다시 올리지 않았다 → 새 버전에서 한 번 풀어 다시 시도
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        if UserDefaults.standard.string(forKey: "noUpVReset") != build {
+            for p in posts + bin { for m in p.media where m.noUpV == true { setMedia(p.id, m.id) { $0.noUpV = nil } } }
+            UserDefaults.standard.set(build, forKey: "noUpVReset")
+        }
         for id in (posts + bin).map({ $0.id }) {
             guard let p = find(id), !Rules.isEmpty(p), (p.syncRev ?? 0) > 0 else { continue }   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
             for m in p.media where m.kind == "영상" && !m.file.isEmpty && m.cp != true && m.noUpV != true && MediaItem.safeID(m.id) {
@@ -872,15 +884,22 @@ extension Store {
                 let want: Double = (m.vr == true ? (m.vdur ?? 0) : dur) > Rules.VID_MAX ? Rules.vidFrom(find(id)?.draft, m.id) : 0
                 if m.vr == true && (m.vo ?? 0) == want { continue }
                 do {
-                    let b = try await Shrink.run(url, from: want)
+                    let b = try await Heavy.run { try await Shrink.run(url, from: want) }
                     try live(uid)
                     try await upFile(uid, m.id + ".mp4", b, type: "video/mp4")
                     try live(uid)
                 } catch is CancellationError {
                     return
                 } catch {
+                    if Task.isCancelled { return }   // 초안·릴스 만들기가 먼저라 멈춘 것 (pauseVid)
                     let f = error as? Supa.Fail, s = error as? Shrink.Fail, st = f?.status ?? 0
-                    if s != nil || st == 403 || st == 413 || st == 400 {   // 다시 해도 안 되는 것만 멈춤 (매번 다시 줄이지 않게)
+                    // 줄이기 실패는 화면이 켜진 채로 세 번 실패해야 멈춤 (화면 뒤로 가면 시스템이 끊어 실패하므로 세지 않고 다음에 다시, 평가V03 P0-2)
+                    var shrinkGaveUp = false
+                    if s != nil, UIApplication.shared.applicationState == .active {
+                        vidFails[m.id, default: 0] += 1
+                        shrinkGaveUp = vidFails[m.id, default: 0] >= 3
+                    }
+                    if shrinkGaveUp || st == 403 || st == 413 || st == 400 {   // 다시 해도 안 되는 것만 멈춤 (매번 다시 줄이지 않게)
                         setMedia(id, m.id) { $0.noUpV = true }
                         show(st == 403 ? "내 계정 보관함(300MB)이 차서 영상 사본을 올리지 못했어요. 오래된 글을 지우면 비워져요"
                              : s?.message ?? "영상 사본을 올리지 못했어요 (\(st))", 7000)

@@ -66,7 +66,7 @@ final class Notify: NSObject, UNUserNotificationCenterDelegate {
             guard wait > 60 else { continue }
             let c = UNMutableNotificationContent()
             c.title = h == 72 ? "먹놀키 사용 기간이 3일 남았어요" : "먹놀키 사용 기간이 내일 끝나요"
-            c.body = "SideStore 를 열어 먹놀키를 갱신(Refresh)해 주세요. 끝나면 앱이 열리지 않아요. 이미 갱신했으면 이 알림은 넘겨도 돼요"
+            c.body = "와이파이에서 LocalDevVPN 을 [Connect] 한 뒤, SideStore → My Apps 에서 먹놀키 옆 남은 날 단추(예: 3 DAYS)를 눌러 주세요. 끝나면 앱이 열리지 않아요(지우지 마세요). 이미 했으면 넘겨도 돼요"
             c.sound = .default
             try? await center.add(UNNotificationRequest(identifier: "expire-\(h)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
         }

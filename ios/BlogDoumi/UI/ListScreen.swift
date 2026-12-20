@@ -524,10 +524,10 @@ private struct FoldHeader: View {
         if store.tooOld && store.update == nil {   // F-02 (새 버전 카드가 있으면 그 카드에 한 줄로)
             ListCard(icon: "exclamationmark.arrow.triangle.2.circlepath", iconColor: Theme.warn, title: "앱을 업데이트해 주세요",
                      lines: ["지금 앱은 서버와 맞지 않아 일부 기능이 안 될 수 있어요. "
-                             + (AppInfo.sideloaded ? "SideStore 를 열어 먹놀키를 [새로고침]하거나 업데이트해 주세요." : "앱스토어(또는 TestFlight)에서 업데이트해 주세요.")],
+                             + (AppInfo.sideloaded ? "SideStore → My Apps 에서 먹놀키를 업데이트해 주세요." : "앱스토어(또는 TestFlight)에서 업데이트해 주세요.")],
                      bg: Color.yellow.opacity(0.22)) {
                 if AppInfo.sideloaded {
-                    Button("SideStore 열기") { store.openSideStore("SideStore 앱을 열어 [My Apps]에서 먹놀키를 업데이트하거나 [새로고침]해 주세요") }
+                    Button("SideStore 열기") { store.openSideStore("SideStore 앱을 열어 [My Apps]에서 먹놀키를 업데이트해 주세요") }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.large)
@@ -536,14 +536,17 @@ private struct FoldHeader: View {
         }
         if let n = store.expireDays {
             ListCard(icon: "clock.badge.exclamationmark", iconColor: Color.orange, title: "\(n)일 뒤 앱 서명이 끝나요",
-                     lines: ["SideStore 를 열어 먹놀키를 [새로고침]해 주세요. 혹시 몰라 먼저 백업을 받아 두면 안전해요."],
+                     lines: ["① 백업 받기 (혹시 몰라서)",
+                             "② 와이파이에서 LocalDevVPN 을 열어 [Connect]",
+                             "③ SideStore → My Apps → 먹놀키 옆 남은 날 단추(예: 3 DAYS) — 7 DAYS 로 바뀌면 끝",
+                             "앱이 안 열려도 지우지 마세요. ②·③ 만 하면 다시 열리고 글도 그대로예요."],
                      bg: Color.yellow.opacity(0.22)) {
                 Button { store.backup() } label: { Label("백업 받기", systemImage: "square.and.arrow.up") }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
                     .disabled(store.posts.isEmpty)
-                Button("SideStore 열기") { store.openSideStore("SideStore 앱을 열어 [My Apps]에서 먹놀키 옆 [새로고침]을 눌러 주세요") }
+                Button("SideStore 열기") { store.openSideStore("LocalDevVPN 을 [Connect] 한 뒤 SideStore → My Apps 에서 먹놀키 옆 남은 날 단추(예: 3 DAYS)를 눌러 주세요") }
                     .buttonStyle(.borderless)
                     .frame(minHeight: 44)
             }

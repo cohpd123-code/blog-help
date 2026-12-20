@@ -456,6 +456,8 @@ extension Store {
         let side: CGFloat = p.media.count > 30 ? 640 : 768
         var media: [SendMedia] = []
         var total = 0
+        pauseVid()   // 뒤에서 줄이던 영상 사본은 멈추고 이 일이 먼저
+        await Heavy.run {   // 무거운 영상 작업은 앱 전체에서 하나씩 (평가V03 P0-2)
         for m in p.media {   // 한 장씩 줄여 base64 글자만 모음
             var b64: String? = nil
             if let data = try? await MediaTools.jpeg(m.local ?? m, side: side, q: 0.8) { b64 = data.base64EncodedString() }   // 기기에 없는 사진은 썸네일로
@@ -466,6 +468,7 @@ extension Store {
                 total += s.b64.utf8.count
             }
             media.append(sm)
+        }
         }
         preparing.remove(id)
         if total > Rules.MAX_B64 {

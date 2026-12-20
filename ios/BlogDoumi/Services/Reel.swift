@@ -5,6 +5,19 @@ import UIKit
 import AVFoundation
 import CoreImage
 
+/// 무거운 영상 작업(초안 사진·장면 모음, 릴스 만들기, 영상 사본 줄이기)은 앱 전체에서 하나씩 (디코더·메모리가 겹쳐 꺼지지 않게, 평가V03 P0-2)
+actor Heavy {
+    static let shared = Heavy()
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private func lock() async { if busy { await withCheckedContinuation { waiting.append($0) } } else { busy = true } }
+    private func unlock() { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
+    static func run<T>(_ body: () async throws -> T) async rethrows -> T {
+        await shared.lock()
+        do { let v = try await body(); await shared.unlock(); return v } catch { await shared.unlock(); throw error }
+    }
+}
+
 enum Reel {
     struct ReelFail: Error {}
 
@@ -377,6 +390,10 @@ enum Reel {
     // sources 는 d.media 순서(초안 사진 번호 b.media 가 1부터 가리킴, Store.reelSave 와 같음). 못 찾은 사진은 nil.
     // music = 배경 음악 파일(Music.url, 없으면 nil). progress 는 배경에서 불림(퍼센트가 바뀔 때만).
     static func makeMP4(_ d: Draft, sources: [MediaItem?], music: URL? = nil, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        try await Heavy.run { try await make(d, sources: sources, music: music, name: name, progress: progress) }
+    }
+
+    private static func make(_ d: Draft, sources: [MediaItem?], music: URL?, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         guard !d.blocks.isEmpty else { throw ReelFail() }
         let url = Disk.tempURL(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -624,8 +641,9 @@ enum Reel {
         let cxAt = { (k: Int) -> Double? in path.map { Aim.now($0, t: Double(k) / 30 * rate) } }
         var last: CGImage? = nil
         var k = 0
-        if !times.isEmpty {
-            for await r in gen.images(for: times) {   // 순서대로 하나씩 받는다 (전부 모으지 않음)
+        // 12장씩 나눠 받는다 (평가V03 P0-3): 한 번에 다 맡기면 그리는 동안 뽑기가 앞서 달려 그림이 쌓여 메모리가 찰 수 있음
+        for c in stride(from: 0, to: times.count, by: 12) {
+            for await r in gen.images(for: Array(times[c..<min(c + 12, times.count)])) {   // 순서대로 하나씩 받는다
                 switch r {
                 case .success(requestedTime: _, image: let img, actualTime: _): last = img
                 case .failure: break
