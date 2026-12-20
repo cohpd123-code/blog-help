@@ -11,7 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.junit.Assume.assumeTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -24,8 +25,10 @@ class DraftStressTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun draftPhotosWhileShrinking(): Unit = runBlocking {
-        val files = File(ctx.filesDir, "media").listFiles()?.filter { it.length() > 500_000 }.orEmpty()
-        assumeTrue("files/media 에 사진·영상이 있어야 해요", files.isNotEmpty())
+        // 큰 사진·영상(가상 폰에서 직접 고른 것)이 없으면 저장소 시험 영상으로 (조용히 건너뛰지 않게, 평가V03 P0-10)
+        val files = File(ctx.filesDir, "media").listFiles()?.filter { it.length() > 500_000 }?.takeIf { it.isNotEmpty() }
+            ?: listOf("clip_av.mp4", "diving.mp4").map { a -> File(ctx.filesDir, "media/stress_$a").also { f -> f.parentFile!!.mkdirs(); InstrumentationRegistry.getInstrumentation().context.assets.open(a).use { i -> f.outputStream().use { i.copyTo(it) } } } }
+        var fails = 0
         val rt = Runtime.getRuntime()
         var peak = 0L
         var pss = 0L   // 그림·코덱 메모리까지 친 앱 전체 (메모리가 모자란 폰에서 안드로이드가 앱을 끄는 기준에 가까움)
@@ -43,9 +46,9 @@ class DraftStressTest {
                 val vid = f.name.endsWith(".mp4")
                 val m = Media(id = f.nameWithoutExtension, name = f.name, kind = if (vid) "영상" else "사진", t = "", file = rel, thumb = null)
                 val a = System.currentTimeMillis()
-                try { total += Base64.getEncoder().encodeToString(Images.jpeg(ctx, m, 768, 80)).length } catch (e: Throwable) { Log.w("Stress", "사진 줄이기 실패 ${f.name} ${e.javaClass.simpleName} ${e.message}") }   // Store.makeDraft 와 같게
+                try { total += Base64.getEncoder().encodeToString(Images.jpeg(ctx, m, 768, 80)).length } catch (e: Throwable) { fails++; Log.w("Stress", "사진 줄이기 실패 ${f.name} ${e.javaClass.simpleName} ${e.message}") }   // Store.makeDraft 와 같게
                 val b = System.currentTimeMillis()
-                if (vid) Reel.sheet(f.path)?.let { total += it.first.length; File(ctx.cacheDir, "sheet_${f.nameWithoutExtension}.jpg").writeBytes(Base64.getDecoder().decode(it.first)) }
+                if (vid) (Reel.sheet(f.path) ?: run { fails++; null })?.let { total += it.first.length; File(ctx.cacheDir, "sheet_${f.nameWithoutExtension}.jpg").writeBytes(Base64.getDecoder().decode(it.first)) }
                 Log.i("Stress", "${f.name} ${f.length() / 1000}KB 사진 ${b - a}ms 장면모음 ${System.currentTimeMillis() - b}ms")
             }
             System.currentTimeMillis() - t0
@@ -54,5 +57,8 @@ class DraftStressTest {
         shrink.await()
         watch.interrupt()
         Log.i("Stress", "초안 사진 줄이기 ${draftMs}ms · 전체 ${System.currentTimeMillis() - t0}ms · 보낼 글자 ${total / 1000}KB · 자바 메모리 최고 ${peak / 1_000_000}MB · 앱 전체 최고 ${pss / 1000}MB / 자바 한도 ${rt.maxMemory() / 1_000_000}MB · 파일 ${files.size}개")
+        assertEquals("사진·장면 모음 실패", 0, fails)
+        assertTrue("초안 사진 줄이기가 너무 느려요: ${draftMs}ms", draftMs < 120_000)
+        assertTrue("앱 메모리가 너무 많아요: ${pss / 1000}MB", pss / 1000 < 500)
     }
 }

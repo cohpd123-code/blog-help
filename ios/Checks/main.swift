@@ -810,6 +810,14 @@ for bad in ["http://blvydacsogfiektodsql.supabase.co", "https://evil.supabase.co
 }
 check(SupaConf.valid(supaOK, "sb_secret_x") == nil && SupaConf.valid(supaOK, nil) == nil, "실패: SupaConf 공개 키가 아닌 값을 받아들였어요")
 
+// 달별 숫자 보낼 칸 (평가V03 P0-4): 다른 기기가 고친 칸을 오래된 값·빈 칸으로 덮지 않는지 (안드로이드 MonthlyDiffTest 와 같은 예)
+let mdBase: [String: Any] = ["2026-12": ["visit": "100", "follow": "5"]]
+same(Rules.monthlyDiff(["2026-12": ["visit": "100", "follow": "7", "post": ""]], base: mdBase, server: ["2026-12": ["visit": "300", "follow": "5"]]),
+     ["2026-12": ["follow": "7"]], "monthlyDiff 바뀐 칸만")
+same(Rules.monthlyDiff(["2026-12": ["visit": ""]], base: ["2026-12": ["visit": "100"]], server: [:]), ["2026-12": ["visit": ""]], "monthlyDiff 지운 칸")
+same(Rules.monthlyDiff(["2026-11": ["visit": "9"], "2026-12": ["visit": "100", "follow": "", "post": "3"]], base: nil, server: ["2026-12": ["visit": "300"]]),
+     ["2026-11": ["visit": "9"], "2026-12": ["post": "3"]], "monthlyDiff 처음엔 빈 서버 칸만")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

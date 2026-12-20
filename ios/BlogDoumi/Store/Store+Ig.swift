@@ -58,6 +58,7 @@ extension Store {
         let music: URL? = Music.url(Music.of(p))
         if let v = igVideo, igDraft == d, igMusic == (music?.path ?? ""), FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        pauseVid()
         reelProgress = 0
         stepFail["ig"] = nil
         UIApplication.shared.isIdleTimerDisabled = true

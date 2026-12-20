@@ -43,6 +43,27 @@ class ReelTest {
         ),
     )
 
+    /** 끝 카드 (2026-12-20 저장·보내기 권유): 줄 0·2·5개 견본을 2초 프레임으로 그려 files/endcard.png 에 남긴다 (웹 reelCard 와 눈으로 비교) */
+    @Test fun endCardDrawsSaveAndShare() {
+        val ex = { h: String, s: String -> org.json.JSONObject().put("cardHead", h).put("cardShare", s).toString() }
+        val ds = listOf(
+            Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("위치", "세부"), listOf("이름", "세부 스노쿨링")), extra = ex("세부 가기 전에 저장", "같이 갈 버디에게 보내기")),
+            Draft(kind = "reels", ad = "[광고]", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("이런 분께", "데이트할 때"), listOf("메뉴", "생면 파스타"), listOf("가격", "1.8만원"), listOf("웨이팅", "20분"), listOf("주차", "건물 1시간")), extra = ex("주문할 때 꺼내 보게 저장", "맛집 찾는 친구에게 보내기")),
+            Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)), card = emptyList(), extra = ex("살 때 비교하게 저장", "고민하던 친구에게 보내기")),
+        )
+        assertTrue(com.blogdoumi.app.model.Rules.hasCard(ds[2]))
+        assertTrue(!com.blogdoumi.app.model.Rules.hasCard(Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)))))
+        val out = Bitmap.createBitmap(Reel.W * 3 + 40, Reel.H, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawColor(Color.WHITE)
+        ds.forEachIndexed { i, d ->
+            val b = Bitmap.createBitmap(Reel.W, Reel.H, Bitmap.Config.ARGB_8888)
+            Reel.frame(android.graphics.Canvas(b), d, d.blocks.size, null, 2.0f, com.blogdoumi.app.model.Rules.CARD_SEC.toFloat(), false)
+            c.drawBitmap(b, (i * (Reel.W + 20)).toFloat(), 0f, null)
+        }
+        File(ctx.filesDir, "endcard.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** t 초 프레임의 평균 밝기 (0~255) */
     private fun brightness(f: File, us: Long): Double {
         val r = MediaMetadataRetriever()

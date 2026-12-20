@@ -1,5 +1,6 @@
 package com.blogdoumi.app.media
 
+import kotlinx.coroutines.sync.withLock
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -42,7 +43,7 @@ object Reel {
     private const val FPS = 30
     private const val MIME = "video/avc"
     private const val NO_ENCODER = "이 폰에서는 영상 만들기가 안 돼요. [사진만 저장]을 써 주세요"
-    private const val FAIL = "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+    private const val FAIL = "영상 만들기가 멈췄어요. 한 번 더 눌러 주세요"
     /** 다른 기기에서 고른 사진·영상은 이 폰에 작은 미리보기만 있어 크게 늘리면 깨지고 영상은 멈춘다 → 만들지 않고 안내 */
     /** 다른 기기에서 올린 영상 사본(vr)을 아직 받는 중 (웹 reelErr 'fetching') */
     const val FETCHING = "다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요"
@@ -210,21 +211,27 @@ object Reel {
             c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
         }
         c.drawColor(Color.argb((0.62f * a * 255).roundToInt(), 12, 13, 15))
-        val top = H * 0.17f
-        val head = d.extra?.let { runCatching { org.json.JSONObject(it).optString("cardHead") }.getOrNull() }?.takeIf { it.isNotBlank() }   // 서버 card_head (글 종류·분야로 권유 하나)
-            ?: if (!d.ad.isNullOrEmpty()) "저장해 두고 확인하세요" else "가기 전에 저장해 두세요"
-        val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = black; textSize = 16 * U; textAlign = Paint.Align.CENTER; color = alpha(0xFF16181B.toInt(), a) }
-        val hw = hp.measureText(head) + 28 * U
-        c.drawRoundRect((W - hw) / 2, top - 15 * U, (W + hw) / 2, top + 15 * U, 3 * U, 3 * U, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(0xFFFFE38A.toInt(), a) })
-        mid(c, head, W / 2f, top + U, hp)
-        val rows = d.card.orEmpty()
-        val gap = minOf(44 * U, (H * 0.62f - H * 0.25f) / maxOf(1, rows.size - 1))
+        // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare, 0.6초 뒤 떠오르고 1.4초에 한 번 톡). 웹 reelCard 와 같게 (2026-12-20 11명 회의)
+        val none = d.card.isNullOrEmpty()   // 줄이 없으면 띠·알약을 가운데로 모은다
+        val top = H * (if (none) 0.34f else 0.21f)
+        val rise = (1 - a) * 12 * U
+        val head = Rules.draftStr(d, "cardHead") ?: if (!d.ad.isNullOrEmpty()) "저장해 두고 확인하세요" else "가기 전에 저장해 두세요"
+        val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = black; textAlign = Paint.Align.CENTER; color = alpha(0xFF16181B.toInt(), a) }
+        var fs = 18
+        while (fs > 15) { hp.textSize = fs * U; if (hp.measureText(head) + 28 * U <= W - 48 * U) break; fs-- }
+        hp.textSize = fs * U
+        val hw = minOf(W - 48 * U, hp.measureText(head) + 28 * U)
+        c.drawRoundRect((W - hw) / 2, top - 17 * U + rise, (W + hw) / 2, top + 17 * U + rise, 3 * U, 3 * U, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(0xFFFFE38A.toInt(), a) })
+        mid(c, head, W / 2f, top + U + rise, hp, hw - 20 * U)
+        val rows = d.card.orEmpty().take(5)
+        val y0 = H * 0.30f
+        val gap = minOf(40 * U, (H * 0.52f - y0) / maxOf(1, rows.size - 1))
         val kp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy; textSize = 15 * U; color = Color.argb((166 * a).roundToInt(), 255, 255, 255) }
         val vp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = black; textSize = 19 * U }
         val line = Paint().apply { color = Color.argb((46 * a).roundToInt(), 255, 255, 255) }
         val vx = maxOf(100 * U, 50 * U + (rows.maxOfOrNull { kp.measureText(it.getOrElse(0) { "" }) } ?: 0f))   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
         rows.forEachIndexed { j, r ->
-            val y = H * 0.25f + j * gap
+            val y = y0 + j * gap
             mid(c, r.getOrElse(0) { "" }, 36 * U, y, kp)
             var x = vx
             val right = W - 36 * U - side(y)
@@ -233,7 +240,16 @@ object Reel {
                 mid(c, part, x, y, vp, right - x)
                 x += vp.measureText(part)
             }
-            c.drawRect(36 * U, y + 22 * U, right, y + 22 * U + max(1f, U / 2), line)
+            val ly = y + minOf(22 * U, gap / 2)
+            c.drawRect(36 * U, ly, right, ly + max(1f, U / 2), line)
+        }
+        val share = Rules.draftStr(d, "cardShare")
+        if (share != null && t > 0.6f) {
+            val k = ((t - 0.6f) / 0.25f).coerceAtMost(1f)
+            val y = H * (if (none) 0.44f else 0.60f) + (1 - k) * 10 * U
+            val pop = if (t > 1.4f && t < 1.8f) 1 + 0.06f * kotlin.math.sin(Math.PI.toFloat() * (t - 1.4f) / 0.4f) else 1f
+            val cx = (W - side(y)) / 2   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
+            c.save(); c.scale(pop, pop, cx, y); pill(c, share, y, k); c.restore()
         }
         adMark(c, d)
     }
@@ -348,13 +364,15 @@ object Reel {
      * 크기: 넉넉한 폰은 인스타 권장 1080×1920·16Mbps, 그 밖은 720×1280·8Mbps (hd = null 이면 [canHd] 로 판단, 시험은 직접 지정).
      * onProgress(완료/전체) 는 메인 스레드에서 1% 바뀔 때마다. 실패 시 ReelError(문구).
      */
-    suspend fun makeMp4(ctx: Context, p: Post, hd: Boolean? = null, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
+    suspend fun makeMp4(ctx: Context, p: Post, hd: Boolean? = null, onProgress: (Float) -> Unit): File = Clip.heavy.withLock { make(ctx, p, hd, onProgress) }
+
+    private suspend fun make(ctx: Context, p: Post, hd: Boolean?, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
         val d = p.draft
         if (d == null || d.blocks.isEmpty()) throw ReelError(FAIL)
         if (d.blocks.any { b -> sceneMedia(p, d, b)?.let { it.file.isEmpty() || !File(ctx.filesDir, it.file).isFile } == true })
             throw ReelError(if (p.media.any { it.file.isEmpty() && it.vr && !it.gone }) FETCHING else NO_SRC)
         val counts = d.blocks.map { (secOf(it).toDouble() * FPS).roundToInt().coerceAtLeast(0) }   // 장면 프레임 수 = round(sec×30)
-        val cardN = if (d.card.isNullOrEmpty()) 0 else (Rules.CARD_SEC * FPS).roundToInt()   // 정보 카드 프레임 = round(1.5×30)
+        val cardN = if (!Rules.hasCard(d)) 0 else (Rules.CARD_SEC * FPS).roundToInt()   // 정보 카드 프레임 = round(1.5×30)
         val total = counts.sum() + cardN
         if (total == 0) throw ReelError(FAIL)
         val first = hd ?: canHd(ctx)
@@ -564,7 +582,7 @@ object Reel {
                         val durUs = if (ok) (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000 else -1L
                         val startUs = startUs(b, durUs, m.off)
                         val rate = if (i == d.blocks.size - 1) Rules.SLOW else 1.0   // 마지막 영상 컷은 0.7배 느리게 (원본 시각 = 시작 + 출력 시각×0.7)
-                        val path = if (ok && b.whole != true) aimVideo(r, startUs, minOf(sec * rate.toFloat(), Clip.MAX_FRAMES.toFloat() / FPS), aimX(b)) else null       // 녹화 전에 0.2초마다 주인공 위치를 미리 봄
+                        val path = if (ok && b.whole != true) aimVideo(file, r, rot, startUs, minOf(sec * rate.toFloat(), Clip.MAX_FRAMES.toFloat() / FPS), aimX(b)) else null       // 녹화 전에 0.2초마다 주인공 위치를 미리 봄
                         val cxAt = { j: Int -> path?.let { Aim.now(it, (minOf(j, Clip.MAX_FRAMES - 1).toFloat() / FPS * rate).toFloat()) } }   // 8초 뒤 멈춘 그림은 위치도 멈춤
                         var j = 0
                         var cur: Bitmap? = null
@@ -574,6 +592,7 @@ object Reel {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            Log.w("Reel", "영상 직접 풀기 실패 → 예전 방식(${j}프레임부터): ${e.message}")
                             while (j < n) {
                                 val us = startUs + Clip.due(j, rate)
                                 if ((j % 2 == 0 || cur == null) && us <= durUs && j < Clip.MAX_FRAMES) grab(r, us, if (big) 1920 else 1280)?.let { cur = it }   // 짧으면 마지막 프레임 유지
@@ -661,12 +680,28 @@ object Reel {
     internal fun aimX(b: Block?): Double? = b?.extra?.let { runCatching { org.json.JSONObject(it).optDouble("x") }.getOrNull() }?.takeIf { it in 0.0..1.0 }
 
     /** 영상: 시작부터 sec 초까지 0.2초마다 미리 봐서 위치 목록 */
-    private fun aimVideo(r: MediaMetadataRetriever, startUs: Long, sec: Float, near: Double?): List<Float>? = runCatching {
+    // 녹화 전에 0.2초마다 주인공 위치를 미리 봄. 디코더 하나로 작게(160) 풀어서 본다 — MediaMetadataRetriever 는 부를 때마다
+    // 미디어 서버가 원본 크기 디코더를 새로 만들어 4K·HDR 영상이면 폰 메모리가 바닥난다(2026-12-20). 디코더가 못 풀 때만 예전 방식.
+    private suspend fun aimVideo(file: String, r: MediaMetadataRetriever, rot: Int, startUs: Long, sec: Float, near: Double?): List<Float>? {
         // 세로 영상(폰 기본)은 화면에 다 들어가 따라갈 필요가 없으니 프레임을 뽑지 않는다
         val vw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
         val vh = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-        val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
         if (vw > 0 && vh > 0 && (if (rot % 180 != 0) aimFrac(vh, vw) else aimFrac(vw, vh)) >= 0.95) return null
+        val step = Math.round(Aim.DT * FPS)   // 30fps 중 6장마다 = 0.2초
+        val xs = ArrayList<Double?>()
+        try {
+            var j = 0
+            Clip.decode(file, (sec * FPS).toInt() + 1, rot, startUs, 1.0, 160) { b -> if (j++ % step == 0) xs.add(aimSee(b, near)?.toDouble()) }
+            return Aim.path(xs)?.map { it.toFloat() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Reel", "주인공 위치 직접 풀기 실패 → 예전 방식: ${e.message}")
+            return aimVideoOld(r, startUs, sec, near)
+        }
+    }
+
+    private fun aimVideoOld(r: MediaMetadataRetriever, startUs: Long, sec: Float, near: Double?): List<Float>? = runCatching {
         val xs = ArrayList<Double?>()
         var t = 0f
         while (t <= sec + 0.01f) {
@@ -707,30 +742,18 @@ object Reel {
             val c = Canvas(out)
             val bg = Paint().apply { color = Color.BLACK }
             val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; textSize = 18f; typeface = Typeface.DEFAULT_BOLD }
-            // 빠르게 (2026-12-20 '영상 하나에 3~14초'): 칸 시각에서 0.6초 안에 키프레임이 있으면 그 키프레임을 바로 푼다(앞 프레임을 다 풀지 않음).
-            // 칸의 'N초'는 실제 뽑은 시각으로 적어 AI 가 고른 시작점이 어긋나지 않게. 키프레임이 멀면 예전처럼 정확한 시각을 푼다. 칸 크기로만 줄여 뽑는다
-            val ex = android.media.MediaExtractor()
-            val track = runCatching {
-                ex.setDataSource(path)
-                (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true }?.also { ex.selectTrack(it) }
-            }.getOrNull()
-            // 먼저 디코더 하나로 칸마다 가까운 키프레임을 작게 (Clip.syncFrames). 예전처럼 칸마다 MediaMetadataRetriever 를 부르면 미디어 서버가
-            // 원본 크기 디코더를 24번 새로 만들어 4K·8K HDR 영상에서 폰 메모리가 바닥났다(2026-12-20 S23+ LOW_MEMORY). 못 풀면 아래 예전 방식
-            val fast = runCatching { Clip.syncFrames(path, ts.map { (it * 1_000_000).toLong() }, maxOf(cw, ch)) }.getOrNull()
-            try {
-                for ((k, s) in ts.withIndex()) {
-                    val x = (k % 4 * cw).toFloat(); val y = (k / 4 * ch).toFloat()
-                    val us = (s * 1_000_000).toLong()
-                    val got = fast?.getOrNull(k)
-                    val sync = got?.first ?: if (track == null) -1L else runCatching { ex.seekTo(us, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC); ex.sampleTime }.getOrDefault(-1L)
-                    val near = got != null || sync >= 0 && kotlin.math.abs(sync - us) <= 600_000
-                    val at = if (near) sync else us
-                    (got?.second ?: if (fast != null) null else grab(r, at, maxOf(cw, ch), if (near) MediaMetadataRetriever.OPTION_CLOSEST_SYNC else MediaMetadataRetriever.OPTION_CLOSEST))
-                        ?.let { c.drawBitmap(it, null, RectF(x, y, x + cw, y + ch), null); it.recycle() }
-                    c.drawRect(x, y, x + 46, y + 24, bg)
-                    c.drawText("${(at / 1_000_000.0 + off).toInt()}초", x + 4, y + 18, tp)
-                }
-            } finally { runCatching { ex.release() } }
+            // 디코더 하나로 칸마다 가까운 키프레임을 칸 크기로만 푼다 (Clip.syncFrames). 칸의 'N초'는 실제 뽑은 시각이라 AI 가 고른 시작점이 어긋나지 않음.
+            // 예전처럼 칸마다 MediaMetadataRetriever 를 부르면 미디어 서버가 원본 크기 디코더를 24번 새로 만들어 4K·8K HDR 영상에서 폰 메모리가 바닥났다
+            // (2026-12-20 S23+ LOW_MEMORY). 그래서 못 풀면 예전 방식으로 돌아가지 않고 장면 모음만 뺀다 — 초안은 대표 장면 한 장으로 계속 (평가V03 P0-1)
+            val fast = runCatching { Clip.syncFrames(path, ts.map { (it * 1_000_000).toLong() }, maxOf(cw, ch)) }
+                .onFailure { Log.w("Reel", "장면 모음 못 만듦(빼고 계속): ${it.message}") }.getOrNull() ?: run { out.recycle(); return null }
+            for ((k, s) in ts.withIndex()) {
+                val x = (k % 4 * cw).toFloat(); val y = (k / 4 * ch).toFloat()
+                val got = fast.getOrNull(k)
+                got?.second?.let { c.drawBitmap(it, null, RectF(x, y, x + cw, y + ch), null); it.recycle() }
+                c.drawRect(x, y, x + 46, y + 24, bg)
+                c.drawText("${((got?.first ?: (s * 1_000_000).toLong()) / 1_000_000.0 + off).toInt()}초", x + 4, y + 18, tp)
+            }
             val bytes = java.io.ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
             out.recycle()
             return Triple(java.util.Base64.getEncoder().encodeToString(bytes), Math.round((dur + off) * 10) / 10.0, minOf(vw, vh) < 720)

@@ -108,6 +108,22 @@ extension Store {
                 edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.hookFocus += 1 }   // 훅 카드까지 내려야 05 와 다른 화면
             }
+            if env["SHOT_ENDCARD"] != nil {   // 끝 카드 저장·보내기 권유: 줄 0·2·5개 견본을 2초 프레임으로 그려 Documents/endcard_N.png (ios-shots 가 꺼냄)
+                let ds: [(String, String, [[String]], String?)] = [
+                    ("세부 가기 전에 저장", "같이 갈 버디에게 보내기", [["위치", "세부"], ["이름", "세부 스노쿨링"]], nil),
+                    ("주문할 때 꺼내 보게 저장", "맛집 찾는 친구에게 보내기", [["이런 분께", "데이트할 때"], ["메뉴", "생면 파스타"], ["가격", "1.8만원"], ["웨이팅", "20분"], ["주차", "건물 1시간"]], "[광고]"),
+                    ("살 때 비교하게 저장", "고민하던 친구에게 보내기", [], nil)]
+                if var d = post(id)?.draft {
+                    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    for (k, x) in ds.enumerated() {
+                        d.cardHead = x.0; d.cardShare = x.1; d.card = x.2; d.ad = x.3
+                        try? Reel.frameImage(d, scene: d.blocks.count, src: nil, isVideo: false, t: 2.0, sec: Rules.CARD_SEC, width: 720).pngData()?.write(to: docs.appendingPathComponent("endcard_\(k).png"))
+                    }
+                }
+            }
+            if env["SHOT_FEEL"] != nil {   // 질문 답·느낀 점 바뀜 안내 (초안이 본 답을 다르게)
+                edit(id) { $0.draftFeel = "초안 뒤에 바꾸기 전 답" }
+            }
             if let m = env["SHOT_MUSIC"] {   // 릴스 배경 음악 카드: 그 곡을 고른 상태로 그 카드까지 스크롤 (소리는 안 냄)
                 edit(id) { $0.music = m }
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.musicFocus += 1 }
@@ -275,6 +291,20 @@ extension Store {
         Task { await self.startJob(id, "revise", "/api/revise", body) }
     }
 
+    /// [바뀐 내용 반영하기] (웹 feelFix): 바뀐 줄만 알려 그 사실이 들어간 곳만 고치게 한다. 말투 배우기는 안 함
+    func feelFix() {
+        if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
+        guard let p = cur, let d = p.draft else { return }
+        func lines(_ t: String?) -> [String] { (t ?? "").components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        let was = lines(p.draftFeel), now = lines(Rules.feeling(p))
+        let add = now.filter { !was.contains($0) }, gone = was.filter { !now.contains($0) }
+        func say(_ k: String, _ xs: [String]) -> String { xs.isEmpty ? "" : "\n[\(k)]\n" + xs.joined(separator: "\n") }
+        let req = "작성자가 질문 답·느낀 점을 바꿨어. 바뀐 사실이 들어가야 할 \(d.isReels ? "장면 자막·캡션" : "문단")만 고치고 나머지는 그대로 둬. "
+            + "예전 내용은 이제 맞지 않으니 글에서 지금 내용으로 바꾸거나 빼 줘." + say("지금 내용", add) + say("예전 내용", gone)
+        let id = p.id
+        Task { await self.startJob(id, "revise", "/api/revise", ReviseReq(info: infoFor(p), draft: d, request: req)) }
+    }
+
     func guide(_ text: String) {
         if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
         guard let id = curID else { return }
@@ -295,7 +325,8 @@ extension Store {
         edit(id) { $0.error = "" }
         do {
             let r = try await API.postData(path, data, as: JobStart.self)
-            let job = Job(id: r.job, kind: kind, at: nowMs, msg: "")
+            let info = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["info"] as? [String: Any]
+            let job = Job(id: r.job, kind: kind, at: nowMs, msg: "", feel: info?["한줄평"] as? String)
             edit(id) { $0.job = job }
             reqs[id] = (path: path, body: data, tried: false)
         } catch {
@@ -410,6 +441,7 @@ extension Store {
             p.copied = false; p.copiedText = false; p.savedPhotos = false; p.titleCopied = false
             p.dirty = false
             if job.kind == "draft" { p.mediaChanged = false }
+            if let f = job.feel { p.draftFeel = f }   // 이 초안이 본 질문 답·느낀 점 (바뀌면 초안 위 안내)
         }
         sel = nil
         if job.kind == "draft" && curID == id { tab = .draft }
@@ -456,6 +488,8 @@ extension Store {
         let side: CGFloat = p.media.count > 30 ? 640 : 768
         var media: [SendMedia] = []
         var total = 0
+        pauseVid()   // 뒤에서 줄이던 영상 사본은 멈추고 이 일이 먼저
+        await Heavy.run {   // 무거운 영상 작업은 앱 전체에서 하나씩 (평가V03 P0-2)
         for m in p.media {   // 한 장씩 줄여 base64 글자만 모음
             var b64: String? = nil
             if let data = try? await MediaTools.jpeg(m.local ?? m, side: side, q: 0.8) { b64 = data.base64EncodedString() }   // 기기에 없는 사진은 썸네일로
@@ -466,6 +500,7 @@ extension Store {
                 total += s.b64.utf8.count
             }
             media.append(sm)
+        }
         }
         preparing.remove(id)
         if total > Rules.MAX_B64 {

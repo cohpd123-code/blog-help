@@ -1,5 +1,7 @@
 package com.blogdoumi.app
 
+import kotlinx.coroutines.sync.withLock
+import com.blogdoumi.app.media.Clip
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -33,6 +35,7 @@ import com.blogdoumi.app.media.Images
 import com.blogdoumi.app.media.Photo
 import com.blogdoumi.app.media.Reel
 import com.blogdoumi.app.media.ReelError
+import com.blogdoumi.app.media.Sound
 import com.blogdoumi.app.model.Draft
 import com.blogdoumi.app.model.IgJob
 import com.blogdoumi.app.model.K
@@ -597,7 +600,7 @@ class Store(val app: Application) {
         var err = ""
         try {
             val r = api.call(path, body)
-            job = WorkJob(r.str("job"), kind, now(), "")
+            job = WorkJob(r.str("job"), kind, now(), "", body.optJSONObject("info")?.optString("한줄평"))
             reqs[id] = Req(path, body)
         } catch (e: Exception) {
             err = errText(e)
@@ -681,6 +684,7 @@ class Store(val app: Application) {
                 info = info, prevDraft = first ?: p.draft, undone = false, draft = d, warns = res.arr("warns").strs(),
                 copied = false, copiedText = false, savedPhotos = false, titleCopied = false, dirty = false,
                 mediaChanged = if (job.kind == "draft") false else p.mediaChanged,
+                draftFeel = job.feel ?: p.draftFeel,   // 이 초안이 본 질문 답·느낀 점 (바뀌면 초안 위 안내)
             ),
         )
         sel = null
@@ -720,7 +724,7 @@ class Store(val app: Application) {
             val behind = r.lineSequence().firstOrNull { it.startsWith("1)") }?.contains("화면 뒤") == true
             confirm = Confirm(
                 (if (behind) "앱이 화면 뒤에 있을 때(사진 고르기 창 등) 폰이 메모리를 정리하느라 껐어요. 앱 안의 오류는 아니에요. 자주 그러면 " else "원인을 고치려면 이 기록이 필요해요. ") +
-                    "[기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.", "기록 복사", false,
+                    "[기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.\n\n쓰던 글은 그대로예요. 그 글을 열어 하던 단계(초안 만들기·영상 만들기 등)를 다시 눌러 주세요.", "기록 복사", false,
                 title = "지난번에 앱이 갑자기 꺼졌어요", no = "닫기",
             ) {
                 confirm = null
@@ -749,7 +753,8 @@ class Store(val app: Application) {
             val photos = Semaphore(if (small) 1 else 2)
             val video = Semaphore(1)
             val t0 = System.currentTimeMillis()
-            val outs = withContext(Dispatchers.Default) {
+            sync.pauseVid()   // 뒤에서 줄이던 영상 사본은 멈추고(다음 맞추기 때 다시) 이 일이 먼저
+            val outs = Clip.heavy.withLock { withContext(Dispatchers.Default) {
                 coroutineScope {
                     src.map { m ->
                         async {
@@ -765,7 +770,7 @@ class Store(val app: Application) {
                         }
                     }.awaitAll()
                 }
-            }
+            } }
             outs.forEach { (o, n) -> media.put(o); total += n }   // 순서는 사진 순서 그대로
             android.util.Log.i("Store", "초안 사진 줄이기 ${src.size}개 ${System.currentTimeMillis() - t0}ms")
             if (id in preparing) preparing = preparing + (id to "서버에 보내는 중…")
@@ -819,6 +824,21 @@ class Store(val app: Application) {
         Rules.learnStyle(styleAll, Rules.styleKey(p), s)?.let { writeStyles(it) }
         askText = TextFieldValue("")
         val body = JSONObject().put("info", infoBody(p)).put("draft", Json.draftToJson(d)).put("request", s)
+        scope.launch { startJob(p.id, "revise", "/api/revise", body) }
+    }
+
+    /** [바뀐 내용 반영하기] (웹 feelFix): 바뀐 줄만 알려 그 사실이 들어간 곳만 고치게 한다. 말투 배우기는 안 함 */
+    fun feelFix() {
+        if (blocked("ask")) return
+        val p = cur ?: return
+        val d = p.draft ?: return
+        fun lines(t: String?) = t.orEmpty().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        val was = lines(p.draftFeel); val now = lines(Rules.feeling(p))
+        val add = now.filter { it !in was }; val gone = was.filter { it !in now }
+        fun say(k: String, xs: List<String>) = if (xs.isEmpty()) "" else "\n[$k]\n" + xs.joinToString("\n")
+        val req = "작성자가 질문 답·느낀 점을 바꿨어. 바뀐 사실이 들어가야 할 ${if (d.reels) "장면 자막·캡션" else "문단"}만 고치고 나머지는 그대로 둬. " +
+            "예전 내용은 이제 맞지 않으니 글에서 지금 내용으로 바꾸거나 빼 줘." + say("지금 내용", add) + say("예전 내용", gone)
+        val body = JSONObject().put("info", infoBody(p)).put("draft", Json.draftToJson(d)).put("request", req)
         scope.launch { startJob(p.id, "revise", "/api/revise", body) }
     }
 
@@ -1199,12 +1219,13 @@ class Store(val app: Application) {
             onAskStorage { reelSave() }
             return
         }
-        toast("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        toast("릴스 영상을 만드는 중이에요 · 다른 앱을 봐도 이어서 만들어요", 60000)
         shipErr = shipErr - "reel"
         reelProgress = 0f
         var lastPct = -1
         scope.launch {
             try {
+                sync.pauseVid()
                 val f = Reel.makeMp4(app, p.copy(music = musicOf(p))) { v ->
                     val pct = (v * 100).toInt()
                     if (pct != lastPct) {   // 프레임마다 부르므로 1% 바뀔 때만 화면에 알림
@@ -1217,7 +1238,7 @@ class Store(val app: Application) {
                 edit(p.id) { it.copy(savedPhotos = true) }
                 toast(if (Reel.lowered) "릴스 영상을 저장했어요 · 이 폰에서는 720 으로 만들었어요" else "릴스 영상을 저장했어요", 6000)
             } catch (e: Exception) {
-                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 한 번 더 눌러 주세요"
                 toast(msg, 6000)
                 if (curId == p.id) shipErr = shipErr + ("reel" to msg)
             } finally {
@@ -1373,7 +1394,7 @@ class Store(val app: Application) {
         d.copy(blocks = d.blocks.mapIndexed { k, b -> if (k != i) b else b.copy(start = ((b.start ?: 0.0) + dv).coerceAtLeast(0.0).takeIf { it > 0 }) })
     }
     // ---------- 배경 음악 (웹 MUSIC·musicOf·musicPlay): 글마다 p.music, 새 글은 마지막에 고른 곡(prefs "music") ----------
-    fun musicOf(p: Post): String = p.music ?: prefs.getString("music", null) ?: ""
+    fun musicOf(p: Post): String = p.music ?: prefs.getString("music", null) ?: Sound.defaultFor(Rules.areaOf(p.info))   // '없음'을 직접 고르면 그대로 없음
     fun pickMusic(id: String) {
         val p = cur ?: return
         prefs.edit().putString("music", id).apply()
@@ -2054,12 +2075,13 @@ class Store(val app: Application) {
         val d = p.draft ?: return
         val key = igKeyOf(p)
         igCache?.takeIf { igKey == key && it.exists() }?.let { igVideo = it; return }
-        toast("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        toast("올릴 영상을 만드는 중이에요 · 다른 앱을 봐도 이어서 만들어요", 60000)
         shipErr = shipErr - "ig"
         reelProgress = 0f
         var lastPct = -1
         scope.launch {
             try {
+                sync.pauseVid()
                 val f = Reel.makeMp4(app, p.copy(music = musicOf(p))) { v ->
                     val pct = (v * 100).toInt()
                     if (pct != lastPct) {
@@ -2071,7 +2093,7 @@ class Store(val app: Application) {
                 igVideo = f
                 toast(if (Reel.lowered) "영상을 만들었어요 · 이 폰에서는 720 으로 만들었어요" else "영상을 만들었어요 · 확인해 주세요")
             } catch (e: Exception) {
-                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 한 번 더 눌러 주세요"
                 toast(msg, 6000)
                 if (curId == p.id) shipErr = shipErr + ("ig" to msg)
             } finally {

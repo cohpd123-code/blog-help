@@ -17,7 +17,7 @@ import SwiftUI
             if !draft.notice.isEmpty {
                 NoticeBox(caption: "캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", lines: draft.notice)
             }
-            if !(draft.pin ?? "").isEmpty || !(draft.card ?? []).isEmpty { InReelCard(draft: draft) }
+            if !(draft.pin ?? "").isEmpty || draft.hasCard { InReelCard(draft: draft) }
             CaptionCard(draft: draft)
             ReportButton()
         }
@@ -144,8 +144,10 @@ private struct InReelCard: View {
             if let pin = draft.pin, !pin.isEmpty {
                 Text(verbatim: "📍 위치 칩 (둘째 장면): \(pin)").font(.body).fixedSize(horizontal: false, vertical: true)
             }
-            if let rows = draft.card, !rows.isEmpty {
-                Text(verbatim: "마지막 정보 카드 (\(String(Rules.CARD_SEC))초): " + rows.map { (r: [String]) -> String in r.prefix(2).joined(separator: " ") }.joined(separator: " · "))
+            if draft.hasCard {
+                Text(verbatim: "마지막 카드 (\(String(Rules.CARD_SEC))초): 「\((draft.cardHead ?? "").isEmpty ? "가기 전에 저장해 두세요" : draft.cardHead!)」"
+                     + (draft.card ?? []).map { (r: [String]) -> String in " · " + r.prefix(2).joined(separator: " ") }.joined()
+                     + ((draft.cardShare ?? "").isEmpty ? "" : " · 「\(draft.cardShare!)」"))
                     .font(.body).fixedSize(horizontal: false, vertical: true)
             }
         }

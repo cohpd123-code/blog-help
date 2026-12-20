@@ -9,11 +9,19 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 // 릴스 영상 클립을 30fps 로 뽑는다 (B-06). MediaExtractor + MediaCodec 디코더로 앞에서부터 한 번만 풀고(되감기 없음),
 // 그림은 한 장(Bitmap)을 계속 덮어써서 메모리는 클립 길이와 상관없이 그림 한 장 + 원본 한 프레임만 쓴다.
 // 장면 길이(n 프레임)만큼만 풀고 멈추므로 긴 영상도 앞 몇 초만 읽는다. 실패하면 예외 → Reel 이 예전 방식(MediaMetadataRetriever)으로 이어 그린다.
 object Clip {
+    /** 무거운 영상 작업(초안 사진·장면 모음, 릴스 만들기, 영상 사본 줄이기)은 앱 전체에서 하나씩 (디코더·메모리가 겹쳐 꺼지지 않게, 평가V03 P0-2) */
+    val heavy = Mutex()
+
     const val FPS = 30
     /** 그림 긴 변 상한 (릴스 720×1280 에 1.8배 디테일 컷까지 버티는 크기) */
     private const val MAX_SIDE = 1280
@@ -51,6 +59,8 @@ object Clip {
     // 색 변환 계수 (>>10): [y 기준점, y 배율, v→r, u→g, v→g, u→b]. 디코더가 알려 준 색 표준·범위로 고른다 (릴스화질_회의결과_V01 B)
     val BT601 = intArrayOf(16, 1192, 1634, 400, 833, 2066)
     val BT709 = intArrayOf(16, 1192, 1836, 218, 546, 2163)
+    val BT2020 = intArrayOf(16, 1192, 1719, 192, 666, 2193)   // HDR 영상(HLG·PQ)의 색 표준
+    private val BT2020_FULL = intArrayOf(0, 1024, 1510, 168, 585, 1927)
     private val BT601_FULL = intArrayOf(0, 1024, 1436, 352, 731, 1815)
     private val BT709_FULL = intArrayOf(0, 1024, 1613, 192, 479, 1900)
 
@@ -59,6 +69,7 @@ object Clip {
         val std = fmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_STANDARD) }?.getInteger(MediaFormat.KEY_COLOR_STANDARD)
         val full = fmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_RANGE) }?.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
         val sd = std == MediaFormat.COLOR_STANDARD_BT601_PAL || std == MediaFormat.COLOR_STANDARD_BT601_NTSC || (std == null && minOf(w, h) < 720)
+        if (std == MediaFormat.COLOR_STANDARD_BT2020) return if (full) BT2020_FULL else BT2020
         return if (sd) (if (full) BT601_FULL else BT601) else (if (full) BT709_FULL else BT709)
     }
 
@@ -143,13 +154,41 @@ object Clip {
     /** 16비트 표본(P010: 위 10비트에 값)의 윗바이트만 모아 8비트 평면으로 (보폭도 절반) */
     private fun hiBytes(a: ByteArray): ByteArray = ByteArray(a.size / 2) { a[it * 2 + 1] }
 
-    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int, k: IntArray, ten: Boolean = false): Bitmap {
+    /** 이 영상이 HDR10(PQ) 인지. 갤럭시 'HDR10+ 동영상' 이 이것 (HLG 는 SDR 화면에서도 그럴듯해 BT.2020 계수로만 풂) */
+    fun isPq(fmt: MediaFormat?): Boolean =
+        fmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_TRANSFER) }?.getInteger(MediaFormat.KEY_COLOR_TRANSFER) == MediaFormat.COLOR_TRANSFER_ST2084
+
+    /** PQ 값(0~255) → 빛의 양. 203니트(BT.2408 기준 흰색)를 1로 */
+    private val PQ_LIN = FloatArray(256) { i ->
+        val p = (i / 255.0).pow(1 / 78.84375)
+        (10000 * (max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p)).pow(1 / 0.1593017578125) / 203).toFloat()
+    }
+    /** 빛의 양(0~1, 4096칸) → BT.709 감마 0~255 */
+    private val SDR_GAMMA = IntArray(4097) { i -> val l = i / 4096.0; (255 * (if (l < 0.018) 4.5 * l else 1.099 * l.pow(0.45) - 0.099)).roundToInt().coerceIn(0, 255) }
+    private fun q(v: Float) = (v * 4096).toInt().coerceIn(0, 4096)
+
+    /** HDR10(PQ, BT.2020) 그림을 SDR(BT.709)로: 화소마다 빛의 양으로 풀고 → BT.709 색으로 → 흰색보다 밝은 곳은 부드럽게 눌러 → 감마. FrameMemTest.pq 로 확인 */
+    private fun pqToSdr(px: IntArray, n: Int) {
+        for (i in 0 until n) {
+            val c = px[i]
+            val r0 = PQ_LIN[c shr 16 and 255]; val g0 = PQ_LIN[c shr 8 and 255]; val b0 = PQ_LIN[c and 255]
+            var r = 1.6605f * r0 - 0.5876f * g0 - 0.0728f * b0
+            var g = -0.1246f * r0 + 1.1329f * g0 - 0.0083f * b0
+            var b = -0.0182f * r0 - 0.1006f * g0 + 1.1187f * b0
+            val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            if (y > 0.8f) { val k = (0.8f + 0.2f * (1 - exp(-(y - 0.8f) / 0.2f))) / y; r *= k; g *= k; b *= k }
+            px[i] = (0xFF shl 24) or (SDR_GAMMA[q(r)] shl 16) or (SDR_GAMMA[q(g)] shl 8) or SDR_GAMMA[q(b)]
+        }
+    }
+
+    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int, k: IntArray, pq: Boolean): Bitmap {
         val cr = img.cropRect
         val (sw, sh) = fit(cr.width(), cr.height(), max)
         val pl = img.planes
-        // 8비트 YUV 는 직접 푼다. 10비트 HDR(P010)은 ten 일 때만 윗바이트로(색은 조금 바래지만 장면 고르기용으로 충분). 그 밖은 예외 → 예전 방식으로 (줄무늬 그림 방지, 릴스구도점검_V01)
+        // 8비트 YUV 는 직접 푼다. 10비트 HDR(P010)은 윗바이트로, HDR10(PQ)이면 SDR 색으로 바꿔서. 그 밖은 예외 → 예전 방식으로 (줄무늬 그림 방지, 릴스구도점검_V01)
+        // 2026-12-20: 예전엔 영상 만들기에서 10비트를 예외로 넘겨, 장면마다 MediaMetadataRetriever 를 수십 번 불러 HDR 4K 면 폰이 꺼질 위험이 있었음
         val wide = pl.size >= 3 && pl[0].pixelStride == 2 && (img.format == ImageFormat.YUV_420_888 || img.format == ImageFormat.YCBCR_P010)
-        if (pl.size < 3 || !(img.format == ImageFormat.YUV_420_888 && pl[0].pixelStride == 1 || ten && wide)) throw IllegalStateException("이 영상 형식은 직접 못 풀어요")
+        if (pl.size < 3 || !(img.format == ImageFormat.YUV_420_888 && pl[0].pixelStride == 1 || wide)) throw IllegalStateException("이 영상 형식은 직접 못 풀어요")
         val d = if (wide) 2 else 1
         hd.y = pl[0].copyTo(hd.y); hd.u = pl[1].copyTo(hd.u); hd.v = pl[2].copyTo(hd.v)
         if (wide) { hd.y = hiBytes(hd.y); hd.u = hiBytes(hd.u); hd.v = hiBytes(hd.v) }
@@ -158,6 +197,7 @@ object Clip {
             hd.y, pl[0].rowStride / d, hd.u, hd.v, pl[1].rowStride / d, pl[1].pixelStride / d,
             cr.left, cr.top, cr.width(), cr.height(), sw, sh, rot, hd.px, k,
         )
+        if (pq) pqToSdr(hd.px, ow * oh)
         val b = hd.bmp?.takeIf { it.width == ow && it.height == oh } ?: Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888).also { hd.bmp = it }
         b.setPixels(hd.px, 0, ow, 0, 0, ow, oh)
         return b
@@ -186,6 +226,7 @@ object Clip {
             c.configure(fmt, null, null, 0)
             c.start()
             var coef = coefOf(fmt, fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT))
+            var pq = isPq(fmt)
             val info = MediaCodec.BufferInfo()
             return timesUs.map { t ->
                 ex.seekTo(t, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
@@ -209,6 +250,7 @@ object Clip {
                     if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val of = c.outputFormat
                         coef = coefOf(of, of.getInteger(MediaFormat.KEY_WIDTH), of.getInteger(MediaFormat.KEY_HEIGHT))
+                        if (of.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) pq = isPq(of)
                     }
                     if (oi < 0) {
                         if (++idle > 300) throw IllegalStateException("디코더 멈춤")   // 약 3초
@@ -218,7 +260,7 @@ object Clip {
                     val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     if (info.size > 0 && info.presentationTimeUs >= sync) {   // 키프레임 앞에 나오는 B 프레임은 건너뜀
                         val img = c.getOutputImage(oi) ?: throw IllegalStateException("그림을 못 받음")
-                        got = img.use { toBitmap(it, rot, hd, maxSide, coef, ten = true) }.let { it.copy(Bitmap.Config.ARGB_8888, false) }
+                        got = img.use { toBitmap(it, rot, hd, maxSide, coef, pq) }.let { it.copy(Bitmap.Config.ARGB_8888, false) }
                     }
                     c.releaseOutputBuffer(oi, false)
                     if (eos) break
@@ -256,6 +298,7 @@ object Clip {
             c.configure(fmt, null, null, 0)
             c.start()
             var coef = coefOf(fmt, fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT))
+            var pq = isPq(fmt)
             val pick = Picker(n, rate)
             val info = MediaCodec.BufferInfo()
             var cur: Bitmap? = null
@@ -275,6 +318,7 @@ object Clip {
                 if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {   // 실제로 풀어 보니 알게 된 색 표준·범위로 다시 고름
                     val of = c.outputFormat
                     coef = coefOf(of, of.getInteger(MediaFormat.KEY_WIDTH), of.getInteger(MediaFormat.KEY_HEIGHT))
+                    if (of.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) pq = isPq(of)
                 }
                 if (oi < 0) {
                     if (++idle > 300) throw IllegalStateException("디코더 멈춤")   // 약 3초
@@ -287,7 +331,7 @@ object Clip {
                     repeat(k) { emit(cur) }
                     if (need) {
                         val img = c.getOutputImage(oi) ?: throw IllegalStateException("그림을 못 받음")
-                        cur = img.use { toBitmap(it, rot, hd, maxSide, coef) }
+                        cur = img.use { toBitmap(it, rot, hd, maxSide, coef, pq) }
                     }
                 }
                 c.releaseOutputBuffer(oi, false)

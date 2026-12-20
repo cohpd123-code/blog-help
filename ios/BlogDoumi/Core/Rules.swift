@@ -256,7 +256,7 @@ enum Rules {
             let s = b.sec ?? 0
             total += s == 0 ? 2 : s          // JS b.sec || 2
         }
-        if !(d.card ?? []).isEmpty { total += CARD_SEC }   // 마지막 정보 카드
+        if d.hasCard { total += CARD_SEC }   // 마지막 정보 카드
         return Int(total.rounded(.toNearestOrAwayFromZero))
     }
 
@@ -274,6 +274,23 @@ enum Rules {
 
     static let CARD_SEC = 2.8   // 마지막 정보 카드 (웹 CARD_SEC, 릴스영상고도화_V01: 다 읽고 저장할 틈 2.2 → 2.8초)
     static let SLOW = 0.7       // 마지막 영상 컷 재생 빠르기 (웹 SLOW, 여운)
+    /// 달별 숫자 보낼 칸 (평가V03 P0-4, 안드로이드 Sync.monthlyDiff 와 같게): base(마지막으로 맞춘 서버 값)와 다른 칸만, 지운 칸은 "" 로.
+    /// base 가 없으면(4.7 이전에서 올라왔거나 처음 로그인) 다른 기기 값을 덮지 않게 서버에 비어 있는 칸만 채운다
+    static func monthlyDiff(_ mine: [String: Any], base: [String: Any]?, server: [String: Any]) -> [String: [String: String]] {
+        var out: [String: [String: String]] = [:]
+        for (ym, mv) in mine {
+            guard let m = mv as? [String: Any] else { continue }
+            for (f, x) in m {
+                guard let v = x as? String else { continue }
+                let send: Bool
+                if let b = base { send = v != ((b[ym] as? [String: Any])?[f] as? String ?? "") }
+                else { send = !v.isEmpty && ((server[ym] as? [String: Any])?[f] as? String ?? "").isEmpty }
+                if send { out[ym, default: [:]][f] = v }
+            }
+        }
+        return out
+    }
+
     static let VID_MAX = 60.0   // 영상 사본 최대 길이 초 (웹 sync.js VID_MAX, 영상공유설계안_V01)
 
     /// 60초 넘는 영상 사본: 초안 장면들이 이 영상에서 쓰는 시작점 중 가장 이른 것 1초 앞부터 자른다 (없으면 처음부터, 웹 vidFrom)

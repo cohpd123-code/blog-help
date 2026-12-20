@@ -70,7 +70,7 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
                     if (e >= sec) break
                 }
             }
-            if (!d.card.isNullOrEmpty()) {                                       // 마지막 정보 카드 1.5초 (마지막 장면 그림 위)
+            if (Rules.hasCard(d)) {                                       // 마지막 정보 카드 1.5초 (마지막 장면 그림 위)
                 scene = d.blocks.size; t = 0f
                 val t0 = withFrameNanos { it }
                 while (true) {

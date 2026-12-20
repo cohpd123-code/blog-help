@@ -96,7 +96,13 @@ object Rules {
 
     /** 릴스 전체 초 (JS Math.round). 정보 카드가 있으면 +1.5 */
     fun secs(d: Draft): Int =
-        floor(d.blocks.sumOf { b -> b.sec?.takeIf { it != 0.0 } ?: 2.0 } + (if (d.card.isNullOrEmpty()) 0.0 else CARD_SEC) + 0.5).toInt()
+        floor(d.blocks.sumOf { b -> b.sec?.takeIf { it != 0.0 } ?: 2.0 } + (if (hasCard(d)) CARD_SEC else 0.0) + 0.5).toInt()
+
+    /** 초안의 서버 칸 (cardHead·cardShare 등, Draft.extra 에 들어 있음). 없으면 null */
+    fun draftStr(d: Draft, key: String): String? = d.extra?.let { runCatching { org.json.JSONObject(it).optString(key) }.getOrNull() }?.takeIf { it.isNotBlank() }
+
+    /** 끝 카드를 그릴지 (웹 hasCard, 2026-12-20 회의): 줄이 있거나 보내기 권유(cardShare)가 있으면 */
+    fun hasCard(d: Draft): Boolean = !d.card.isNullOrEmpty() || draftStr(d, "cardShare") != null
 
     private val NUM = Regex("[0-9][0-9,.:~]*[가-힣%]{0,2}")
 

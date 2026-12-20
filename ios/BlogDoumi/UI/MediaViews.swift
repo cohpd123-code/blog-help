@@ -126,7 +126,7 @@ private struct ReelPreviewKey: Equatable {
     private func stopLater() async {
         guard start != nil, let d = post.draft else { return }
         var total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-        if !(d.card ?? []).isEmpty { total += Rules.CARD_SEC }   // 마지막 정보 카드
+        if d.hasCard { total += Rules.CARD_SEC }   // 마지막 정보 카드
         try? await Task.sleep(nanoseconds: UInt64(max(0, total) * 1_000_000_000))
         if !Task.isCancelled { ended = true }
     }
@@ -135,7 +135,7 @@ private struct ReelPreviewKey: Equatable {
     private func picture(_ e: Double) -> UIImage {
         guard let d = post.draft, !d.blocks.isEmpty else { return still ?? UIImage() }
         let all: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-        if !(d.card ?? []).isEmpty && e >= all {   // 마지막 정보 카드 2.2초 (마지막 장면 그림 위)
+        if d.hasCard && e >= all {   // 마지막 정보 카드 2.2초 (마지막 장면 그림 위)
             let last: CGImage? = srcs.last ?? nil
             return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, Rules.CARD_SEC), sec: Rules.CARD_SEC, width: width, cx: aims.last ?? nil)
         }

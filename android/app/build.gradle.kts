@@ -16,8 +16,8 @@ android {
         applicationId = "com.blogdoumi.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "4.7"
+        versionCode = 23
+        versionName = "4.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"   // 가상 폰 스모크 시험 (connectedDirectDebugAndroidTest)
     }
     // 정식 서명 (플레이 등록용): 프로젝트 밖 %USERPROFILE%\.blogdoumi\keystore.properties 가 있을 때만.

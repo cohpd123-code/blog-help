@@ -5,6 +5,19 @@ import UIKit
 import AVFoundation
 import CoreImage
 
+/// 무거운 영상 작업(초안 사진·장면 모음, 릴스 만들기, 영상 사본 줄이기)은 앱 전체에서 하나씩 (디코더·메모리가 겹쳐 꺼지지 않게, 평가V03 P0-2)
+actor Heavy {
+    static let shared = Heavy()
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private func lock() async { if busy { await withCheckedContinuation { waiting.append($0) } } else { busy = true } }
+    private func unlock() { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
+    static func run<T>(_ body: () async throws -> T) async rethrows -> T {
+        await shared.lock()
+        do { let v = try await body(); await shared.unlock(); return v } catch { await shared.unlock(); throw error }
+    }
+}
+
 enum Reel {
     struct ReelFail: Error {}
 
@@ -151,21 +164,29 @@ enum Reel {
         UIBezierPath(rect: CGRect(x: 0, y: 0, width: W, height: H)).fill()                   // UIRectFill 은 덮어쓰기라 안 씀
         let ad = !(d.ad ?? "").isEmpty
         faded(a) {
-            let top: CGFloat = H * 0.17
-            let hs = NSAttributedString(string: (d.cardHead ?? "").isEmpty ? (ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요") : d.cardHead!,
-                                        attributes: [.font: UIFont.systemFont(ofSize: 16 * u, weight: .black), .foregroundColor: ink])
-            let hw: CGFloat = hs.size().width + 28 * u
+            // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare). 웹 reelCard 와 같게 (2026-12-20 11명 회의)
+            let none = (d.card ?? []).isEmpty   // 줄이 없으면 띠·알약을 가운데로 모은다
+            let top: CGFloat = H * (none ? 0.34 : 0.21), rise: CGFloat = (1 - a) * 12 * u
+            let head: String = (d.cardHead ?? "").isEmpty ? (ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요") : d.cardHead!
+            var fs: CGFloat = 18
+            var hs = NSAttributedString(string: head, attributes: [.font: UIFont.systemFont(ofSize: fs * u, weight: .black), .foregroundColor: ink])
+            while fs > 15 && hs.size().width + 28 * u > W - 48 * u {
+                fs -= 1
+                hs = NSAttributedString(string: head, attributes: [.font: UIFont.systemFont(ofSize: fs * u, weight: .black), .foregroundColor: ink])
+            }
+            let hw: CGFloat = min(W - 48 * u, hs.size().width + 28 * u)
             UIColor(red: 1, green: 0xE3 / 255.0, blue: 0x8A / 255.0, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(x: (W - hw) / 2, y: top - 15 * u, width: hw, height: 30 * u), cornerRadius: 3 * u).fill()
-            text(hs, x: W / 2, y: top + u, maxW: .greatestFiniteMagnitude, center: true)
-            let rows: [[String]] = d.card ?? []
-            let gap: CGFloat = min(44 * u, (H * 0.62 - H * 0.25) / CGFloat(max(1, rows.count - 1)))
+            UIBezierPath(roundedRect: CGRect(x: (W - hw) / 2, y: top - 17 * u + rise, width: hw, height: 34 * u), cornerRadius: 3 * u).fill()
+            text(hs, x: W / 2, y: top + u + rise, maxW: hw - 20 * u, center: true)
+            let rows: [[String]] = Array((d.card ?? []).prefix(5))
+            let y0: CGFloat = H * 0.30
+            let gap: CGFloat = min(40 * u, (H * 0.52 - y0) / CGFloat(max(1, rows.count - 1)))
             let nameAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15 * u, weight: .bold), .foregroundColor: UIColor(white: 1, alpha: 0.65)]
             let valFont = UIFont.systemFont(ofSize: 19 * u, weight: .black)
             let widest: CGFloat = rows.map { NSAttributedString(string: $0.first ?? "", attributes: nameAttrs).size().width }.max() ?? 0
             let vx: CGFloat = max(100 * u, 50 * u + widest)   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
             for (j, row) in rows.enumerated() {
-                let y: CGFloat = H * 0.25 + CGFloat(j) * gap
+                let y: CGFloat = y0 + CGFloat(j) * gap
                 text(NSAttributedString(string: row.first ?? "", attributes: nameAttrs), x: 36 * u, y: y, maxW: .greatestFiniteMagnitude, center: false)
                 var x: CGFloat = vx
                 let r: CGFloat = W - 36 * u - side(y)
@@ -175,8 +196,19 @@ enum Reel {
                     x += s.size().width
                 }
                 UIColor(white: 1, alpha: 0.18).setFill()
-                UIBezierPath(rect: CGRect(x: 36 * u, y: y + 22 * u, width: r - 36 * u, height: max(1, u / 2))).fill()
+                UIBezierPath(rect: CGRect(x: 36 * u, y: y + min(22 * u, gap / 2), width: r - 36 * u, height: max(1, u / 2))).fill()
             }
+        }
+        if let share = d.cardShare, !share.isEmpty, t > 0.6 {   // 0.6초 뒤 떠오르고 1.4초에 한 번 톡
+            let k: CGFloat = min(1, CGFloat((t - 0.6) / 0.25))
+            let y: CGFloat = H * ((d.card ?? []).isEmpty ? 0.44 : 0.60) + (1 - k) * 10 * u
+            let pop: CGFloat = t > 1.4 && t < 1.8 ? 1 + 0.06 * CGFloat(sin(Double.pi * (t - 1.4) / 0.4)) : 1
+            let cx: CGFloat = (W - side(y)) / 2   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
+            if let g = UIGraphicsGetCurrentContext() {
+                g.saveGState(); g.translateBy(x: cx, y: y); g.scaleBy(x: pop, y: pop); g.translateBy(x: -cx, y: -y)
+                pill(share, y: y, a: k)
+                g.restoreGState()
+            } else { pill(share, y: y, a: k) }
         }
         if ad { badge() }                                                                     // [광고] 는 카드 장면에도
     }
@@ -377,6 +409,10 @@ enum Reel {
     // sources 는 d.media 순서(초안 사진 번호 b.media 가 1부터 가리킴, Store.reelSave 와 같음). 못 찾은 사진은 nil.
     // music = 배경 음악 파일(Music.url, 없으면 nil). progress 는 배경에서 불림(퍼센트가 바뀔 때만).
     static func makeMP4(_ d: Draft, sources: [MediaItem?], music: URL? = nil, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        try await Heavy.run { try await make(d, sources: sources, music: music, name: name, progress: progress) }
+    }
+
+    private static func make(_ d: Draft, sources: [MediaItem?], music: URL?, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         guard !d.blocks.isEmpty else { throw ReelFail() }
         let url = Disk.tempURL(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -402,7 +438,7 @@ enum Reel {
         guard let pool = adaptor.pixelBufferPool else { writer.cancelWriting(); throw ReelFail() }   // startWriting 뒤에만 생김
 
         let counts: [Int] = d.blocks.map { (b: Block) -> Int in max(0, Int((secOf(b) * 30).rounded())) }
-        let cardN: Int = (d.card ?? []).isEmpty ? 0 : Int((Rules.CARD_SEC * 30).rounded())   // 마지막 정보 카드 45프레임
+        let cardN: Int = !d.hasCard ? 0 : Int((Rules.CARD_SEC * 30).rounded())   // 마지막 정보 카드 45프레임
         let total: Int = max(1, counts.reduce(0, +) + cardN)
         var frame = 0
         var lastPct = -1
@@ -624,8 +660,9 @@ enum Reel {
         let cxAt = { (k: Int) -> Double? in path.map { Aim.now($0, t: Double(k) / 30 * rate) } }
         var last: CGImage? = nil
         var k = 0
-        if !times.isEmpty {
-            for await r in gen.images(for: times) {   // 순서대로 하나씩 받는다 (전부 모으지 않음)
+        // 12장씩 나눠 받는다 (평가V03 P0-3): 한 번에 다 맡기면 그리는 동안 뽑기가 앞서 달려 그림이 쌓여 메모리가 찰 수 있음
+        for c in stride(from: 0, to: times.count, by: 12) {
+            for await r in gen.images(for: Array(times[c..<min(c + 12, times.count)])) {   // 순서대로 하나씩 받는다
                 switch r {
                 case .success(requestedTime: _, image: let img, actualTime: _): last = img
                 case .failure: break
@@ -645,12 +682,25 @@ enum Reel {
 }
 
 // ---------- 배경 음악 (웹 MUSIC·musicOf·musicPlay). 곡은 Resources/music/*.m4a (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음) ----------
-// 글마다 Post.music, 새 글은 마지막에 고른 곡 (UserDefaults "music"), 처음은 '' = 없음
+// 글마다 Post.music, 새 글은 마지막에 고른 곡 (UserDefaults "music"), 처음은 분야 기본곡
 @MainActor enum Music {
     static let list: [(id: String, name: String)] = [("", "없음"), ("lofi", "잔잔한 로파이"), ("acoustic", "경쾌한 기타"), ("beat", "신나는 비트"), ("piano", "따뜻한 피아노"),
                                                         ("cafe", "카페 보사노바"), ("kids", "귀여운 우쿨렐레"), ("summer", "여름 트로피컬"), ("cinema", "감성 시네마틱")]
 
-    static func of(_ p: Post) -> String { p.music ?? UserDefaults.standard.string(forKey: "music") ?? "" }
+    /// '없음'을 직접 고르면 그대로 없음. 한 번도 안 골랐으면 분야 기본곡 (2026-12-20 사용자 결정, 사진 장면이 무음으로 끊기지 않게)
+    static func of(_ p: Post) -> String { p.music ?? UserDefaults.standard.string(forKey: "music") ?? defaultFor(Rules.areaOf(p.info)) }
+
+    /// 분야별 기본곡 (안드로이드 Sound.defaultFor·웹과 같게)
+    nonisolated static func defaultFor(_ area: String) -> String {
+        switch area {
+        case "다이빙", "골프": return "summer"
+        case "카페·디저트": return "cafe"
+        case "아기랑 맛집", "아이랑 갈 곳", "육아템", "육아 일상": return "kids"
+        case "맛집": return "acoustic"
+        case "제품", "뷰티": return "beat"
+        default: return "lofi"
+        }
+    }
 
     static func url(_ id: String) -> URL? {
         guard !id.isEmpty, list.contains(where: { $0.id == id }) else { return nil }   // 정해진 곡만 (글에 저장된 값은 믿지 않음)

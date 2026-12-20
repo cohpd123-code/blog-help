@@ -77,8 +77,9 @@ struct Job: Codable, Equatable {
     var kind: String          // draft | revise | guide
     var at: Int               // 시작 ms
     var msg: String
+    var feel: String? = nil   // 요청 때의 질문 답·느낀 점 (웹 job.feel, 끝나면 Post.draftFeel 로)
 
-    enum CodingKeys: String, CodingKey { case id, kind, at, msg }
+    enum CodingKeys: String, CodingKey { case id, kind, at, msg, feel }
 }
 
 struct DraftMedia: Codable, Equatable {
@@ -117,6 +118,9 @@ struct Draft: Codable, Equatable {
     var card: [[String]]?     // 릴스 마지막 정보 카드 [이름, 값] 줄
     var best: Int?            // 릴스 대표 사진 번호 (서버 AI, 인스타 표지 자리)
     var cardHead: String?     // 정보 카드 머리말 (서버 card_head: 글 종류·분야로 권유 하나, 없으면 예전 문구)
+    var cardShare: String?    // 끝 카드 아래 흰 알약 = 보내기 권유 (서버 card_share, 2026-12-20 회의)
+    /// 끝 카드를 그릴지 (웹 hasCard): 줄이 있거나 보내기 권유가 있으면
+    var hasCard: Bool { !(card ?? []).isEmpty || !(cardShare ?? "").isEmpty }
     var hooks: [String]?      // 릴스 첫 장면 훅 후보 (R-01). 고르면 첫 블록 text 가 된다
     var hashtags: [String] = []
     var media: [DraftMedia] = []
@@ -127,7 +131,7 @@ struct Draft: Codable, Equatable {
     var isReels: Bool { kind == "reels" }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, best, hooks, hashtags, media, made, revision, auto
+        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, cardShare, best, hooks, hashtags, media, made, revision, auto
     }
 }
 
@@ -153,6 +157,7 @@ struct Post: Codable, Equatable, Identifiable {
     var stats: Stats?         // 조회수 등 성과 (G-01·R-04, 웹 p.stats)
     var after: [String: Bool]?   // 게시 뒤 할 일 체크 (R-05, 웹 p.after: label = 유료 파트너십 레이블)
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
+    var draftFeel: String?    // 이 초안이 본 질문 답·느낀 점 (웹 p.draftFeel). 지금 feeling 과 다르면 초안 위 [바뀐 내용 반영하기]
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
     var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
     var trashed: Int?         // 휴지통에 넣은 시각 ms (웹 p.trashed, 키 없음 = 휴지통 아님). 2일 지나면 지움
@@ -166,7 +171,7 @@ struct Post: Codable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music, igJob, trashed, labelOk
+        case attached, stats, after, igPosted, music, draftFeel, igJob, trashed, labelOk
         case syncRev, syncDirty, syncSig
     }
 }
@@ -368,6 +373,7 @@ extension Draft {
         pin = c.soft(String.self, .pin)
         card = c.soft([[String]].self, .card)
         cardHead = c.soft(String.self, .cardHead)
+        cardShare = c.soft(String.self, .cardShare)
         best = c.softInt(.best)
         hooks = c.soft([String].self, .hooks)
         hashtags = c.soft([String].self, .hashtags) ?? []
@@ -395,6 +401,7 @@ extension Draft {
         try c.encodeIfPresent(pin, forKey: .pin)
         try c.encodeIfPresent(card, forKey: .card)
         try c.encodeIfPresent(cardHead, forKey: .cardHead)
+        try c.encodeIfPresent(cardShare, forKey: .cardShare)
         try c.encodeIfPresent(best, forKey: .best)
         try c.encodeIfPresent(hooks, forKey: .hooks)
         try c.encode(hashtags, forKey: .hashtags)
@@ -439,6 +446,7 @@ extension Post {
         after = c.soft([String: Bool].self, .after)
         igPosted = c.soft(String.self, .igPosted)
         music = c.soft(String.self, .music)
+        draftFeel = c.soft(String.self, .draftFeel)
         igJob = c.soft(IgJob.self, .igJob)
         trashed = c.softInt(.trashed)
         labelOk = c.softInt(.labelOk)
@@ -477,6 +485,7 @@ extension Post {
         try c.encodeIfPresent(after, forKey: .after)
         try c.encodeIfPresent(igPosted, forKey: .igPosted)
         try c.encodeIfPresent(music, forKey: .music)
+        try c.encodeIfPresent(draftFeel, forKey: .draftFeel)
         try c.encodeIfPresent(igJob, forKey: .igJob)
         try c.encodeIfPresent(trashed, forKey: .trashed)
         try c.encodeIfPresent(labelOk, forKey: .labelOk)
