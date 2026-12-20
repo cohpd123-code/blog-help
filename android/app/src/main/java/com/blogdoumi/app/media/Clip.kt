@@ -140,21 +140,97 @@ object Clip {
         return a
     }
 
-    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int, k: IntArray): Bitmap {
+    /** 16비트 표본(P010: 위 10비트에 값)의 윗바이트만 모아 8비트 평면으로 (보폭도 절반) */
+    private fun hiBytes(a: ByteArray): ByteArray = ByteArray(a.size / 2) { a[it * 2 + 1] }
+
+    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int, k: IntArray, ten: Boolean = false): Bitmap {
         val cr = img.cropRect
         val (sw, sh) = fit(cr.width(), cr.height(), max)
         val pl = img.planes
-        // 8비트 YUV 만 직접 푼다. 10비트 HDR 등 다른 모양이면 예외 → Reel 이 예전 방식으로 (줄무늬 그림 방지, 릴스구도점검_V01)
-        if (img.format != ImageFormat.YUV_420_888 || pl.size < 3 || pl[0].pixelStride != 1) throw IllegalStateException("이 영상 형식은 직접 못 풀어요")
+        // 8비트 YUV 는 직접 푼다. 10비트 HDR(P010)은 ten 일 때만 윗바이트로(색은 조금 바래지만 장면 고르기용으로 충분). 그 밖은 예외 → 예전 방식으로 (줄무늬 그림 방지, 릴스구도점검_V01)
+        val wide = pl.size >= 3 && pl[0].pixelStride == 2 && (img.format == ImageFormat.YUV_420_888 || img.format == ImageFormat.YCBCR_P010)
+        if (pl.size < 3 || !(img.format == ImageFormat.YUV_420_888 && pl[0].pixelStride == 1 || ten && wide)) throw IllegalStateException("이 영상 형식은 직접 못 풀어요")
+        val d = if (wide) 2 else 1
         hd.y = pl[0].copyTo(hd.y); hd.u = pl[1].copyTo(hd.u); hd.v = pl[2].copyTo(hd.v)
+        if (wide) { hd.y = hiBytes(hd.y); hd.u = hiBytes(hd.u); hd.v = hiBytes(hd.v) }
         if (hd.px.size != sw * sh) hd.px = IntArray(sw * sh)
         val (ow, oh) = yuvToArgb(
-            hd.y, pl[0].rowStride, hd.u, hd.v, pl[1].rowStride, pl[1].pixelStride,
+            hd.y, pl[0].rowStride / d, hd.u, hd.v, pl[1].rowStride / d, pl[1].pixelStride / d,
             cr.left, cr.top, cr.width(), cr.height(), sw, sh, rot, hd.px, k,
         )
         val b = hd.bmp?.takeIf { it.width == ow && it.height == oh } ?: Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888).also { hd.bmp = it }
         b.setPixels(hd.px, 0, ow, 0, 0, ow, oh)
         return b
+    }
+
+    /**
+     * 디코더 하나로 시각마다 가장 가까운 키프레임 한 장씩, 긴 변 maxSide 이하로 푼다 (초안 장면 모음·대표 장면).
+     * MediaMetadataRetriever 는 부를 때마다 미디어 서버가 원본 크기 디코더를 새로 만들어, 4K·8K HDR 영상 두 개면 폰 메모리가 바닥나
+     * 앱이 꺼졌다(2026-12-20 갤럭시 S23+ LOW_MEMORY, 상태 100). 여기서는 디코더를 한 번만 만들고 그림도 작게만 만든다.
+     * 돌려주는 것: 시각마다 (실제로 뽑은 키프레임 시각 µs, 그림) 또는 null. 디코더를 못 만들거나 형식을 못 풀면 예외 → 부른 쪽이 예전 방식으로.
+     */
+    fun syncFrames(path: String, timesUs: List<Long>, maxSide: Int): List<Pair<Long, Bitmap>?> {
+        val ex = MediaExtractor()
+        var codec: MediaCodec? = null
+        val hd = Holder()
+        try {
+            ex.setDataSource(path)
+            val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                ?: throw IllegalStateException("영상 트랙 없음")
+            ex.selectTrack(track)
+            val fmt = ex.getTrackFormat(track)
+            val rot = if (fmt.containsKey(MediaFormat.KEY_ROTATION)) fmt.getInteger(MediaFormat.KEY_ROTATION) else 0
+            fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+            codec = c
+            c.configure(fmt, null, null, 0)
+            c.start()
+            var coef = coefOf(fmt, fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT))
+            val info = MediaCodec.BufferInfo()
+            return timesUs.map { t ->
+                ex.seekTo(t, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                val sync = ex.sampleTime
+                if (sync < 0) return@map null
+                c.flush()
+                var got: Bitmap? = null
+                var inEos = false
+                var fed = 0
+                var idle = 0
+                while (got == null) {
+                    if (!inEos) {
+                        val ii = c.dequeueInputBuffer(10_000)
+                        if (ii >= 0) {
+                            val sz = ex.readSampleData(c.getInputBuffer(ii)!!, 0)
+                            if (sz < 0 || fed >= 60) { c.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inEos = true }
+                            else { c.queueInputBuffer(ii, 0, sz, ex.sampleTime, 0); ex.advance(); fed++ }
+                        }
+                    }
+                    val oi = c.dequeueOutputBuffer(info, 10_000)
+                    if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val of = c.outputFormat
+                        coef = coefOf(of, of.getInteger(MediaFormat.KEY_WIDTH), of.getInteger(MediaFormat.KEY_HEIGHT))
+                    }
+                    if (oi < 0) {
+                        if (++idle > 300) throw IllegalStateException("디코더 멈춤")   // 약 3초
+                        continue
+                    }
+                    idle = 0
+                    val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    if (info.size > 0 && info.presentationTimeUs >= sync) {   // 키프레임 앞에 나오는 B 프레임은 건너뜀
+                        val img = c.getOutputImage(oi) ?: throw IllegalStateException("그림을 못 받음")
+                        got = img.use { toBitmap(it, rot, hd, maxSide, coef, ten = true) }.let { it.copy(Bitmap.Config.ARGB_8888, false) }
+                    }
+                    c.releaseOutputBuffer(oi, false)
+                    if (eos) break
+                }
+                got?.let { sync to it }
+            }
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { ex.release() }
+            hd.bmp?.recycle()
+        }
     }
 
     /**

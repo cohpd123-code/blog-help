@@ -440,6 +440,7 @@ class Store(val app: Application) {
     fun pick() {
         wake()
         markGo("drop")   // 따라하기 '사진·영상 고르기' 단계 끝
+        Crash.step(app, "사진 고르기 창")
         onPick()
     }
 
@@ -448,6 +449,7 @@ class Store(val app: Application) {
         wake()
         tab = "info"
         sel = null
+        Crash.step(app, "사진 고르기 창")
         onPick()
     }
 
@@ -506,10 +508,13 @@ class Store(val app: Application) {
     /** 고르기·공유받기 공통 (화면명세 16-1). newPost 면 새 글을 만들어 열고 넣는다 */
     fun addFiles(uris: List<Uri>, newPost: Boolean = false) {
         if (uris.isEmpty()) return
-        val target = if (newPost) null else (curId ?: return)
+        val target = if (newPost) null else curId
         scope.launch {
             loaded.await()
-            val id = target ?: createPost().id.also { open(it) }
+            // 사진 고르기 창에 있는 동안 폰이 앱을 정리하면(4.6 기록: LOW_MEMORY·상태 400) 앱이 새로 켜지며 결과가 오는데,
+            // 그때는 아직 보던 글이 다시 열리기 전이라 예전엔 고른 사진을 버렸다. 글을 다 읽은 뒤 다시 연 글(restoreScreen)에 넣는다
+            val id = if (newPost) createPost().id.also { open(it) } else (target ?: curId ?: createPost().id.also { open(it) })
+            Crash.step(app, "사진 넣기 ${uris.size}개")
             importing += id
           try {
             val n = uris.size
@@ -712,8 +717,10 @@ class Store(val app: Application) {
     private fun exitReport() {
         scope.launch {
             val r = withContext(Dispatchers.IO) { Crash.lastExit(app, prefs) } ?: return@launch
+            val behind = r.lineSequence().firstOrNull { it.startsWith("1)") }?.contains("화면 뒤") == true
             confirm = Confirm(
-                "원인을 고치려면 이 기록이 필요해요. [기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.", "기록 복사", false,
+                (if (behind) "앱이 화면 뒤에 있을 때(사진 고르기 창 등) 폰이 메모리를 정리하느라 껐어요. 앱 안의 오류는 아니에요. 자주 그러면 " else "원인을 고치려면 이 기록이 필요해요. ") +
+                    "[기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.", "기록 복사", false,
                 title = "지난번에 앱이 갑자기 꺼졌어요", no = "닫기",
             ) {
                 confirm = null
@@ -1681,6 +1688,15 @@ class Store(val app: Application) {
             loaded.complete(Unit)
             restoreScreen()
             exitReport()
+            // 초안 준비·릴스 만들기 동안 앱이 화면 뒤에서 정리되지 않게 (BusyService) + 발자국
+            scope.launch {
+                var was = false
+                snapshotFlow { busyMedia }.collect { on ->
+                    if (on) BusyService.start(app)
+                    if (on || was) Crash.step(app, if (on) (preparing.values.firstOrNull() ?: "릴스 만들기") else "초안·릴스 준비 끝")
+                    was = on
+                }
+            }
             watchRhythm()
             syncDue()
             autoBackup()

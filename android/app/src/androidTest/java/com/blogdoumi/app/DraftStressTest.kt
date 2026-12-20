@@ -45,7 +45,7 @@ class DraftStressTest {
                 val a = System.currentTimeMillis()
                 try { total += Base64.getEncoder().encodeToString(Images.jpeg(ctx, m, 768, 80)).length } catch (e: Throwable) { Log.w("Stress", "사진 줄이기 실패 ${f.name} ${e.javaClass.simpleName} ${e.message}") }   // Store.makeDraft 와 같게
                 val b = System.currentTimeMillis()
-                if (vid) Reel.sheet(f.path)?.let { total += it.first.length }
+                if (vid) Reel.sheet(f.path)?.let { total += it.first.length; File(ctx.cacheDir, "sheet_${f.nameWithoutExtension}.jpg").writeBytes(Base64.getDecoder().decode(it.first)) }
                 Log.i("Stress", "${f.name} ${f.length() / 1000}KB 사진 ${b - a}ms 장면모음 ${System.currentTimeMillis() - b}ms")
             }
             System.currentTimeMillis() - t0

@@ -707,12 +707,30 @@ object Reel {
             val c = Canvas(out)
             val bg = Paint().apply { color = Color.BLACK }
             val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; textSize = 18f; typeface = Typeface.DEFAULT_BOLD }
-            for ((k, s) in ts.withIndex()) {
-                val x = (k % 4 * cw).toFloat(); val y = (k / 4 * ch).toFloat()
-                grab(r, (s * 1_000_000).toLong())?.let { c.drawBitmap(it, null, RectF(x, y, x + cw, y + ch), null); it.recycle() }
-                c.drawRect(x, y, x + 46, y + 24, bg)
-                c.drawText("${(s + off).toInt()}초", x + 4, y + 18, tp)
-            }
+            // 빠르게 (2026-12-20 '영상 하나에 3~14초'): 칸 시각에서 0.6초 안에 키프레임이 있으면 그 키프레임을 바로 푼다(앞 프레임을 다 풀지 않음).
+            // 칸의 'N초'는 실제 뽑은 시각으로 적어 AI 가 고른 시작점이 어긋나지 않게. 키프레임이 멀면 예전처럼 정확한 시각을 푼다. 칸 크기로만 줄여 뽑는다
+            val ex = android.media.MediaExtractor()
+            val track = runCatching {
+                ex.setDataSource(path)
+                (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true }?.also { ex.selectTrack(it) }
+            }.getOrNull()
+            // 먼저 디코더 하나로 칸마다 가까운 키프레임을 작게 (Clip.syncFrames). 예전처럼 칸마다 MediaMetadataRetriever 를 부르면 미디어 서버가
+            // 원본 크기 디코더를 24번 새로 만들어 4K·8K HDR 영상에서 폰 메모리가 바닥났다(2026-12-20 S23+ LOW_MEMORY). 못 풀면 아래 예전 방식
+            val fast = runCatching { Clip.syncFrames(path, ts.map { (it * 1_000_000).toLong() }, maxOf(cw, ch)) }.getOrNull()
+            try {
+                for ((k, s) in ts.withIndex()) {
+                    val x = (k % 4 * cw).toFloat(); val y = (k / 4 * ch).toFloat()
+                    val us = (s * 1_000_000).toLong()
+                    val got = fast?.getOrNull(k)
+                    val sync = got?.first ?: if (track == null) -1L else runCatching { ex.seekTo(us, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC); ex.sampleTime }.getOrDefault(-1L)
+                    val near = got != null || sync >= 0 && kotlin.math.abs(sync - us) <= 600_000
+                    val at = if (near) sync else us
+                    (got?.second ?: if (fast != null) null else grab(r, at, maxOf(cw, ch), if (near) MediaMetadataRetriever.OPTION_CLOSEST_SYNC else MediaMetadataRetriever.OPTION_CLOSEST))
+                        ?.let { c.drawBitmap(it, null, RectF(x, y, x + cw, y + ch), null); it.recycle() }
+                    c.drawRect(x, y, x + 46, y + 24, bg)
+                    c.drawText("${(at / 1_000_000.0 + off).toInt()}초", x + 4, y + 18, tp)
+                }
+            } finally { runCatching { ex.release() } }
             val bytes = java.io.ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
             out.recycle()
             return Triple(java.util.Base64.getEncoder().encodeToString(bytes), Math.round((dur + off) * 10) / 10.0, minOf(vw, vh) < 720)
@@ -740,8 +758,8 @@ object Reel {
     }
 
     /** 영상의 us 시각 프레임 (긴 변 max 이하, 1080 녹화는 1920). 못 뽑으면 null */
-    private fun grab(r: MediaMetadataRetriever, us: Long, max: Int = 1280): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, max, max)
-        else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)?.let { Images.scaleDown(it, max) }
+    private fun grab(r: MediaMetadataRetriever, us: Long, max: Int = 1280, opt: Int = MediaMetadataRetriever.OPTION_CLOSEST): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, opt, max, max)
+        else r.getFrameAtTime(us, opt)?.let { Images.scaleDown(it, max) }
     }.getOrNull()
 }

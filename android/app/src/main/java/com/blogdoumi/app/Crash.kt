@@ -25,6 +25,12 @@ object Crash {
         }
     }
 
+    /** 발자국: 지금 하는 단계를 남긴다 (사진 넣기·초안 준비·서버 보냄·릴스 만들기). 꺼진 뒤 기록 창에 마지막 발자국이 나온다 */
+    fun step(ctx: Context, what: String) {
+        val t = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date())
+        ctx.getSharedPreferences("crash", Context.MODE_PRIVATE).edit().putString("step", "$t $what").commit()
+    }
+
     /** 앱은 살았지만 뒤에서 도는 작업이 실패했을 때도 같은 파일에 (마지막 것만) */
     fun note(ctx: Context, e: Throwable, where: String) {
         runCatching { File(ctx.filesDir, FILE).writeText("$where\n${e.stackTraceToString().take(6000)}") }
@@ -37,16 +43,19 @@ object Crash {
         val sb = StringBuilder()
         if (Build.VERSION.SDK_INT >= 30) runCatching {
             val am = ctx.getSystemService(ActivityManager::class.java)
-            val x = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()
+            val xs = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 3)
+            val x = xs.firstOrNull()
             val seen = prefs.getLong("exitSeen", 0L)
             if (x != null && x.timestamp > seen) {
                 prefs.edit().putLong("exitSeen", x.timestamp).apply()
                 val bad = x.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
                     ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE, ApplicationExitInfo.REASON_INITIALIZATION_FAILURE)
                 if (bad) {
-                    val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.KOREA).format(Date(x.timestamp))
-                    sb.append("종료 $time · 이유 ${reason(x.reason)} · ${x.description ?: ""}\n")
-                    sb.append("메모리 PSS ${x.pss / 1024}MB · RSS ${x.rss / 1024}MB · 상태 ${x.importance}\n")
+                    for ((k, e) in xs.withIndex()) {   // 최근 3번 (순서를 알게)
+                        val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.KOREA).format(Date(e.timestamp))
+                        sb.append("${k + 1}) $time · ${reason(e.reason)} · 상태 ${e.importance}${if (e.importance >= 400) "(화면 뒤)" else ""} · PSS ${e.pss / 1024}MB · ${e.description ?: ""}\n")
+                    }
+                    ctx.getSharedPreferences("crash", Context.MODE_PRIVATE).getString("step", null)?.let { sb.append("마지막 단계: $it\n") }
                     if (x.reason == ApplicationExitInfo.REASON_ANR || x.reason == ApplicationExitInfo.REASON_CRASH_NATIVE)
                         runCatching { x.traceInputStream?.bufferedReader()?.use { r -> sb.append(r.readText().take(4000)).append('\n') } }
                 }
@@ -63,6 +72,11 @@ object Crash {
         ApplicationExitInfo.REASON_ANR -> "응답 없음(ANR)"
         ApplicationExitInfo.REASON_LOW_MEMORY -> "메모리 부족(LOW_MEMORY)"
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "자원 과다(EXCESSIVE_RESOURCE_USAGE)"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "사용자·설치(USER_REQUESTED)"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "업데이트(PACKAGE_UPDATED)"
+        ApplicationExitInfo.REASON_SIGNALED -> "신호(SIGNALED)"
+        ApplicationExitInfo.REASON_EXIT_SELF -> "스스로 종료(EXIT_SELF)"
+        ApplicationExitInfo.REASON_OTHER -> "기타(OTHER)"
         else -> "기타($r)"
     }
 }

@@ -183,6 +183,11 @@ object Images {
 
     /** 영상 한 장면. atMs = null 이면 min(2초, 길이/2). 실패 시 예외 */
     private fun videoFrame(f: File, side: Int, atMs: Long?): Bitmap {
+        // 먼저 디코더 하나로 가까운 키프레임을 작게 (Clip.syncFrames: 미디어 서버가 원본 크기 디코더를 따로 만들지 않게). 못 풀면 아래 예전 방식
+        runCatching {
+            val dur = MediaMetadataRetriever().let { m -> try { m.setDataSource(f.path); m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } finally { m.release() } }
+            Clip.syncFrames(f.path, listOf((atMs ?: min(2000L, dur / 2)) * 1000), side).firstOrNull()?.second
+        }.getOrNull()?.let { return it }
         val r = MediaMetadataRetriever()
         try {
             r.setDataSource(f.path)
@@ -190,7 +195,8 @@ object Images {
             val ms = atMs ?: min(2000L, dur / 2)
             // 초안용 장면(atMs=null)은 그 시각 그대로(CLOSEST), 썸네일은 빠른 키프레임(SYNC)
             val opt = if (atMs == null) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            val b = r.getFrameAtTime(ms * 1000, opt)
+            // 원본 크기로 풀면 4K·8K HDR 영상은 장면 하나가 수십~수백 MB 라 폰이 앱을 닫는다(2026-12-20 갤럭시 S23+ LOW_MEMORY). 필요한 크기로만 푼다
+            val b = (if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(ms * 1000, opt, side, side) else r.getFrameAtTime(ms * 1000, opt))
                 ?: throw IOException("영상 장면을 읽지 못했어요")
             return scaleDown(b, side)
         } finally {

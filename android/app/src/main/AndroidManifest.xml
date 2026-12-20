@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 초안 완료·마감 알림 (안드로이드 13+ 는 처음 [초안 만들기] 때 한 번 묻는다) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 초안 준비·릴스 만들기 동안 화면 뒤에서 정리되지 않게 (BusyService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- 폰을 다시 켠 뒤 마감 알림을 다시 예약 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission
@@ -72,5 +75,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info" />
         </receiver>
+        <service android:name=".BusyService" android:exported="false" android:foregroundServiceType="dataSync" />
     </application>
 </manifest>
