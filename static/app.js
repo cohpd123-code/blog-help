@@ -485,7 +485,10 @@ function draftPane(p) {
   const W = wide.matches;
   // 질문 답·느낀 점을 초안 뒤에 바꾸면 알려 준다 (사용자 2026-12-20: 고친 걸 잊고 그대로 올리기 쉬움). 사진도 바뀌었으면 다시 쓰기 안내 하나만
   const feelBox = !p.mediaChanged && p.draftFeel != null && feeling(p) !== p.draftFeel ? `<div class="notebox">질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="feelFix">바뀐 내용 반영하기</button></div>` : '';
-  if (reel) return swap + feelBox + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
+  // 끝 카드가 위치·이름뿐이면 (작성자가 말한 사실만 카드에 넣어서) 질문에 더 답하면 채워진다고 알린다 (사용자 2026-12-20 세부 스노쿨링 릴스)
+  const cardBox = reel && !feelBox && !p.mediaChanged && (d.card || []).every(([k]) => ['위치', '이름', '제품', '이런 분께'].includes(k)) && answers(p).length < questions(p).length
+    ? `<div class="notebox">끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.<button class="btn small" data-act="qa">질문에 답하러 가기</button></div>` : '';
+  if (reel) return swap + feelBox + cardBox + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
     const fig = b.media ? `<figure><span class="lbl">${kind} ${h(b.media)}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` : !m.blob ? goneBox(m) :
@@ -1291,6 +1294,8 @@ function shipPieces(p) {   // 네이버에 올리기 → [한 조각씩 붙이�
       <div class="prog" aria-hidden="true"><i><b style="width:${Math.round(k / all.length * 100)}%"></b></i></div>
       ${c.photos.length ? `<div class="pc-ph">${c.photos.map(x => used[x.n - 1]?.thumb ? `<img src="${used[x.n - 1].thumb}" alt="">` : '').join('')}
         <p><b>① 사진 ${nm}번 넣기</b><br>네이버 사진 버튼 → 저장한 사진 ${nm}번${c.cap ? `<br>사진 설명 칸: ▲ ${h(c.cap)}` : ''}</p></div>` : ''}
+      ${c.photos.some(x => x.kind === '영상') ? (vm => `<div class="pc-vid"><b>영상 올리기 창 칸 채우기</b>${[['제목', vm.title], ['정보', vm.info], ['태그', vm.tags]].filter(([, v]) => v).map(([k, v]) =>
+        `<div><span>${k}</span><em>${h(v)}</em><button type="button" class="btn small" data-act="copyMeta" data-v="${h(v)}">복사</button></div>`).join('')}<small>태그는 # 없이 쉼표로 넣어요 (최대 10개). 내가 찍은 영상이면 'AI 활용'은 꺼 두면 돼요.</small></div>`)(videoMeta(p.draft, c.cap)) : ''}
       <p class="pc-what">${c.photos.length ? '② ' : ''}${c.title ? '네이버 <b>제목 칸</b>에 붙여넣기' : '이 문단 붙여넣기'}</p>
       <div class="pc-txt">${h(c.text).replace(/\n/g, '<br>')}</div>
       <div class="acts"><button type="button" class="btn" data-act="pieceGo" data-v="-1" ${k ? '' : 'disabled'}>이전</button>
@@ -1627,6 +1632,7 @@ document.addEventListener('click', async e => {
     }
   }
   else if (act === 'piece') { shipPieces(p); }
+  else if (act === 'copyMeta') { if (await copy(el.dataset.v)) toast('복사했어요 · 네이버 영상 창의 칸에 붙여넣으세요', 2500); }
   else if (act === 'openSet') { p.openFields = true; render(); $('#settings')?.scrollIntoView({ block: 'start' }); }
   else if (act === 'pieceGo') {
     const all = pieces(p.draft), k = Math.min(p.piece || 0, all.length - 1);
