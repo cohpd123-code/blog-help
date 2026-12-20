@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +81,8 @@ fun PerfScreen(store: Store, ym: String) {
     val today = Rules.kst(System.currentTimeMillis()).take(7)
     var saved by remember { mutableIntStateOf(0) }
     val kind = store.perfKind
-    val r: Perf? = produceState<Perf?>(null, ym, saved, store.posts, kind) { value = RulesJs.perf(store.posts, store.monthAll(), ym, kind) }.value
+    val r: Perf? = produceState<Perf?>(null, ym, saved, store.posts, kind, store.monthRev) { value = RulesJs.perf(store.posts, store.monthAll(), ym, kind) }.value
+    LaunchedEffect(Unit) { if (store.igOn && store.monthExtra(today)["followers"].isNullOrEmpty()) store.igRefresh(true) }   // 이달 팔로워 수가 없으면 자동으로 (웹 perf)
     val name = when (kind) { "reels" -> "릴스"; "blog" -> "블로그 글"; else -> "글" }
     Dialog({ store.monthOpen = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -158,6 +160,9 @@ fun PerfScreen(store: Store, ym: String) {
                     }
                     Inputs(store, ym) { saved++ }
                     Button({ store.copyPortfolio() }, Modifier.fillMaxWidth()) { Text("포트폴리오 복사") }
+                    if (store.canStatsAll) OutlinedButton({ store.igStatsAll() }, Modifier.fillMaxWidth(), enabled = !store.igStatsBusy) {
+                        Text(if (store.igStatsBusy) "불러오는 중…" else "릴스 성과 모두 불러오기")
+                    }
                 }
             }
         }
@@ -251,13 +256,19 @@ private fun Inputs(store: Store, ym: String, onSaved: () -> Unit) = Paper(pad = 
     var coupang by remember(ym) { mutableStateOf(e["coupang"] ?: "") }
     var adpost by remember(ym) { mutableStateOf(e["adpost"] ?: "") }
     var apply by remember(ym) { mutableStateOf(e["apply"] ?: "") }
+    var neighbors by remember(ym) { mutableStateOf(e["neighbors"] ?: "") }
+    var visitors by remember(ym) { mutableStateOf(e["visitors"] ?: "") }
+    val followers = remember(ym, store.monthRev) { store.monthExtra(ym)["followers"]?.toLongOrNull() }
     val num = KeyboardOptions(keyboardType = KeyboardType.Number)
     Text("${mo(ym)} 숫자 적기", fontWeight = FontWeight.W700)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(coupang, { coupang = it }, Modifier.fillMaxWidth(), label = { Text("쿠팡 수익(원)") }, singleLine = true, keyboardOptions = num)
         OutlinedTextField(adpost, { adpost = it }, Modifier.fillMaxWidth(), label = { Text("애드포스트 수익(원)") }, singleLine = true, keyboardOptions = num)
         OutlinedTextField(apply, { apply = it }, Modifier.fillMaxWidth(), label = { Text("체험단 신청 수") }, singleLine = true, keyboardOptions = num)
-        Button({ store.monthSave(ym, coupang, adpost, apply); onSaved() }) { Text("저장") }
+        OutlinedTextField(neighbors, { neighbors = it }, Modifier.fillMaxWidth(), label = { Text("블로그 이웃 수") }, singleLine = true, keyboardOptions = num)
+        OutlinedTextField(visitors, { visitors = it }, Modifier.fillMaxWidth(), label = { Text("하루 방문자") }, singleLine = true, keyboardOptions = num)
+        if (followers != null && followers > 0) HintText("인스타 팔로워 ${won(followers)}명 (자동)")
+        Button({ store.monthSave(ym, coupang, adpost, apply, neighbors, visitors); onSaved() }) { Text("저장") }
         Text("어디서 보나요?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.W700)
     }
     HowTo()
@@ -268,5 +279,7 @@ private fun HowTo() = Column(Modifier.padding(top = 4.dp), verticalArrangement =
     HintText("쿠팡 수익: 쿠팡 파트너스 로그인 → 위쪽 [리포트] → 그달 합계")
     HintText("애드포스트 수익: 네이버 애드포스트 → [수입 현황] → 그달 수입")
     HintText("체험단 신청 수: 체험단 사이트 로그인 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역 개수")
+    HintText("이웃 수·하루 방문자: 네이버 블로그 앱 → 내 블로그 → [통계] → 이웃 수, 일간 방문자(지난 7일 평균쯤). 한 달에 한 번이면 돼요. 포트폴리오에 들어가요")
+    HintText("인스타 팔로워: 인스타를 연결해 두면 성과 보기를 열 때 자동으로 적혀요")
     HintText("발행·조회수·체험단 진행은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).")
 }

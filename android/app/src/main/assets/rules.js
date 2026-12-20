@@ -55,8 +55,11 @@ function rhythm(list, now) {   // G-02 발행 리듬: 이번 주(월요일부터
   const day = t => Math.floor((t + 9 * 36e5) / 864e5), today = day(now), monday = today - (today + 3) % 7;
   const pub = list.filter(p => p.url && p.doneAt), last = {};
   for (const p of pub) { const a = areaOf(p.info) || '기타'; if (!last[a] || p.doneAt > last[a]) last[a] = p.doneAt; }
-  const latest = pub.reduce((m, p) => Math.max(m, p.doneAt), 0), gap = latest ? today - day(latest) : null;
-  return { week: pub.filter(p => day(p.doneAt) >= monday).length, last: Object.fromEntries(Object.entries(last).map(([a, t]) => [a, kst(t)])), gap, warn: gap !== null && gap >= 14 };
+  const gapOf = l => { const t = l.reduce((m, p) => Math.max(m, p.doneAt), 0); return t ? today - day(t) : null; }, gap = gapOf(pub);
+  const week = l => l.filter(p => day(p.doneAt) >= monday).length, b = pub.filter(p => kindOf(p) === 'blog'), r = pub.filter(p => kindOf(p) === 'reels');
+  // 평가 V02 3단계: 블로그·릴스를 나눠서 (블로그 14일 공백이 9점 판정 기준이라 경고도 블로그로)
+  return { week: week(pub), last: Object.fromEntries(Object.entries(last).map(([a, t]) => [a, kst(t)])), gap, warn: gap !== null && gap >= 14,
+    blog: week(b), reels: week(r), gapBlog: gapOf(b), gapReels: gapOf(r), warnBlog: b.length > 0 && gapOf(b) >= 14 };
 }
 function monthly(list, extra, ym) {   // G-05 월간 돌아보기: 그달 발행 글의 분야별 편수·조회수, 직접 적은 쿠팡 수익·체험단 선정률(진행 ÷ 신청), 다음 달 집중 분야
   const rows = {}, e = extra || {};
@@ -128,12 +131,21 @@ function perf(list, extra, ym, span, kind) {   // 성과 페이지 (네이버 �
   if (kind === 'all' && apN) tips.push(`체험단 선정률 ${Math.round(Math.min(apP, apN) / apN * 100)}% (신청 수를 적은 ${ap.length}개월: 신청 ${apN} · 진행 ${apP})${apP / apN < .3 ? '. [포트폴리오 복사]로 신청서에 최근 리뷰를 붙여 보세요' : ''}`);
   else if (kind === 'all' && sum('picked')) tips.push(`체험단 신청 수를 적으면 선정률을 계산해 드려요 (진행한 글 ${sum('picked')}건은 자동으로 셌어요)`);
   if (kind === 'all' && sum('income')) { const b = months.reduce((b, r) => r.income > b.income ? r : b); tips.push(`${span}개월 수익 ${won(sum('income'))}원 · 가장 많이 번 달 ${+b.ym.slice(5)}월 ${won(b.income)}원`); }
+  const lateN = list.filter(p => p.url && late(p) && (kind === 'all' || kindOf(p) === kind)).length;
+  if (lateN) tips.push(`마감일을 넘겨 발행한 글이 ${lateN}편 있어요. [마감일 달력에 넣기]로 2일 전에 알림을 받아 보세요`);
   if (sum('noViews')) tips.push(`조회수를 안 적은 ${name}${ga} ${sum('noViews')}편 있어요. 발행 7일 뒤 적어 두면 분석이 정확해져요`);
   return { kind, months, areas: byArea, posts, typical: vs.length >= 3 ? mid : 0, tips };
 }
-function portfolio(list) {   // G-03 체험단 신청서에 붙일 내 리뷰 목록 (최근 발행 10개)
-  const pub = list.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 10);
-  return ['[최근 리뷰]', ...pub.map(p => `- ${areaOf(p.info) || '기타'} · ${p.draft?.title || p.info.대상 || ''}${p.stats?.views ? ` (조회 ${p.stats.views})` : ''}\n  ${p.url}`)].join('\n');
+const late = p => /^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') && p.doneAt && kst(p.doneAt) > p.info.마감일;   // 마감일을 넘겨 발행한 글
+function portfolio(list, ch) {   // G-03 체험단 신청서에 붙일 내 소개 (평가 V02 3단계 4요소: 채널 체급 · 마감 지킴 · 주력 분야 · 최근 리뷰)
+  const all = list.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)), pub = all.slice(0, 10), c = ch || {};
+  const size = [+c.neighbors && `블로그 이웃 ${won(+c.neighbors)}명`, +c.visitors && `하루 방문자 약 ${won(+c.visitors)}명`, +c.followers && `인스타 팔로워 ${won(+c.followers)}명`].filter(Boolean);
+  const due = all.filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.info.마감일 || '') && p.doneAt), ok = due.filter(p => !late(p)).length;
+  const areas = Object.entries(all.reduce((m, p) => (m[areaOf(p.info) || '기타'] = (m[areaOf(p.info) || '기타'] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  return [size.length && '[채널] ' + size.join(' · '),
+    due.length && `[마감] 마감일이 있는 리뷰 ${due.length}건 중 ${ok}건을 마감 안에 발행`,
+    areas.length && '[주력 분야] ' + areas.map(([a, n]) => `${a} ${n}편`).join(' · '),
+    '[최근 리뷰]', ...pub.map(p => `- ${areaOf(p.info) || '기타'} · ${p.draft?.title || p.info.대상 || ''}${p.stats?.views ? ` (조회 ${p.stats.views})` : ''}\n  ${p.url}`)].filter(Boolean).join('\n');
 }
 function resultReport(p) {   // G-03 업체에 보내는 결과 보고 문구 (보내기는 직접)
   return [`안녕하세요. ${p.info.플랫폼 ? p.info.플랫폼 + ' ' : ''}체험단으로 ${p.info.대상 || ''} 리뷰를 발행했어요.`, `글 주소: ${p.url}`,
@@ -289,13 +301,30 @@ function aimAt(cols, frac, near) {   // 화면 폭(원본의 frac)만한 창을 
   return hint ? Math.min(near + AIM_NEAR, Math.max(near - AIM_NEAR, m / s / n)) : m / s / n;
 }
 function aimPath(xs, r = 3) {   // 영상: 0.2초마다 잡은 위치를 잇는다. 못 잡은 칸은 가까운 값, 앞뒤 같은 칸 수 평균 두 번 → 흔들림·급히 꺾임 없이 따라감
-  if (!xs.some(x => x != null)) return null;   // 끝 쪽은 평균 폭을 양쪽 같게 줄인다 (한쪽만 보면 지나간 자리로 처짐)
+  if (!xs.some(x => x != null)) return null;
   let v = xs.map((x, i) => { if (x != null) return x; for (let d = 1; ; d++) { if (xs[i - d] != null) return xs[i - d]; if (xs[i + d] != null) return xs[i + d]; } });
-  for (let k = 0; k < 2; k++) v = v.map((_, i) => { const q = Math.min(r, i, v.length - 1 - i), a = v.slice(i - q, i + q + 1); return a.reduce((p, c) => p + c, 0) / a.length; });
+  // 끝은 끝 값을 이어 붙여 같은 폭으로 평균 (릴스구도점검_V01: 폭을 줄이면 첫·끝 0.2초가 다듬어지지 않아 화면이 휙 움직였음)
+  for (let k = 0; k < 2; k++) v = v.map((_, i) => { let s = 0; for (let d = -r; d <= r; d++) s += v[Math.min(v.length - 1, Math.max(0, i + d))]; return s / (2 * r + 1); });
   return v;
 }
 
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------
-const RULES = { exportText, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
+// 달별 숫자(monthly) 계정 동기화 (평가 V02 3단계, 수파베이스 push_kv 와 같은 규칙): 'YYYY-MM' 달 → {칸: 숫자 글자}. 합칠 때는 over 의 칸이 이김
+function monthlyClean(m) {
+  const out = {};
+  for (const [ym, v] of Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {})) {
+    if (!/^\d{4}-\d{2}$/.test(ym) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const r = {};
+    for (const [k, x] of Object.entries(v)) { const t = typeof x === 'number' && Number.isInteger(x) && x >= 0 ? String(x) : x; if (/^[a-z]{1,20}$/.test(k) && typeof t === 'string' && /^\d{0,12}$/.test(t)) r[k] = t; }
+    out[ym] = r;
+  }
+  return out;
+}
+function monthlyMerge(base, over) {
+  const out = monthlyClean(base);
+  for (const [ym, v] of Object.entries(monthlyClean(over))) out[ym] = { ...out[ym], ...v };
+  return out;
+}
+const RULES = { exportText, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }

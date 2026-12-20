@@ -1,5 +1,7 @@
 package com.blogdoumi.app.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
@@ -48,7 +50,10 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
     LaunchedEffect(p.id, d, p.media, key) {
         suspend fun show(i: Int) {
             val m = d.blocks.getOrNull(i)?.let { Reel.sceneMedia(p, d, it) }
-            val bmp = m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, 1440) }   // 다른 기기 사진은 썸네일로
+            val b = d.blocks.getOrNull(i)
+            val bmp = (if (m?.kind == "영상" && m.file.isNotEmpty() && b != null && (b.start ?: 0.0) > 0.0)   // 영상은 고른 시작 지점 그림
+                withContext(Dispatchers.IO) { Reel.startFrame(java.io.File(ctx.filesDir, m.file).path, b) } else null)
+                ?: m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, 1440) }   // 다른 기기 사진은 썸네일로
             scene = i; t = 0f; src = bmp; cx = Reel.aimSee(bmp, Reel.aimX(d.blocks.getOrNull(i))); isVideo = m?.kind == "영상" && m.file.isNotEmpty()
         }
         show(0)

@@ -133,7 +133,7 @@ fun ListScreen(store: Store, listState: LazyListState) {
             if (store.serverDown) item("server") { ServerDownCard(store) { serverOpen = true } }
             if (store.sync.line() != null) item("sync") { SyncLine(store) }   // ☁️ 동기화 상태 줄
             if (!picking && store.posts.any { it.url.isNotEmpty() }) item("rhythm") { RhythmCard(store) }   // G-02 발행 리듬
-            if (store.posts.isEmpty()) item("empty") { Empty() }
+            if (store.posts.isEmpty()) item("empty") { Column { Empty(); Spacer(Modifier.size(12.dp)); ConnectRow(store) } }
             if (doing.isNotEmpty()) {
                 item("doingH") {
                     // '발행 완료' 머리 줄과 같은 틀 (최소 48, 위 8). [선택] 이 숨어도 높이가 그대로
@@ -198,39 +198,40 @@ private fun HelpMenu(store: Store) {
     }
 }
 
-/** ⋮ → 백업 받기 · 불러오기 · 내 말투 배우기 · 서버 주소 · 인스타 연결 */
+/** ⋮ 더 보기 (웹 [⋯ 더 보기]와 같은 항목·이름, 평가 V02 T6): 웹과 같은 것 | 앱 설정 | 앱 정보.
+ *  [인스타 연결](연결 전)·☁️ 계정은 메뉴 밖 ConnectRow 에 */
 @Composable
 private fun ManageMenu(store: Store, onServer: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }, Modifier.semantics { contentDescription = "메뉴" }) { Icon(Ic.more, null) }
+        IconButton({ open = true }, Modifier.semantics { contentDescription = "더 보기" }) { Icon(Ic.more, null) }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(
                 { Text("백업 받기") }, { open = false; store.backup() },
                 leadingIcon = { Icon(Ic.down, null) }, enabled = store.posts.isNotEmpty(),
             )
             DropdownMenuItem({ Text("불러오기") }, { open = false; store.restore() }, leadingIcon = { Icon(Ic.paste, null) })
-            if (store.sync.on) DropdownMenuItem(   // 동기화 서버일 때만 (웹 acctBtns)
-                { Text(if (store.sync.signedIn) "☁️ 내 계정" else "☁️ 로그인·가입") }, { open = false; store.sync.openAcct() },
-                leadingIcon = { Icon(Ic.lock, null) },
+            if (store.igOn) DropdownMenuItem(
+                { Text("인스타 @${store.igUser}") }, { open = false; store.igSetupOpen = true },
+                leadingIcon = { Icon(Ic.play, null) },
             )
             DropdownMenuItem(
                 { Text(if (store.myStyle.isNotEmpty()) "내 말투 ✓" else "내 말투 배우기") }, { open = false; store.myStyleOpen = true },
                 leadingIcon = { Icon(Ic.chat, null) },
             )
-            DropdownMenuItem({ Text("서버 주소") }, { open = false; onServer() }, leadingIcon = { Icon(Ic.out, null) })
+            DropdownMenuItem(   // G-04 블로그 글 끝 인스타 안내 (켜면 계정을 묻는 창)
+                { Text(if (store.myInsta.isNotEmpty()) "글 끝 ${store.myInsta}" else "글 끝 인스타 안내") },
+                { if (store.myInsta.isNotEmpty()) store.myInstaOff() else { open = false; store.myInstaOpen = true } },
+                leadingIcon = { Icon(Ic.chat, null) },
+                trailingIcon = { Switch(store.myInsta.isNotEmpty(), null) },
+                modifier = Modifier.semantics { contentDescription = if (store.myInsta.isNotEmpty()) "블로그 글 끝 인스타 안내 켜짐 ${store.myInsta}" else "블로그 글 끝 인스타 안내 꺼짐" },
+            )
+            HorizontalDivider()
             DropdownMenuItem(   // 주 1회 자동 백업 (기본 켬, S-02)
                 { Text("주 1회 자동 백업") }, { store.setAutoBackup(!store.autoBackupOn) },
                 leadingIcon = { Icon(Ic.down, null) },
                 trailingIcon = { Switch(store.autoBackupOn, null) },
                 modifier = Modifier.semantics { contentDescription = if (store.autoBackupOn) "주 1회 자동 백업 켜짐" else "주 1회 자동 백업 꺼짐" },
-            )
-            DropdownMenuItem(   // G-04 블로그 글 끝 인스타 안내 (켜면 계정을 묻는 창)
-                { Text(if (store.myInsta.isNotEmpty()) "글 끝 인스타 ${store.myInsta}" else "글 끝 인스타 안내") },
-                { if (store.myInsta.isNotEmpty()) store.myInstaOff() else { open = false; store.myInstaOpen = true } },
-                leadingIcon = { Icon(Ic.chat, null) },
-                trailingIcon = { Switch(store.myInsta.isNotEmpty(), null) },
-                modifier = Modifier.semantics { contentDescription = if (store.myInsta.isNotEmpty()) "블로그 글 끝 인스타 안내 켜짐 ${store.myInsta}" else "블로그 글 끝 인스타 안내 꺼짐" },
             )
             DropdownMenuItem(   // 기본은 밝은 화면, 여기서만 어둡게
                 { Text("다크모드") }, { store.setDark(!darkMode) },
@@ -238,13 +239,22 @@ private fun ManageMenu(store: Store, onServer: () -> Unit) {
                 trailingIcon = { Switch(darkMode, null) },
                 modifier = Modifier.semantics { contentDescription = if (darkMode) "다크모드 켜짐" else "다크모드 꺼짐" },
             )
-            DropdownMenuItem(
-                { Text(if (store.igOn) "인스타 @${store.igUser}" else "인스타 연결") }, { open = false; store.igSetupOpen = true },
-                leadingIcon = { Icon(Ic.play, null) },
-            )
+            DropdownMenuItem({ Text("서버 주소") }, { open = false; onServer() }, leadingIcon = { Icon(Ic.out, null) })
+            HorizontalDivider()
             if (store.canUpdate) DropdownMenuItem({ Text("업데이트 확인") }, { open = false; store.checkUpdate(true) }, leadingIcon = { Icon(Ic.down, null) })
             DropdownMenuItem({ Text("개인정보 처리방침") }, { open = false; store.openPrivacy() }, leadingIcon = { Icon(Ic.lock, null) })
         }
+    }
+}
+
+/** 메뉴 밖 버튼 줄 (웹 .backup 줄): [인스타 연결](연결 전에만) · [☁️ 로그인·가입 / 내 계정](동기화 서버일 때만). 둘 다 없으면 안 그림 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ConnectRow(store: Store) {
+    if (store.igOn && !store.sync.on) return
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!store.igOn) OutlinedButton({ store.igSetupOpen = true }) { Text("인스타 연결") }
+        if (store.sync.on) OutlinedButton({ store.sync.openAcct() }) { Text(if (store.sync.signedIn) "☁️ 내 계정" else "☁️ 로그인·가입") }
     }
 }
 
@@ -500,6 +510,7 @@ private fun BackupCard(store: Store) {
                 else "글은 이 폰에만 있어요.${if (store.sync.on) " ☁️ 로그인하면 다른 기기와 글·사진이 맞춰져요." else ""} 가끔 [백업 받기]로 파일을 받아 카톡 '나에게 보내기'로 보관하세요. 사진은 백업에 들어가지 않아요.",
                 Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium,
             )
+            ConnectRow(store)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     lastBackupText(newest, auto = newest != null && newest == store.lastAutoBackup), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.W700,

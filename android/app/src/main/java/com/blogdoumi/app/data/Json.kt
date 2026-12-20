@@ -60,7 +60,7 @@ object Json {
         "pin", "card", "hooks", "hashtags", "media", "made", "revision", "auto")
     private val POST_KEYS = setOf("id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job", "error", "url",
         "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty", "mediaChanged", "openFields", "piece", "stats", "attached",
-        "after", "igPosted", "music", "igJob", "trashed", "syncRev", "syncDirty", "syncSig")
+        "after", "labelOk", "igPosted", "music", "igJob", "trashed", "syncRev", "syncDirty", "syncSig")
     private val BLOCK_KEYS = setOf("media", "text", "sec", "cap", "start", "whole")
 
     /** known 에 없는 키만 모은 JSON 글자 (없으면 null) */
@@ -177,6 +177,7 @@ object Json {
         }
         if (p.attached.isNotEmpty()) put("attached", JSONArray(p.attached))
         if (p.after.isNotEmpty()) put("after", JSONObject(p.after as Map<*, *>))
+        p.labelOk?.takeIf { it > 0 }?.let { put("labelOk", it) }
         p.igPosted?.let { put("igPosted", it) }
         p.music?.let { put("music", it) }   // 웹처럼 고른 적이 있을 때만 키가 있다
         p.igJob?.let { put("igJob", JSONObject().put("id", it.id).put("at", it.at)) }   // 웹 백업도 igJob 을 담는다 (job 만 뺌)
@@ -222,6 +223,7 @@ object Json {
             },
             attached = o.arr("attached").strings(),
             after = o.obj("after")?.let { a -> a.keys().asSequence().associateWith { a.bool(it) } }.orEmpty(),
+            labelOk = o.longOrNull("labelOk")?.takeIf { it > 0 },
             igPosted = o.opt("igPosted")?.takeIf { it != JSONObject.NULL }?.toString()?.ifEmpty { null },
             music = o.strOrNull("music"),
             igJob = o.obj("igJob")?.let { j -> j.str("id").takeIf { it.isNotEmpty() }?.let { IgJob(it, j.long("at")) } },

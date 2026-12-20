@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import android.util.Log
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
@@ -72,7 +73,7 @@ object Reel {
             val sh = src.height.toFloat()
             val k = if (sec > 0f) t / sec else 0f
             val punch = if (i != 0) 1f else 1f + 0.12f * (1f - (t / 0.4f).coerceAtMost(1f)).let { it * it }   // 첫 장면 0.4초 동안 살짝 다가오며 시작 (영상도)
-            val move = if (isVideo || pan) 1f else if (i % 2 == 1) 1.06f - 0.06f * k else 1f + 0.06f * k   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
+            val move = if (isVideo || pan || i == 0) 1f else if (i % 2 == 1) 1.06f - 0.06f * k else 1f + 0.06f * k   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
             val aim = if (fit || d.blocks.getOrNull(i)?.whole == true) null else cx
             if (aim != null) {   // 주인공(사람·물고기)을 화면 가운데에 (웹 reelFrame 2026-12-20): 영상은 따라가고, 사진은 화면 폭 6%만 천천히 흐름
                 val s = max(W / sw, H / sh) * punch * move
@@ -353,12 +354,24 @@ object Reel {
         val cardN = if (d.card.isNullOrEmpty()) 0 else (Rules.CARD_SEC * FPS).roundToInt()   // 정보 카드 프레임 = round(1.5×30)
         val total = counts.sum() + cardN
         if (total == 0) throw ReelError(FAIL)
+        val first = hd ?: canHd(ctx)
+        try {
+            make(ctx, p, d, counts, cardN, total, first, false, onProgress)
+        } catch (e: ReelError) {
+            if (e.message?.startsWith(FAIL) != true) throw e
+            // 2026-12-20 실제 폰(영상 장면)에서 멈춤: 프레임을 몇 장 버리는 폰 인코더가 있어 한 번 더, 720·천천히 그려서
+            Log.w("Reel", "다시 만들기 (720·천천히)")
+            make(ctx, p, d, counts, cardN, total, false, true, onProgress)
+        }
+    }
+
+    private suspend fun make(ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, hd: Boolean, safe: Boolean, onProgress: (Float) -> Unit): File {
         val tmp = File(ctx.cacheDir, "reel_making.mp4")
         tmp.delete()
         try {
-            val out = encode(ctx, p, d, counts, cardN, total, tmp, hd ?: canHd(ctx), onProgress)
-            // 자체 점검: 일부 폰 인코더가 프레임을 버리는 경우를 조용히 넘기지 않는다
-            if (out != total) throw ReelError(FAIL)
+            val out = encode(ctx, p, d, counts, cardN, total, tmp, hd, safe, onProgress)
+            // 자체 점검: 인코더가 프레임을 많이 버렸으면(0.2초 넘게) 조용히 넘기지 않는다. 몇 장은 길이 점검이 허용 (소리와 0.2초 안)
+            if (abs(out - total) > 6) { Log.w("Reel", "프레임 수 다름 out=$out total=$total"); throw ReelError("$FAIL (기록 F$out/$total)") }
             val r = MediaMetadataRetriever()
             val ms = try {
                 r.setDataSource(tmp.path)
@@ -366,17 +379,18 @@ object Reel {
             } finally {
                 r.release()
             }
-            if (ms == null || abs(ms / 1000.0 - total.toDouble() / FPS) > 0.3) throw ReelError(FAIL)
+            if (ms == null || abs(ms / 1000.0 - total.toDouble() / FPS) > 0.3) { Log.w("Reel", "길이 다름 ms=$ms total=$total"); throw ReelError("$FAIL (기록 L$ms/$total)") }
             val dst = File(ctx.cacheDir, Rules.reelFileName(p.info))
             dst.delete()
             if (!tmp.renameTo(dst)) { tmp.copyTo(dst, overwrite = true); tmp.delete() }
-            dst
+            return dst
         } catch (e: CancellationException) {
             tmp.delete(); throw e
         } catch (e: ReelError) {
             tmp.delete(); throw e
         } catch (e: Exception) {
-            tmp.delete(); throw ReelError(FAIL)
+            Log.w("Reel", "영상 만들기 실패", e)
+            tmp.delete(); throw ReelError("$FAIL (기록 ${e.javaClass.simpleName})")
         }
     }
 
@@ -398,7 +412,7 @@ object Reel {
 
     /** 인코딩 본체. 돌려줌 = 먹서에 쓴 프레임 수 */
     private suspend fun encode(
-        ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, tmp: File, hd: Boolean, onProgress: (Float) -> Unit,
+        ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, tmp: File, hd: Boolean, safe: Boolean, onProgress: (Float) -> Unit,
     ): Int {
         val sound = runCatching { sound(ctx, p, d, counts, total) }.getOrNull()   // 현장음 (R-02). 못 만들면 소리 없이
         val enc = try { MediaCodec.createEncoderByType(MIME) } catch (e: Exception) { throw ReelError(NO_ENCODER) }
@@ -477,7 +491,7 @@ object Reel {
                 frame(c, d, i, src, j.toFloat() / FPS, sec, isVideo, cx)
             } finally {
                 // HWUI 는 앞 프레임과 2ms 안에 들어온 프레임을 (줄이 밀려 있으면) 버린다 → 올리는 간격을 4ms 이상으로 (영상 13초에 최대 약 1.6초 늘어남)
-                val gap = 4_000_000L - (System.nanoTime() - posted)
+                val gap = (if (safe) 20_000_000L else 4_000_000L) - (System.nanoTime() - posted)   // 다시 만들 때는 20ms (인코더가 받을 틈)
                 if (gap > 0) Thread.sleep(gap / 1_000_000, (gap % 1_000_000).toInt())
                 surface.unlockCanvasAndPost(c)
                 posted = System.nanoTime()
@@ -517,7 +531,7 @@ object Reel {
                         var j = 0
                         var cur: Bitmap? = null
                         try {
-                            Clip.decode(file, minOf(n, Clip.MAX_FRAMES), rot, startUs, rate) { b -> cur = b; put(i, b, j, sec, true, cxAt(j)); j++ }
+                            Clip.decode(file, minOf(n, Clip.MAX_FRAMES), rot, startUs, rate, if (big) 1920 else 1280) { b -> cur = b; put(i, b, j, sec, true, cxAt(j)); j++ }
                             while (j < n) { put(i, cur, j, sec, true, cxAt(j)); j++ }   // 8초 넘는 장면은 마지막 그림 유지
                         } catch (e: CancellationException) {
                             throw e
@@ -642,10 +656,11 @@ object Reel {
             var vh = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
             if (rot % 180 != 0) vw = vh.also { vh = vw }
             if (vw <= 0 || vh <= 0) return null
-            val step = maxOf(1, kotlin.math.ceil(dur / 16).toInt())
+            val n = if (dur > 16) 24 else 16   // 웹 sheetN: 16초 넘으면 4×6 칸 (릴스구도점검_V01)
+            val step = maxOf(1, kotlin.math.ceil(dur / n).toInt())
             val ts = ArrayList<Double>()
             var t = 0.0
-            while (t < dur - 0.3 && ts.size < 16) { ts += minOf(t + 0.3, dur - 0.1); t += step }
+            while (t < dur - 0.3 && ts.size < n) { ts += minOf(t + 0.3, dur - 0.1); t += step }
             if (ts.isEmpty()) return null
             val cw = if (vw >= vh) 256 else 144
             val ch = (cw.toDouble() * vh / vw).roundToInt().takeIf { it > 0 } ?: 144
@@ -673,6 +688,16 @@ object Reel {
     internal fun startUs(b: Block, durUs: Long): Long {
         val s = ((b.start ?: 0.0) * 1_000_000).toLong()
         return if (s <= 0L) 0L else s.coerceAtMost(maxOf(0L, durUs - (secOf(b) * 1_000_000).toLong()))
+    }
+
+    /** 미리보기용: 영상 장면의 시작 지점(startUs) 그림. 못 뽑으면 null (릴스구도점검_V01: 예전엔 늘 0초 그림이라 실제 영상과 달랐음) */
+    internal fun startFrame(path: String, b: Block): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(path)
+            val durUs = (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
+            grab(r, startUs(b, durUs))
+        } catch (e: Exception) { null } finally { r.release() }
     }
 
     /** 영상의 us 시각 프레임 (긴 변 1280 이하). 못 뽑으면 null */

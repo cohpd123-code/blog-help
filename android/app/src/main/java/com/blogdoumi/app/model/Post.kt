@@ -60,6 +60,8 @@ data class Post(
     val attached: List<String> = emptyList(),
     /** 게시 뒤 체크 (웹 p.after, 예: label = 유료 파트너십 레이블을 켰어요) */
     val after: Map<String, Boolean> = emptyMap(),
+    /** 광고 릴스의 '유료 파트너십 레이블을 켰어요' 체크 시각 (웹 p.labelOk, 평가 V02 3단계. 동기화·백업에 들어감) */
+    val labelOk: Long? = null,
     /** 인스타에 올린 게시물 id (웹 p.igPosted, 성과 불러오기에 씀) */
     val igPosted: String? = null,
     /** 배경 음악 id (웹 p.music, "" = 없음, null = 고른 적 없음 → 마지막에 고른 곡) */

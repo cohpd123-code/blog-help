@@ -57,7 +57,8 @@ object Aim {
         var v = xs.indices.map { i ->
             xs[i] ?: run { var d = 1; while (true) { xs.getOrNull(i - d)?.let { return@run it }; xs.getOrNull(i + d)?.let { return@run it }; d++ }; 0.0 }
         }
-        repeat(2) { v = v.indices.map { i -> val q = minOf(r, i, v.size - 1 - i); v.subList(i - q, i + q + 1).average() } }
+        // 끝은 끝 값을 이어 붙여 같은 폭으로 평균 (웹 aimPath, 릴스구도점검_V01: 폭을 줄이면 첫·끝 0.2초가 휙 움직임)
+        repeat(2) { val u = v; v = u.indices.map { i -> (-r..r).sumOf { d -> u[(i + d).coerceIn(0, u.size - 1)] } / (2 * r + 1) } }
         return v
     }
 

@@ -463,4 +463,20 @@ class RulesTest {
         assertFalse("투잡커넥트" in K.SITES)
         assertEquals(15_000_000, K.MAX_B64)
     }
+
+    // 평가 V02 3단계: 리듬 블로그·릴스 칸, 광고 릴스 레이블 체크 (labelOk 는 백업·동기화로 오감)
+    @Test fun stage3() {
+        val r = parseRhythm("""{"week":3,"last":{},"gap":2,"warn":false,"blog":1,"reels":2,"gapBlog":15,"gapReels":null,"warnBlog":true}""")
+        assertEquals(1, r.blog); assertEquals(2, r.reels); assertEquals(15L, r.gapBlog); assertNull(r.gapReels); assertTrue(r.warnBlog)
+        val old = parseRhythm("""{"week":3,"last":{},"gap":2,"warn":false}""")   // 예전 rules.js 결과도 읽힘
+        assertEquals(3, old.blog); assertEquals(2L, old.gapBlog)
+        val ad = post(url = "https://instagram.com/reel/x", draft = Draft(kind = "reels", notice = listOf("[광고]")), info = mapOf("유형" to "체험단"))
+        assertTrue(Rules.needLabel(ad))
+        assertTrue(Rules.trackNote(ad).contains("유료 파트너십 레이블"))
+        val ok = ad.copy(labelOk = 1L)
+        assertFalse(Rules.needLabel(ok))
+        assertFalse(Rules.needLabel(ad.copy(info = mapOf("유형" to "쿠팡"))))
+        assertEquals(1L, Json.postFromJson(Json.postToJson(ok, backup = true))!!.labelOk)
+    }
+
 }

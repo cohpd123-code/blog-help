@@ -123,7 +123,8 @@ object RulesJs {
     suspend fun categoryOf(info: Map<String, String>): String = via("categoryOf", JSONObject(info), parse = ::str) { Rules.categoryOf(info) }
     suspend fun pieces(d: Draft): List<Piece> = via("pieces", Json.draftToJson(d), parse = ::parsePieces) { Rules.pieces(d).map { it.copy(name = Rules.pieceName(it)) } }
     suspend fun resultReport(p: Post): String = via("resultReport", Json.postToJson(p, backup = true), parse = ::str) { Rules.resultReport(p) }
-    suspend fun portfolio(list: List<Post>): String = via("portfolio", posts(list), parse = ::str) { Rules.portfolio(list) }
+    /** ch = {neighbors, visitors, followers} 채널 숫자 (평가 V02 3단계, 없으면 빈 칸) */
+    suspend fun portfolio(list: List<Post>, ch: JSONObject = JSONObject()): String = via("portfolio", posts(list), ch, parse = ::str) { Rules.portfolio(list) }
     suspend fun rhythm(list: List<Post>, now: Long): Rules.Rhythm = via("rhythm", posts(list), now, parse = ::parseRhythm) { Rules.rhythm(list, now) }
     /** 성과 보기: rules.js perf 만 (Kotlin 대체 경로 없음 — 실패하면 null). extra = prefs "monthly" 통째 */
     suspend fun perf(list: List<Post>, extra: JSONObject, ym: String, kind: String): Perf? =
@@ -152,8 +153,10 @@ fun parsePieces(s: String): List<Piece> {
 fun parseRhythm(s: String): Rules.Rhythm {
     val o = JSONObject(s)
     val last = o.getJSONObject("last")
-    return Rules.Rhythm(o.getInt("week"), last.keys().asSequence().associateWith { last.getString(it) },
-        if (o.isNull("gap")) null else num(o, "gap"), o.getBoolean("warn"))
+    fun gap(k: String): Long? = if (!o.has(k) || o.isNull(k)) null else num(o, k)
+    val week = o.getInt("week")
+    return Rules.Rhythm(week, last.keys().asSequence().associateWith { last.getString(it) }, gap("gap"), o.getBoolean("warn"),
+        o.optInt("blog", week), o.optInt("reels", 0), if (o.has("gapBlog")) gap("gapBlog") else gap("gap"), gap("gapReels"), o.optBoolean("warnBlog", o.getBoolean("warn")))
 }
 
 data class PerfMonth(val ym: String, val n: Int, val blog: Int, val reels: Int, val views: Long, val counted: Int, val avg: Long, val noViews: Int, val picked: Long,

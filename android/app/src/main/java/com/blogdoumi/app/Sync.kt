@@ -3,6 +3,7 @@ package com.blogdoumi.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.util.Log
 import com.blogdoumi.app.data.Json
 import com.blogdoumi.app.data.arr
 import com.blogdoumi.app.data.bool
@@ -202,7 +203,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
             else if (r.code == 400 || r.code == 401) {
                 setAuth(null)
                 st = SyncSt()
-                s.toast("로그인이 풀렸어요. ⋮ 메뉴 → [☁️ 로그인·가입]에서 다시 로그인해 주세요", 6000)
+                s.toast("로그인이 풀렸어요. 목록 아래 [☁️ 로그인·가입]에서 다시 로그인해 주세요", 6000)
             }
         } catch (e: SyncErr) {
             // 인터넷이 끊겼으면 지금 표로 두고 다음에 다시
@@ -487,6 +488,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
                     pull(f, uid)
                     f = false
                     pushAll(uid)
+                    monthly(uid)
                 } while (again)
                 st = SyncSt(at = now())
             } catch (e: CancellationException) {
@@ -498,6 +500,36 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
             } catch (e: Exception) {
                 st = SyncSt(at = st.at, err = "잠시 뒤 다시 맞춰요")
             }
+        }
+    }
+
+    /** 달별 숫자 (웹 syncMonthly, tools/supabase_setup_v5.sql): 고친 게 있으면 push_kv 로 보내고(칸마다 합침), 없으면 받아서 합친다.
+     *  표가 아직 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에). 계정이 바뀌면 멈춤 */
+    private suspend fun monthly(uid: String) {
+        try {
+            val was = prefs.getString("monthlyUid", null)
+            if (was != null && was != uid) prefs.edit().remove("monthlyDirty").putString("monthly", "{}").apply()   // 다른 계정 숫자는 올리지 않음
+            val mine = runCatching { JSONObject(prefs.getString("monthly", null) ?: "{}") }.getOrDefault(JSONObject())
+            val stamp = prefs.getString("monthlyDirty", null)
+            if (stamp != null || (was == null && mine.length() > 0)) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
+                val out = rpc("push_kv", JSONObject().put("p_key", "monthly").put("p_data", JSONObject(js("monthlyClean", mine))))
+                same(uid)
+                if (prefs.getString("monthlyDirty", null) == stamp) {
+                    val cur = runCatching { JSONObject(prefs.getString("monthly", null) ?: "{}") }.getOrDefault(JSONObject())
+                    prefs.edit().putString("monthly", js("monthlyMerge", cur, out)).remove("monthlyDirty").apply()
+                }
+            } else {
+                val row = (sbJson("/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.$uid") as? JSONArray)?.optJSONObject(0)
+                same(uid)
+                if (row != null && prefs.getString("monthlyDirty", null) == null)
+                    prefs.edit().putString("monthly", js("monthlyMerge", mine, row.opt("data"))).apply()
+            }
+            prefs.edit().putString("monthlyUid", uid).apply()
+            s.monthRev++
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Sync", "달별 숫자 맞추기 건너뜀: ${e.javaClass.simpleName}")
         }
     }
 

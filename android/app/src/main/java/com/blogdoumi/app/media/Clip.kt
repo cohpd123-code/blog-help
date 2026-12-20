@@ -1,6 +1,7 @@
 package com.blogdoumi.app.media
 
 import android.graphics.Bitmap
+import android.graphics.ImageFormat
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -40,11 +41,11 @@ object Clip {
         }
     }
 
-    /** 원본 w×h 를 긴 변 MAX_SIDE 이하로 줄인 크기 (비율 유지, 최소 1) */
-    fun fit(w: Int, h: Int): Pair<Int, Int> {
+    /** 원본 w×h 를 긴 변 max(기본 MAX_SIDE, 1080 녹화는 1920) 이하로 줄인 크기 (비율 유지, 최소 1) */
+    fun fit(w: Int, h: Int, max: Int = MAX_SIDE): Pair<Int, Int> {
         val m = maxOf(w, h)
-        if (m <= MAX_SIDE) return w to h
-        return maxOf(1, w * MAX_SIDE / m) to maxOf(1, h * MAX_SIDE / m)
+        if (m <= max) return w to h
+        return maxOf(1, w * max / m) to maxOf(1, h * max / m)
     }
 
     /**
@@ -99,10 +100,12 @@ object Clip {
         return a
     }
 
-    private fun toBitmap(img: Image, rot: Int, hd: Holder): Bitmap {
+    private fun toBitmap(img: Image, rot: Int, hd: Holder, max: Int): Bitmap {
         val cr = img.cropRect
-        val (sw, sh) = fit(cr.width(), cr.height())
+        val (sw, sh) = fit(cr.width(), cr.height(), max)
         val pl = img.planes
+        // 8비트 YUV 만 직접 푼다. 10비트 HDR 등 다른 모양이면 예외 → Reel 이 예전 방식으로 (줄무늬 그림 방지, 릴스구도점검_V01)
+        if (img.format != ImageFormat.YUV_420_888 || pl.size < 3 || pl[0].pixelStride != 1) throw IllegalStateException("이 영상 형식은 직접 못 풀어요")
         hd.y = pl[0].copyTo(hd.y); hd.u = pl[1].copyTo(hd.u); hd.v = pl[2].copyTo(hd.v)
         if (hd.px.size != sw * sh) hd.px = IntArray(sw * sh)
         val (ow, oh) = yuvToArgb(
@@ -119,7 +122,7 @@ object Clip {
      * 같은 Bitmap 을 계속 덮어쓰므로 emit 안에서만 쓰거나, 마지막 그림이 필요하면 돌려준 값을 쓴다.
      * 디코더가 이 형식을 못 풀거나 3초 넘게 멈추면 예외 (이미 넘긴 개수만큼은 그대로).
      */
-    suspend fun decode(path: String, n: Int, rot: Int, startUs: Long = 0L, rate: Double = 1.0, emit: suspend (Bitmap?) -> Unit): Bitmap? {
+    suspend fun decode(path: String, n: Int, rot: Int, startUs: Long = 0L, rate: Double = 1.0, maxSide: Int = MAX_SIDE, emit: suspend (Bitmap?) -> Unit): Bitmap? {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         val hd = Holder()
@@ -163,7 +166,7 @@ object Clip {
                     repeat(k) { emit(cur) }
                     if (need) {
                         val img = c.getOutputImage(oi) ?: throw IllegalStateException("그림을 못 받음")
-                        cur = img.use { toBitmap(it, rot, hd) }
+                        cur = img.use { toBitmap(it, rot, hd, maxSide) }
                     }
                 }
                 c.releaseOutputBuffer(oi, false)

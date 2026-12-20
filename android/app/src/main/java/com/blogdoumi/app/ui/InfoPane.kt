@@ -373,7 +373,7 @@ private fun Where(store: Store, p: Post) {
         Text(CHAN_DESC[at], style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (Rules.both(p)) HintText("[초안 만들기]를 한 번 누르면 **블로그 글과 인스타 릴스가 각각** 만들어져요. 목록에 글이 2개 생겨요.")
-    else if (Rules.isReels(p)) HintText("사진·영상으로 **15~40초 세로 릴스**(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요.")
+    else if (Rules.isReels(p)) HintText("사진·영상으로 **20~40초 세로 릴스**(장면·자막)와 캡션·해시태그 5개를 만들어요. 영상 파일도 이 앱에서 바로 만들 수 있어요.")
 }
 
 /** 접는 칸 안: 글 종류 · 분야 · 체험단 사이트 */

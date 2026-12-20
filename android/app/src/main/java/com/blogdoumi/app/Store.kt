@@ -1166,8 +1166,7 @@ class Store(val app: Application) {
                 edit(p.id) { it.copy(savedPhotos = true) }
                 toast("릴스 영상을 저장했어요", 6000)
             } catch (e: Exception) {
-                val noEncoder = "이 폰에서는 영상 만들기가 안 돼요. [사진만 저장]을 써 주세요"
-                val msg = if (e is ReelError && e.message == noEncoder) noEncoder else "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
                 toast(msg, 6000)
                 if (curId == p.id) shipErr = shipErr + ("reel" to msg)
             } finally {
@@ -1215,6 +1214,12 @@ class Store(val app: Application) {
     }
 
     /** 게시 뒤 체크 (웹 after, label = 유료 파트너십 레이블) */
+    /** 광고 릴스 유료 파트너십 레이블 체크 (웹 labelOk = 시각 / 0). 예전 판 after.label 도 같이 맞춤 */
+    fun setLabelOk(on: Boolean) {
+        val p = cur ?: return
+        save(p.copy(labelOk = if (on) now() else null, after = if (on || "label" !in p.after) p.after else p.after - "label"))
+    }
+
     fun setAfter(k: String, on: Boolean) {
         val p = cur ?: return
         save(p.copy(after = p.after + (k to on)))
@@ -1239,7 +1244,7 @@ class Store(val app: Application) {
     /** [포트폴리오 복사] 최근 발행 10개 (G-03) */
     fun copyPortfolio() {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            toast(if (copy(RulesJs.portfolio(posts))) "최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요" else "복사가 막혔어요", 5000)
+            toast(if (copy(RulesJs.portfolio(posts, channel()))) "최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요" else "복사가 막혔어요", 5000)
         }
     }
 
@@ -1257,13 +1262,39 @@ class Store(val app: Application) {
         val o = JSONObject(prefs.getString("monthly", null) ?: "{}").optJSONObject(ym) ?: return emptyMap()
         o.keys().asSequence().associateWith { o.optString(it) }
     }.getOrDefault(emptyMap())
-    fun monthSave(ym: String, coupang: String, adpost: String, apply: String) {
+    fun monthSave(ym: String, coupang: String, adpost: String, apply: String, neighbors: String, visitors: String) {
         val all = monthAll()
         fun d(s: String) = s.filter { it.isDigit() }
-        all.put(ym, (all.optJSONObject(ym) ?: JSONObject()).put("coupang", d(coupang)).put("adpost", d(adpost)).put("apply", d(apply)))
-        prefs.edit().putString("monthly", all.toString()).apply()
+        all.put(ym, (all.optJSONObject(ym) ?: JSONObject()).put("coupang", d(coupang)).put("adpost", d(adpost)).put("apply", d(apply))
+            .put("neighbors", d(neighbors)).put("visitors", d(visitors)))
+        monthSet(all)
         toast("이달 숫자를 저장했어요")
     }
+
+    /** 달별 숫자 저장 + 내 계정에 보낼 표시 (웹 monthlySet → Sync.monthly 가 push_kv 로 보냄) */
+    fun monthSet(all: JSONObject) {
+        prefs.edit().putString("monthly", all.toString()).putString("monthlyDirty", now().toString()).apply()
+        monthRev++
+        sync.soon()
+    }
+
+    /** 포트폴리오 채널 숫자 (웹 channel): 최근 달부터 칸마다 처음 나온 0 아닌 값 */
+    fun channel(): JSONObject {
+        val all = monthAll()
+        val months = all.keys().asSequence().sortedDescending().toList()
+        fun pick(k: String) = months.map { all.optJSONObject(it)?.optString(k).orEmpty() }.firstOrNull { (it.toLongOrNull() ?: 0L) != 0L }.orEmpty()
+        return JSONObject().put("neighbors", pick("neighbors")).put("visitors", pick("visitors")).put("followers", pick("followers"))
+    }
+    /** 인스타 팔로워 수 → 이달 monthly.followers (웹 keepFollowers: 지난 달 숫자는 나중에 채울 수 없어서 볼 때마다 적음) */
+    fun keepFollowers(n: Long?) {
+        n ?: return
+        val all = monthAll()
+        val ym = Rules.kst(System.currentTimeMillis()).take(7)
+        all.put(ym, (all.optJSONObject(ym) ?: JSONObject()).put("followers", n.toString()))
+        monthSet(all)
+        monthRev++
+    }
+    var monthRev: Int by mutableStateOf(0)   // 팔로워가 저절로 들어오면 성과 보기를 다시 그리게
 
     // ---------- 블로그 글 끝 인스타 안내 (G-04): prefs "myInsta" = '@계정' (없으면 꺼짐) ----------
     var myInsta: String by mutableStateOf(prefs.getString("myInsta", null) ?: "")
@@ -1434,7 +1465,7 @@ class Store(val app: Application) {
             val r = try {
                 withContext(Dispatchers.IO) {
                     val text = app.contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: throw NotBackup()
-                    Json.mergeBackup(text, snap).also { Json.mergeMonthly(text, monthAll())?.let { m -> prefs.edit().putString("monthly", m.toString()).apply() } }
+                    Json.mergeBackup(text, snap).also { Json.mergeMonthly(text, monthAll())?.let { m -> withContext(Dispatchers.Main) { monthSet(m) } } }
                 }
             } catch (e: Exception) {
                 toast("블로그도우미 백업 파일이 아니에요", 5000)
@@ -1919,6 +1950,7 @@ class Store(val app: Application) {
                 api.secret.put("igToken", t)   // 토큰은 키 저장소로 암호화
                 prefs.edit().putString("igUser", r.str("username")).putString("igAt", now().toString()).apply()
                 igUser = r.str("username")
+                keepFollowers(r.numOrNull("followers")?.toLong())   // 평가 V02 3단계: 팔로워 수 자동
                 igSetupOpen = false
                 // 붙여넣은 토큰이 클립보드에 남아 있으면 지울지 묻는다 (다른 앱이 읽지 않게)
                 if (clipText()?.trim() == t) toast("@${igUser} 계정을 연결했어요 · 클립보드에 토큰이 남아 있어요. 지울까요?", 10000, "지우기") { clearClip() }
@@ -1938,13 +1970,15 @@ class Store(val app: Application) {
         toast("인스타 연결을 끊었어요")
     }
 
-    /** 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내) */
-    private fun igRefresh() {
+    /** 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내).
+     *  force = 성과 보기를 열었는데 이달 팔로워 수가 없을 때: 연장 없이 계정·팔로워만 다시 (웹 igRefresh(true)) */
+    fun igRefresh(force: Boolean = false) {
         val token = api.secret.get("igToken") ?: return
-        if (now() - (prefs.getString("igAt", null)?.toLongOrNull() ?: 0L) < 7 * 86_400_000L) return
+        if (!force && now() - (prefs.getString("igAt", null)?.toLongOrNull() ?: 0L) < 7 * 86_400_000L) return
         scope.launch {
             runCatching {
-                val r = api.call("/api/ig/me", JSONObject().put("token", token).put("refresh", true))
+                val r = api.call("/api/ig/me", JSONObject().put("token", token).put("refresh", !force))
+                keepFollowers(r.numOrNull("followers")?.toLong())
                 val e = prefs.edit().putString("igUser", r.str("username"))
                 r.strOrNull("token")?.takeIf { it.isNotEmpty() }?.let { if (api.secret.put("igToken", it)) e.putString("igAt", now().toString()) }
                 e.apply()
@@ -1976,8 +2010,7 @@ class Store(val app: Application) {
                 igVideo = f
                 toast("영상을 만들었어요 · 확인해 주세요")
             } catch (e: Exception) {
-                val noEncoder = "이 폰에서는 영상 만들기가 안 돼요. [사진만 저장]을 써 주세요"
-                val msg = if (e is ReelError && e.message == noEncoder) noEncoder else "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
                 toast(msg, 6000)
                 if (curId == p.id) shipErr = shipErr + ("ig" to msg)
             } finally {
@@ -2116,4 +2149,41 @@ class Store(val app: Application) {
             }
         }
     }
+
+    /** 성과 보기 [릴스 성과 모두 불러오기] (평가 V02 3단계, 웹 igStatsAll): 인스타에 올린 글을 20개씩 */
+    var igStatsBusy: Boolean by mutableStateOf(false)
+    val canStatsAll: Boolean get() = igOn && posts.any { it.igPosted != null && it.url.isNotEmpty() }
+    fun igStatsAll() {
+        if (igStatsBusy) return
+        val token = api.secret.get("igToken") ?: run { igSetupOpen = true; return }
+        val list = posts.filter { it.igPosted != null && it.url.isNotEmpty() }
+        igStatsBusy = true
+        scope.launch {
+            var n = 0
+            var err = ""
+            try {
+                for (part in list.chunked(20)) {
+                    val got = api.call("/api/ig/insights", JSONObject().put("token", token).put("ids", JSONArray(part.map { it.igPosted }))).obj("insights") ?: JSONObject()
+                    for (x in part) {
+                        val r = got.obj(x.igPosted!!) ?: continue
+                        r.strOrNull("error")?.let { err = it; null } ?: run {
+                            fun v(k: String) = r.numOrNull(k)?.toLong()
+                            edit(x.id) {
+                                it.copy(stats = Stats(views = v("views") ?: it.stats?.views, at = now(), reach = v("reach"), saved = v("saved"), shares = v("shares"),
+                                    watch = r.numOrNull("ig_reels_avg_watch_time")?.let { w -> Math.round(w / 100) / 10.0 }))
+                            }
+                            n++
+                        }
+                    }
+                }
+                toast(if (n > 0) "릴스 ${n}편의 성과를 불러왔어요${if (err.isNotEmpty()) " (일부는 못 불러왔어요)" else ""}" else "$err (토큰을 만들 때 인사이트 권한도 체크해야 해요)", 6000)
+            } catch (e: Exception) {
+                if ((e as? ApiError)?.status == 401) needLogin = true
+                toast(errText(e), 7000)
+            } finally {
+                igStatsBusy = false
+            }
+        }
+    }
+
 }

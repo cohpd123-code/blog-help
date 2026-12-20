@@ -151,8 +151,9 @@ class ReelTest {
         val web = com.blogdoumi.app.data.Json.draftFromJson(org.json.JSONObject(File(src, "draft.json").readText()))
         val d = web.copy(media = media.map { DMedia(it.id, it.kind) })   // 웹 초안의 사진 id 를 이 기기 사진에 맞춤 (순서 같음)
         val p = Post(id = "diving", created = 0, updated = 0, info = mapOf("대상" to "다이빙"), media = media, draft = d)
-        val out = Reel.makeMp4(ctx, p, hd = false) {}
         val keep = File(ctx.filesDir, "reelout").apply { mkdirs() }
+        Reel.makeMp4(ctx, p, hd = true) {}.copyTo(File(keep, "diving_reel_hd.mp4"), overwrite = true)   // 폰과 같은 1080 (2026-12-20 폰에서 멈춤)
+        val out = Reel.makeMp4(ctx, p, hd = false) {}
         out.copyTo(File(keep, "diving_reel.mp4"), overwrite = true)
         Log.i("REELTEST", "diving: ${out.length() / 1024}KB 장면 ${d.blocks.size}")
         for (n in listOf("2_영상.mp4", "3_영상.mp4")) {   // 장면 모음 (웹 sheet 와 비교용)

@@ -125,7 +125,12 @@ object Rules {
     }
 
     /** 안내 한 줄. 굵게는 **…** 로 표시 (화면이 굵게 그림) */
+    /** 광고 릴스를 발행했는데 유료 파트너십 레이블 체크 전 (웹 needLabel. 예전 판 체크 after.label 도 켠 것으로) */
+    fun needLabel(p: Post): Boolean = p.draft?.reels == true && p.url.isNotEmpty() && (p.labelOk ?: 0L) <= 0L && p.after["label"] != true &&
+        p.draft.notice.isNotEmpty() && p.i("유형") != "쿠팡"
+
     fun trackNote(p: Post, at: Long = System.currentTimeMillis()): String {
+        if (needLabel(p)) return "인스타 앱에서 이 릴스의 **유료 파트너십 레이블**을 켰나요? 켰으면 [인스타에 올리기] 창 아래에서 체크해 주세요"
         if (needViews(p, at)) return "발행 7일이 지났어요 — [${upTo(p)}에 올리기] 창 맨 아래에 **조회수**를 적어 주세요"
         p.job?.let { j -> return "**${K.JOB[j.kind] ?: ""}**" + (if (j.msg.isNotEmpty()) " — " + cutNote(j.msg) else "") }
         val now = steps(p).second
@@ -163,7 +168,9 @@ object Rules {
         p.url.isNotEmpty() && p.doneAt != null && now - p.doneAt > 7 * DAY_MS && (p.stats?.views ?: 0L) == 0L
 
     /** G-02 발행 리듬: week = 이번 주(월요일부터, 한국 날짜) 발행 수, last = 분야 → 마지막 발행일, gap = 마지막 발행 뒤 지난 날(없으면 null), warn = 14일 이상 */
-    data class Rhythm(val week: Int, val last: Map<String, String>, val gap: Long?, val warn: Boolean)
+    /** 평가 V02 3단계: blog·reels = 이번 주 편수, gapBlog·gapReels = 마지막 발행 뒤 지난 날(없으면 null), warnBlog = 블로그 14일 공백 (rules.js rhythm. 아래 얼린 Kotlin 판은 예전 값으로 채움) */
+    data class Rhythm(val week: Int, val last: Map<String, String>, val gap: Long?, val warn: Boolean,
+                      val blog: Int = week, val reels: Int = 0, val gapBlog: Long? = gap, val gapReels: Long? = null, val warnBlog: Boolean = warn)
     fun rhythm(list: List<Post>, now: Long): Rhythm {
         fun day(t: Long) = Math.floorDiv(t + KST, DAY_MS)
         val today = day(now)

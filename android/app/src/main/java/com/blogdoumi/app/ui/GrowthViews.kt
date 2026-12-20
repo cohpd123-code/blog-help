@@ -52,16 +52,17 @@ fun RhythmCard(store: Store) {
     val r = store.rhythm ?: return   // 3.7: rules.js 결과를 Store 가 발행 글이 바뀔 때만 다시 계산
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
-    Paper(pad = 14.dp, color = if (r.warn) C.noteBg else C.paper, border = if (r.warn) C.noteLine else cs.outlineVariant) {
+    fun ago(g: Long?) = when { g == null -> "없음"; g > 0 -> "${g}일 전"; else -> "오늘" }   // 평가 V02 3단계: 블로그·릴스 나눠서 (웹 rhythmHtml)
+    Paper(pad = 14.dp, color = C.paper, border = if (r.warnBlog) cs.error else cs.outlineVariant) {   // 경고는 웹·아이폰처럼 빨강 테두리·글씨 (디자인 재검토)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                boldText("이번 주 발행 **${r.week}편** · 마지막 발행 ${if (r.gap != null && r.gap > 0) "${r.gap}일 전" else "오늘"}"),
-                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(boldText("이번 주 블로그 **${r.blog}편** · 릴스 **${r.reels}편**"), style = MaterialTheme.typography.bodyMedium)
+                Text("마지막 블로그 ${ago(r.gapBlog)} · 릴스 ${ago(r.gapReels)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
             OutlinedButton({ store.monthOpen = Rules.kst(System.currentTimeMillis()).take(7) }) { Text("성과 보기") }
         }
-        if (r.warn) Text("2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요", Modifier.padding(top = 6.dp), color = C.note, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.W700)
-        else if (r.week < 2) HintText("주 2편이 목표예요")
+        if (r.warnBlog) Text("블로그를 2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요", Modifier.padding(top = 6.dp), color = cs.error, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.W700)
+        else if (r.blog < 2) HintText("블로그 주 2편이 목표예요")
         Text(
             (if (open) "▾ " else "▸ ") + "분야별 마지막 발행일",
             Modifier.padding(top = 6.dp).clip(MaterialTheme.shapes.small).clickable(role = Role.Button) { open = !open }.padding(vertical = 6.dp),
@@ -119,9 +120,6 @@ fun StatsBox(store: Store, p: Post) {
     val s = p.stats
     var v by remember(p.id, s?.views) { mutableStateOf(s?.views?.toString() ?: "") }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (reel && p.draft!!.notice.isNotEmpty() && p.i("유형") != "쿠팡") {
-            CheckLine("인스타 앱에서 유료 파트너십 레이블을 켰어요", p.after["label"] == true) { store.setAfter("label", it) }
-        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 v, { v = it }, Modifier.weight(1f), label = { Text("조회수") }, singleLine = true,
@@ -129,6 +127,9 @@ fun StatsBox(store: Store, p: Post) {
             )
             Spacer(Modifier.width(8.dp))
             OutlinedButton({ store.saveViews(v) }) { Text("저장") }
+        }
+        if (reel && p.draft!!.notice.isNotEmpty() && p.i("유형") != "쿠팡") {   // 평가 V02 3단계: 조회수 칸 아래 (웹 labelOk)
+            CheckLine("인스타 앱에서 유료 파트너십 레이블을 켰어요 (릴스 [⋯] → 수정)", (p.labelOk ?: 0L) > 0L || p.after["label"] == true) { store.setLabelOk(it) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (reel && p.igPosted != null && store.igOn) OutlinedButton({ store.igStats() }) { Text("인스타 성과 불러오기") }

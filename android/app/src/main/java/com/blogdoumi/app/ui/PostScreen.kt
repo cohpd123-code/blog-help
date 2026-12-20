@@ -168,7 +168,8 @@ private fun Head(p: Post) {
         if (fontScale() > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { tape(); meta() }   // 큰 글씨: 테이프 아래 줄로
         else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { tape(); meta() }
         StepTrack(p, labels = fontScale() <= 1.3f)
-        Text(boldText(Rules.trackNote(p), cs.onSurface), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        val label = Rules.needLabel(p)   // 광고 릴스 레이블 체크 전: 할 일이 남았다는 게 보이게 경고 색 (디자인 재검토)
+        Text(boldText(Rules.trackNote(p), if (label) cs.error else cs.onSurface), style = MaterialTheme.typography.bodyMedium, color = if (label) cs.error else cs.onSurfaceVariant)
     }
 }
 
