@@ -615,6 +615,50 @@ def call_gemini(key, model, parts, wait=60, tries=5, timeout=300, think=None):
     raise RuntimeError("AI 답변을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.")
 
 
+def call_chat(base, key, model, parts, timeout=60, deny_training=False):
+    """제미나이가 다 찼을 때 쓰는 무료 AI(Mistral·Groq·OpenRouter, OpenAI 방식) 한 번 부르기.
+    제미나이 parts(text·inline_data)를 그대로 받아 바꾼다. 실패는 Busy(그 모델 쉬게) 또는 RuntimeError(다음 모델로)."""
+    content = [{"type": "text", "text": p["text"]} if "text" in p else
+               {"type": "image_url", "image_url": {"url": f"data:{p['inline_data']['mime_type']};base64,{p['inline_data']['data']}"}}
+               for p in parts]
+    if all(c["type"] == "text" for c in content):
+        content = "\n\n".join(c["text"] for c in content)
+    body = {"model": model, "messages": [{"role": "user", "content": content}], "response_format": {"type": "json_object"}}
+    if deny_training:   # OpenRouter: 받은 글로 학습하는 곳에는 보내지 말라고
+        body["provider"] = {"data_collection": "deny"}
+    req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.load(r)
+    except TimeoutError:
+        raise Busy(f"{model} 답이 늦어요", 300)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:   # 무료 한도: 알려 준 만큼, 모르면 1시간 쉬게
+            try:
+                retry = int(float(e.headers.get("retry-after") or 0))
+            except ValueError:
+                retry = 0
+            raise Busy(f"{model} 무료 사용량이 찼어요", retry if 0 < retry < 86400 else 3600)
+        if e.code in (401, 402, 403):   # 키가 틀렸거나 막힘·충전 필요 → 하루 쉬게 (제미나이 키 오류와 헷갈리지 않게 Busy)
+            raise Busy(f"{model} 을 쓸 수 없어요({e.code})", 86400)
+        if e.code == 404 or e.code >= 500:
+            raise Busy(f"{model} 이 지금 안 돼요({e.code})", 3600 if e.code == 404 else 300)
+        raise RuntimeError(f"{model} 이 요청을 거절했어요({e.code})")   # 사진이 너무 많음 등 → 이번만 다음 모델로
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, TimeoutError):
+            raise Busy(f"{model} 답이 늦어요", 300)
+        raise RuntimeError("인터넷에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.")
+    try:
+        text = data["choices"][0]["message"]["content"]
+        ai = json.loads(text[text.index("{"):text.rindex("}") + 1])   # ```json 같은 껍데기가 붙어 와도 읽는다
+        if isinstance(ai, dict):
+            return ai
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
+    raise RuntimeError("AI 답변을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.")
+
+
 def flash_models(key):
     req = urllib.request.Request(f"{API}?pageSize=200", headers={"x-goog-api-key": key})
     with urllib.request.urlopen(req, timeout=60) as r:

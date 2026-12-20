@@ -1,6 +1,6 @@
 """블로그도우미 웹 버전. 화면은 static/index.html, 글쓰기 규칙·검사는 blog_draft.py 를 그대로 쓴다.
 
-이 서버는 글·사진을 저장하지 않고 제미나이 심부름만 한다. 글은 쓰는 기기에 보관되고, 로그인하면 기기가
+이 서버는 글·사진을 저장하지 않고 제미나이(다 차면 Mistral·Groq·OpenRouter) 심부름만 한다. 글은 쓰는 기기에 보관되고, 로그인하면 기기가
 사용자의 수파베이스(글 + 줄인 사진, 동기화설계안_V01.md)와 직접 주고받는다 — 이 서버를 거치지 않는다.
 이 서버는 수파베이스 주소·공개 키를 화면에 알려 주고, AI 요청 때 수파베이스 로그인(승인된 회원)을 확인할 뿐이다.
 내 PC 에서:  py server.py  → http://localhost:8000
@@ -51,6 +51,22 @@ MODELS += [MODEL] if MODEL not in MODELS else []
 LITE = [m for m in MODELS if "lite" in m]
 TEXT_MODELS = LITE + [m for m in MODELS if m not in LITE]   # 가이드 읽기·릴스는 가벼운 모델로 충분(3~7초)하고 블로그 초안용 한도를 아낀다
 # 릴스(장면 자막·짧은 캡션)는 가벼운 모델 먼저: 2026-12-19 이치란 4장 실측 3~7초, 경고 0 (블로그 모델은 15~40초+자동 고치기로 폰에서 1분 넘음)
+# 제미나이가 다 찼을 때 넘어갈 무료 AI (2026-12-20 사용자 결정, `무료AI추가_가입안내_V01.md`). 키가 있는 곳만 켜진다.
+# 이름은 "곳:모델". 사진을 읽는 모델만 초안(MODELS)에, 나머지는 글만 쓰는 작업(TEXT_MODELS)에. 한국어는 제미나이가 나아서 늘 뒤에 둔다.
+# 딥시크·그록(xAI)은 미리 충전해야 해서(0원 원칙) 넣지 않음. 모델을 바꾸려면 환경변수 MISTRAL_MODELS 등에 쉼표로.
+def _key(name):
+    return os.environ.get(name) or bd.settings().get(name, "")
+EXTRA = {   # 곳 → (주소, 키)
+    "groq": ("https://api.groq.com/openai/v1", _key("GROQ_API_KEY")),            # 하루 약 1,000번, 사진 못 읽음
+    "mistral": ("https://api.mistral.ai/v1", _key("MISTRAL_API_KEY")),           # 사진 읽음, 전화번호 인증
+    "openrouter": ("https://openrouter.ai/api/v1", _key("OPENROUTER_API_KEY")),  # 무료 모델 모두 합쳐 하루 50번
+}
+def _names(p, default):
+    mine = os.environ.get(p.upper() + "_MODELS")
+    return [f"{p}:{m.strip()}" for m in (mine.split(",") if mine else default) if m.strip()] if EXTRA[p][1] else []
+OR_FREE = ["google/gemma-4-31b-it:free", "openrouter/free"]   # 사진 읽는 무료 모델 (2026-12-20 /api/v1/models 확인)
+MODELS += _names("mistral", ["mistral-medium-latest"]) + _names("openrouter", OR_FREE)
+TEXT_MODELS += _names("groq", ["openai/gpt-oss-120b"]) + _names("mistral", ["mistral-small-latest", "mistral-medium-latest"]) + _names("openrouter", OR_FREE)
 models_for = lambda kind: TEXT_MODELS if kind == "reels" else MODELS
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
 MIN_APP = {"android": 10, "ios": 3}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (3.5 = 안드로이드 10·아이폰 3)
@@ -126,6 +142,14 @@ def start(fn, *args):
     return jsonify(job=jid)
 
 
+def call_model(m, parts, timeout):
+    p, _, name = m.partition(":")   # 제미나이 이름엔 ':' 가 없다 (OpenRouter 는 'openrouter:google/…:free')
+    if p in EXTRA:
+        base, key = EXTRA[p]
+        return bd.call_chat(base, key, name, parts, timeout=timeout, deny_training=p == "openrouter")
+    return bd.call_gemini(KEY, m, parts, wait=0, tries=1, timeout=timeout, think="low")
+
+
 def ask_ai(parts, models=MODELS, timeout=60, budget=170, hedge=25):
     """모델을 차례로 써 본다. 한도·붐빔이면 그 모델을 쉬게 두고 다음으로. 전체 budget 초 안에 끝낸다.
     한 모델이 hedge 초 넘게 답이 없으면 다음 모델에도 함께 물어보고 먼저 온 답을 쓴다 (최대 2개 동시).
@@ -143,7 +167,7 @@ def ask_ai(parts, models=MODELS, timeout=60, budget=170, hedge=25):
         left = budget - (time.time() - t0)
         m = next(todo, None) if left >= 15 else None
         if m:
-            running[pool.submit(bd.call_gemini, KEY, m, parts, wait=0, tries=1, timeout=min(timeout, left), think="low")] = m
+            running[pool.submit(call_model, m, parts, min(timeout, left))] = m
         return bool(m)
 
     start()
@@ -472,14 +496,37 @@ def do_ig_reel(token, path, caption, thumb=1000):
 members = {}   # 로그인 표 해시 → (승인 여부, 기억 끝 시각). 매 요청마다 수파베이스에 묻지 않게 1분 기억
 
 
+def claims(token):
+    p = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+
+
+# 회원 한 명이 하루에 부를 수 있는 AI 작업 수 (초안·고치기·가이드·말투 배우기, 자동 고치기는 초안에 포함).
+# 비밀번호로 들어온 주인은 제한 없음. 바꾸려면 Render 환경변수 AI_PER_MEMBER.
+AI_PER_DAY = int(os.environ.get("AI_PER_MEMBER") or 40)
+AI_PATHS = {"/api/draft", "/api/revise", "/api/guide", "/api/mystyle"}
+used = {}   # (회원 id, 한국 날짜) → 횟수. ponytail: 메모리라 서버가 깨면 0부터 — 무료 서버 1대라 충분, 여러 대면 DB 로
+
+
+def spend(token):
+    """오늘 한도 안이면 1 쓰고 True."""
+    day = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 9 * 3600))
+    k = (claims(token).get("sub"), day)
+    if used.get(k, 0) >= AI_PER_DAY:
+        return False
+    for x in [x for x in used if x[1] != day]:
+        used.pop(x, None)
+    used[k] = used.get(k, 0) + 1
+    return True
+
+
 def member_ok(token):
     """기기가 보낸 수파베이스 로그인 표가 '승인된 회원'이면 True, 대기·정지면 'pending', 아니면 False (동기화설계안 결정 5)."""
     if not (SYNC and token and token.startswith("eyJ") and token.count(".") == 2 and len(token) < 4096):
         return False   # 로그인 표(JWT) 모양이 아니면 수파베이스에 묻지도 않음
     k, now = hashlib.sha256(token.encode()).hexdigest(), time.time()
     try:   # 2026-12-20 보안 점검: 엉터리 표로 수파베이스를 계속 부르게(스레드 묶기) 못 하게, 발급처·만료·역할을 먼저 본다 (서명은 수파베이스가 확인)
-        p = token.split(".")[1]
-        c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+        c = claims(token)
         if c.get("iss") != SB_URL + "/auth/v1" or c.get("role") != "authenticated" or not now < float(c.get("exp", 0)) < now + 7200:
             return False
     except Exception:
@@ -516,6 +563,8 @@ def gate():
         ok = member_ok(auth[7:]) if auth.startswith("Bearer ") else False
         if ok is not True:   # 화면이 로그인 창을 띄울 때 수파베이스 주소도 알아야 해서 같이 보낸다
             return jsonify(error="login", sync=SYNC, **({"reason": "pending"} if ok == "pending" else {})), 401
+        if request.path in AI_PATHS and not spend(auth[7:]):
+            return jsonify(error=f"오늘 AI 사용 {AI_PER_DAY}번을 모두 썼어요. 내일 다시 해 주세요."), 429
 
 
 # 화면 스크립트는 이 서버의 파일(/static/app.js)만 실행 (S-01: 글·캡션에 끼어든 스크립트가 토큰을 못 읽게). 글꼴만 jsdelivr
