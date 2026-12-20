@@ -165,7 +165,8 @@ enum Reel {
         let ad = !(d.ad ?? "").isEmpty
         faded(a) {
             // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare). 웹 reelCard 와 같게 (2026-12-20 11명 회의)
-            let top: CGFloat = H * 0.21, rise: CGFloat = (1 - a) * 12 * u
+            let none = (d.card ?? []).isEmpty   // 줄이 없으면 띠·알약을 가운데로 모은다
+            let top: CGFloat = H * (none ? 0.34 : 0.21), rise: CGFloat = (1 - a) * 12 * u
             let head: String = (d.cardHead ?? "").isEmpty ? (ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요") : d.cardHead!
             var fs: CGFloat = 18
             var hs = NSAttributedString(string: head, attributes: [.font: UIFont.systemFont(ofSize: fs * u, weight: .black), .foregroundColor: ink])
@@ -179,7 +180,7 @@ enum Reel {
             text(hs, x: W / 2, y: top + u + rise, maxW: hw - 20 * u, center: true)
             let rows: [[String]] = Array((d.card ?? []).prefix(5))
             let y0: CGFloat = H * 0.30
-            let gap: CGFloat = min(40 * u, (H * 0.54 - y0) / CGFloat(max(1, rows.count - 1)))
+            let gap: CGFloat = min(40 * u, (H * 0.52 - y0) / CGFloat(max(1, rows.count - 1)))
             let nameAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15 * u, weight: .bold), .foregroundColor: UIColor(white: 1, alpha: 0.65)]
             let valFont = UIFont.systemFont(ofSize: 19 * u, weight: .black)
             let widest: CGFloat = rows.map { NSAttributedString(string: $0.first ?? "", attributes: nameAttrs).size().width }.max() ?? 0
@@ -200,7 +201,7 @@ enum Reel {
         }
         if let share = d.cardShare, !share.isEmpty, t > 0.6 {   // 0.6초 뒤 떠오르고 1.4초에 한 번 톡
             let k: CGFloat = min(1, CGFloat((t - 0.6) / 0.25))
-            let y: CGFloat = H * 0.60 + (1 - k) * 10 * u
+            let y: CGFloat = H * ((d.card ?? []).isEmpty ? 0.44 : 0.60) + (1 - k) * 10 * u
             let pop: CGFloat = t > 1.4 && t < 1.8 ? 1 + 0.06 * CGFloat(sin(Double.pi * (t - 1.4) / 0.4)) : 1
             let cx: CGFloat = (W - side(y)) / 2   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
             if let g = UIGraphicsGetCurrentContext() {

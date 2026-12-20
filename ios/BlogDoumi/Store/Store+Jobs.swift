@@ -108,6 +108,19 @@ extension Store {
                 edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.hookFocus += 1 }   // 훅 카드까지 내려야 05 와 다른 화면
             }
+            if env["SHOT_ENDCARD"] != nil {   // 끝 카드 저장·보내기 권유: 줄 0·2·5개 견본을 2초 프레임으로 그려 Documents/endcard_N.png (ios-shots 가 꺼냄)
+                let ds: [(String, String, [[String]], String?)] = [
+                    ("세부 가기 전에 저장", "같이 갈 버디에게 보내기", [["위치", "세부"], ["이름", "세부 스노쿨링"]], nil),
+                    ("주문할 때 꺼내 보게 저장", "맛집 찾는 친구에게 보내기", [["이런 분께", "데이트할 때"], ["메뉴", "생면 파스타"], ["가격", "1.8만원"], ["웨이팅", "20분"], ["주차", "건물 1시간"]], "[광고]"),
+                    ("살 때 비교하게 저장", "고민하던 친구에게 보내기", [], nil)]
+                if var d = post(id)?.draft {
+                    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    for (k, x) in ds.enumerated() {
+                        d.cardHead = x.0; d.cardShare = x.1; d.card = x.2; d.ad = x.3
+                        try? Reel.frameImage(d, scene: d.blocks.count, src: nil, isVideo: false, t: 2.0, sec: Rules.CARD_SEC, width: 720).pngData()?.write(to: docs.appendingPathComponent("endcard_\(k).png"))
+                    }
+                }
+            }
             if env["SHOT_FEEL"] != nil {   // 질문 답·느낀 점 바뀜 안내 (초안이 본 답을 다르게)
                 edit(id) { $0.draftFeel = "초안 뒤에 바꾸기 전 답" }
             }
