@@ -118,6 +118,9 @@ struct Draft: Codable, Equatable {
     var card: [[String]]?     // 릴스 마지막 정보 카드 [이름, 값] 줄
     var best: Int?            // 릴스 대표 사진 번호 (서버 AI, 인스타 표지 자리)
     var cardHead: String?     // 정보 카드 머리말 (서버 card_head: 글 종류·분야로 권유 하나, 없으면 예전 문구)
+    var cardShare: String?    // 끝 카드 아래 흰 알약 = 보내기 권유 (서버 card_share, 2026-12-20 회의)
+    /// 끝 카드를 그릴지 (웹 hasCard): 줄이 있거나 보내기 권유가 있으면
+    var hasCard: Bool { !(card ?? []).isEmpty || !(cardShare ?? "").isEmpty }
     var hooks: [String]?      // 릴스 첫 장면 훅 후보 (R-01). 고르면 첫 블록 text 가 된다
     var hashtags: [String] = []
     var media: [DraftMedia] = []
@@ -128,7 +131,7 @@ struct Draft: Codable, Equatable {
     var isReels: Bool { kind == "reels" }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, best, hooks, hashtags, media, made, revision, auto
+        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, cardShare, best, hooks, hashtags, media, made, revision, auto
     }
 }
 
@@ -370,6 +373,7 @@ extension Draft {
         pin = c.soft(String.self, .pin)
         card = c.soft([[String]].self, .card)
         cardHead = c.soft(String.self, .cardHead)
+        cardShare = c.soft(String.self, .cardShare)
         best = c.softInt(.best)
         hooks = c.soft([String].self, .hooks)
         hashtags = c.soft([String].self, .hashtags) ?? []
@@ -397,6 +401,7 @@ extension Draft {
         try c.encodeIfPresent(pin, forKey: .pin)
         try c.encodeIfPresent(card, forKey: .card)
         try c.encodeIfPresent(cardHead, forKey: .cardHead)
+        try c.encodeIfPresent(cardShare, forKey: .cardShare)
         try c.encodeIfPresent(best, forKey: .best)
         try c.encodeIfPresent(hooks, forKey: .hooks)
         try c.encode(hashtags, forKey: .hashtags)

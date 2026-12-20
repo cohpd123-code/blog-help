@@ -256,7 +256,7 @@ enum Rules {
             let s = b.sec ?? 0
             total += s == 0 ? 2 : s          // JS b.sec || 2
         }
-        if !(d.card ?? []).isEmpty { total += CARD_SEC }   // 마지막 정보 카드
+        if d.hasCard { total += CARD_SEC }   // 마지막 정보 카드
         return Int(total.rounded(.toNearestOrAwayFromZero))
     }
 

@@ -164,21 +164,28 @@ enum Reel {
         UIBezierPath(rect: CGRect(x: 0, y: 0, width: W, height: H)).fill()                   // UIRectFill 은 덮어쓰기라 안 씀
         let ad = !(d.ad ?? "").isEmpty
         faded(a) {
-            let top: CGFloat = H * 0.17
-            let hs = NSAttributedString(string: (d.cardHead ?? "").isEmpty ? (ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요") : d.cardHead!,
-                                        attributes: [.font: UIFont.systemFont(ofSize: 16 * u, weight: .black), .foregroundColor: ink])
-            let hw: CGFloat = hs.size().width + 28 * u
+            // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare). 웹 reelCard 와 같게 (2026-12-20 11명 회의)
+            let top: CGFloat = H * 0.21, rise: CGFloat = (1 - a) * 12 * u
+            let head: String = (d.cardHead ?? "").isEmpty ? (ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요") : d.cardHead!
+            var fs: CGFloat = 18
+            var hs = NSAttributedString(string: head, attributes: [.font: UIFont.systemFont(ofSize: fs * u, weight: .black), .foregroundColor: ink])
+            while fs > 15 && hs.size().width + 28 * u > W - 48 * u {
+                fs -= 1
+                hs = NSAttributedString(string: head, attributes: [.font: UIFont.systemFont(ofSize: fs * u, weight: .black), .foregroundColor: ink])
+            }
+            let hw: CGFloat = min(W - 48 * u, hs.size().width + 28 * u)
             UIColor(red: 1, green: 0xE3 / 255.0, blue: 0x8A / 255.0, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(x: (W - hw) / 2, y: top - 15 * u, width: hw, height: 30 * u), cornerRadius: 3 * u).fill()
-            text(hs, x: W / 2, y: top + u, maxW: .greatestFiniteMagnitude, center: true)
-            let rows: [[String]] = d.card ?? []
-            let gap: CGFloat = min(44 * u, (H * 0.62 - H * 0.25) / CGFloat(max(1, rows.count - 1)))
+            UIBezierPath(roundedRect: CGRect(x: (W - hw) / 2, y: top - 17 * u + rise, width: hw, height: 34 * u), cornerRadius: 3 * u).fill()
+            text(hs, x: W / 2, y: top + u + rise, maxW: hw - 20 * u, center: true)
+            let rows: [[String]] = Array((d.card ?? []).prefix(5))
+            let y0: CGFloat = H * 0.30
+            let gap: CGFloat = min(40 * u, (H * 0.54 - y0) / CGFloat(max(1, rows.count - 1)))
             let nameAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15 * u, weight: .bold), .foregroundColor: UIColor(white: 1, alpha: 0.65)]
             let valFont = UIFont.systemFont(ofSize: 19 * u, weight: .black)
             let widest: CGFloat = rows.map { NSAttributedString(string: $0.first ?? "", attributes: nameAttrs).size().width }.max() ?? 0
             let vx: CGFloat = max(100 * u, 50 * u + widest)   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
             for (j, row) in rows.enumerated() {
-                let y: CGFloat = H * 0.25 + CGFloat(j) * gap
+                let y: CGFloat = y0 + CGFloat(j) * gap
                 text(NSAttributedString(string: row.first ?? "", attributes: nameAttrs), x: 36 * u, y: y, maxW: .greatestFiniteMagnitude, center: false)
                 var x: CGFloat = vx
                 let r: CGFloat = W - 36 * u - side(y)
@@ -188,8 +195,19 @@ enum Reel {
                     x += s.size().width
                 }
                 UIColor(white: 1, alpha: 0.18).setFill()
-                UIBezierPath(rect: CGRect(x: 36 * u, y: y + 22 * u, width: r - 36 * u, height: max(1, u / 2))).fill()
+                UIBezierPath(rect: CGRect(x: 36 * u, y: y + min(22 * u, gap / 2), width: r - 36 * u, height: max(1, u / 2))).fill()
             }
+        }
+        if let share = d.cardShare, !share.isEmpty, t > 0.6 {   // 0.6초 뒤 떠오르고 1.4초에 한 번 톡
+            let k: CGFloat = min(1, CGFloat((t - 0.6) / 0.25))
+            let y: CGFloat = H * 0.60 + (1 - k) * 10 * u
+            let pop: CGFloat = t > 1.4 && t < 1.8 ? 1 + 0.06 * CGFloat(sin(Double.pi * (t - 1.4) / 0.4)) : 1
+            let cx: CGFloat = (W - side(y)) / 2   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
+            if let g = UIGraphicsGetCurrentContext() {
+                g.saveGState(); g.translateBy(x: cx, y: y); g.scaleBy(x: pop, y: pop); g.translateBy(x: -cx, y: -y)
+                pill(share, y: y, a: k)
+                g.restoreGState()
+            } else { pill(share, y: y, a: k) }
         }
         if ad { badge() }                                                                     // [광고] 는 카드 장면에도
     }
@@ -419,7 +437,7 @@ enum Reel {
         guard let pool = adaptor.pixelBufferPool else { writer.cancelWriting(); throw ReelFail() }   // startWriting 뒤에만 생김
 
         let counts: [Int] = d.blocks.map { (b: Block) -> Int in max(0, Int((secOf(b) * 30).rounded())) }
-        let cardN: Int = (d.card ?? []).isEmpty ? 0 : Int((Rules.CARD_SEC * 30).rounded())   // 마지막 정보 카드 45프레임
+        let cardN: Int = !d.hasCard ? 0 : Int((Rules.CARD_SEC * 30).rounded())   // 마지막 정보 카드 45프레임
         let total: Int = max(1, counts.reduce(0, +) + cardN)
         var frame = 0
         var lastPct = -1
