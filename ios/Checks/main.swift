@@ -818,6 +818,11 @@ same(Rules.monthlyDiff(["2026-12": ["visit": ""]], base: ["2026-12": ["visit": "
 same(Rules.monthlyDiff(["2026-11": ["visit": "9"], "2026-12": ["visit": "100", "follow": "", "post": "3"]], base: nil, server: ["2026-12": ["visit": "300"]]),
      ["2026-11": ["visit": "9"], "2026-12": ["post": "3"]], "monthlyDiff 처음엔 빈 서버 칸만")
 
+// 네이버 영상 창 칸 (웹 rules.js videoMeta): 태그에서 #·특수문자를 빼고 10개까지
+let vmd = Draft(title: "세부 스노쿨링 솔직후기", hashtags: ["#세부", "#스노쿨링!", "#a_b", "#세부", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"])
+same(Rules.videoMeta(vmd, cap: ""), Rules.VideoMeta(title: "세부 스노쿨링 솔직후기", info: "세부 스노쿨링 솔직후기", tags: "세부, 스노쿨링, ab, 1, 2, 3, 4, 5, 6, 7"), "videoMeta 태그")
+same(Rules.videoMeta(vmd, cap: "거북이").info, "거북이", "videoMeta 정보 = 사진 설명")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

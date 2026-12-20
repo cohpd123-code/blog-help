@@ -553,6 +553,19 @@ enum Rules {
         return out
     }
 
+    /// 네이버 영상 올리기 창 칸 (웹 rules.js videoMeta, 2026-12-20): 제목 40자 · 정보 = 그 영상 사진 설명(없으면 제목) 200자 ·
+    /// 태그 = 해시태그에서 #·특수문자를 뺀 것 10개까지 쉼표로 (네이버가 '특수문자는 태그로 등록할 수 없습니다'로 막음)
+    struct VideoMeta: Decodable, Equatable { var title: String; var info: String; var tags: String }
+    static func videoMeta(_ d: Draft, cap: String) -> VideoMeta {
+        if let js: VideoMeta = RulesJS.call("videoMeta", [d, cap]) { return js }
+        var seen = Set<String>(), tags: [String] = []
+        for t in d.hashtags {
+            let s = String(t.unicodeScalars.filter { ($0.value >= 0x30 && $0.value <= 0x39) || ($0.value >= 0x41 && $0.value <= 0x5A) || ($0.value >= 0x61 && $0.value <= 0x7A) || ($0.value >= 0xAC00 && $0.value <= 0xD7A3) }.map(Character.init))
+            if !s.isEmpty, seen.insert(s).inserted { tags.append(s) }
+        }
+        return VideoMeta(title: String(d.title.prefix(40)), info: String((cap.isEmpty ? d.title : cap).prefix(200)), tags: tags.prefix(10).joined(separator: ", "))
+    }
+
     /// '제목' / '사진 03~04 + 문단' / '위치·해시태그' (웹 pieceName)
     static func pieceName(_ c: Piece) -> String {
         if !c.name.isEmpty { return c.name }   // 3.7: rules.js 의 pieceName 결과

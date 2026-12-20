@@ -233,6 +233,11 @@ function pieces(d) {   // P1-4 한 조각씩 붙이기: 제목 / (사진 번호 
   out.push({ photos: run.splice(0), cap: '', text: head + tail.join('\n\n'), end: true });
   return out;
 }
+// 네이버 블로그 동영상 올리기 창의 칸 (사용자 2026-12-20): 제목·정보·태그. 태그는 '#'·특수문자를 못 쓰고 10개까지라 글자만 남겨 쉼표로
+function videoMeta(d, cap = '') {
+  const tags = [...new Set((d.hashtags || []).map(t => String(t).replace(/[^0-9A-Za-z가-힣]/g, '')).filter(Boolean))].slice(0, 10);
+  return { title: String(d.title || '').slice(0, 40), info: String(cap || d.title || '').slice(0, 200), tags: tags.join(', ') };
+}
 const pieceName = c => c.title ? '제목' : (c.photos.length ? `사진 ${pad(c.photos[0].n)}${c.photos.length > 1 ? '~' + pad(c.photos.at(-1).n) : ''} + ` : '') + (c.end ? '위치·해시태그' : '문단');
 
 // ---------- 기기 간 동기화 (동기화설계안_V01.md 4·5장) ----------
@@ -325,6 +330,6 @@ function monthlyMerge(base, over) {
   for (const [ym, v] of Object.entries(monthlyClean(over))) out[ym] = { ...out[ym], ...v };
   return out;
 }
-const RULES = { exportText, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
+const RULES = { exportText, videoMeta, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }
