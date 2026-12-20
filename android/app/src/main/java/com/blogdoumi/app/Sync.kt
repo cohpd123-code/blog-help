@@ -797,7 +797,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     private fun vidRun() {
         if (vidJob?.isActive == true || !canSync) return
         val uid = auth?.uid ?: return
-        vidJob = scope.launch { try { vidAll(uid) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Sync", "영상 사본 건너뜀: ${e.javaClass.simpleName}") } }
+        vidJob = scope.launch { try { vidAll(uid) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Log.w("Sync", "영상 사본 건너뜀: ${e.javaClass.simpleName}") } }   // 메모리 부족(Error)도 앱을 끄지 않게
     }
 
     private suspend fun vidAll(uid: String) {
@@ -805,6 +805,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
             if (Rules.isEmpty(p0) || p0.syncRev <= 0L) continue   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
             for (m0 in p0.media) {
                 if (m0.kind != "영상" || m0.file.isEmpty() || m0.cp || m0.noUpV || !ID.matches(m0.id)) continue
+                while (s.busyMedia) delay(2000)   // 초안 준비·릴스 만들기와 겹치면 디코더·메모리가 모자라 튕길 수 있어 기다린다 (2026-12-20)
                 same(uid)
                 val p = s.syncFind(p0.id) ?: break
                 val m = p.media.find { it.id == m0.id } ?: continue
@@ -814,7 +815,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
                 if (m.vr && (m.vo ?: 0.0) == want) continue
                 val out = File(s.app.cacheDir, "vid_copy.mp4")
                 try {
-                    try { Shrink.make(src.path, want, out) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    try { Shrink.make(src.path, want, out) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                         Log.w("Sync", "영상 줄이기 실패: ${e.javaClass.simpleName}")
                         setMedia(p.id, m.id) { it.copy(noUpV = true) }
                         s.toast("이 영상은 줄이지 못해 다른 기기로 보내지 못했어요. 이 폰에서는 그대로 쓸 수 있어요", 7000)

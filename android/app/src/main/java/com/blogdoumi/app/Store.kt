@@ -48,6 +48,13 @@ import com.blogdoumi.app.net.UpdateInfo
 import com.blogdoumi.app.net.Updater
 import com.blogdoumi.app.net.fromPlay
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +93,15 @@ class Store(val app: Application) {
     val api: Api = Api(repo.prefs)
     private val prefs get() = repo.prefs
 
-    private val scope = MainScope()                                                   // 앱이 사는 동안 (폴링·사진 줄이기·영상이 끊기지 않게)
+    // 앱이 사는 동안 (폴링·사진 줄이기·영상이 끊기지 않게). 뒤에서 도는 작업이 실패해도 앱을 끄지 않고 기록만 (2026-12-20 초안 튕김)
+    private val scope = MainScope() + CoroutineExceptionHandler { _, e ->
+        android.util.Log.e("Store", "뒤 작업 실패", e)
+        Crash.note(app, e, "뒤 작업 실패(앱은 계속)")
+        android.os.Handler(android.os.Looper.getMainLooper()).post {   // 상태는 메인 스레드에서
+            preparing = emptyMap()
+            toast("문제가 생겨 하던 일을 멈췄어요. 다시 눌러 주세요", 6000)
+        }
+    }
     private val disk = Executors.newSingleThreadExecutor().asCoroutineDispatcher()   // 파일 쓰기·지우기를 부른 순서대로
     internal val loaded = CompletableDeferred<Unit>()                                  // 기기 글을 다 읽었나
 
@@ -693,7 +708,24 @@ class Store(val app: Application) {
         }
     }
 
-    /** 사진을 한 장씩 줄여 base64 글자만 모아 /api/draft (화면명세 16-3, 둘 다면 13장) */
+    /** 지난번에 앱이 갑자기 꺼졌으면 그 이유를 한 번 보여 주고 [기록 복사] (Crash.kt) */
+    private fun exitReport() {
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { Crash.lastExit(app, prefs) } ?: return@launch
+            confirm = Confirm(
+                "원인을 고치려면 이 기록이 필요해요. [기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.", "기록 복사", false,
+                title = "지난번에 앱이 갑자기 꺼졌어요", no = "닫기",
+            ) {
+                confirm = null
+                toast(if (copy(r)) "기록을 복사했어요 · 클로드에게 붙여 넣어 주세요" else "복사하지 못했어요", 5000)
+            }
+        }
+    }
+
+    /** 무거운 영상 일(초안 준비·릴스 만들기) 중인가. 영상 사본 줄이기(Sync.vidAll)가 이때는 기다린다 (2026-12-20 초안 튕김: 디코더·메모리가 겹침) */
+    val busyMedia: Boolean get() = preparing.isNotEmpty() || reelProgress != null
+
+    /** 사진을 줄여 base64 글자만 모아 /api/draft (화면명세 16-3, 둘 다면 13장). 사진은 2장씩 동시에(메모리 작은 폰은 1장), 영상은 하나씩 */
     private fun makeDraft() {
         val id = cur?.id ?: return
         markGo("draft")
@@ -706,17 +738,29 @@ class Store(val app: Application) {
             val media = JSONArray()
             var total = 0L
             val reels = get(id)?.let { Rules.isReels(it) || Rules.both(it) } == true   // 릴스(또는 둘 다)면 영상 장면 모음도
-            withContext(Dispatchers.Default) {
-                for (m in src) {
-                    val b64 = try { Base64.getEncoder().encodeToString(Images.jpeg(app, m, side, 80)) } catch (e: Throwable) { null }
-                    total += b64?.length ?: 0
-                    val o = JSONObject().put("name", m.id).put("kind", m.kind).put("b64", b64 ?: JSONObject.NULL)
-                    // 릴스(또는 둘 다)면 영상 장면 모음도: AI 가 좋은 구간을 골라 여러 컷으로 자른다 (웹 sheet, 릴스영상고도화_V01)
-                    if (m.kind == "영상" && m.file.isNotEmpty() && reels)
-                        Reel.sheet(File(app.filesDir, m.file).path, m.off)?.let { (b, dur, lo) -> total += b.length; o.put("sheet", b).put("dur", dur).put("lo", lo) }
-                    media.put(o)
+            val small = app.getSystemService(android.app.ActivityManager::class.java)?.let { it.isLowRamDevice || it.memoryClass < 256 } ?: true
+            val photos = Semaphore(if (small) 1 else 2)
+            val video = Semaphore(1)
+            val t0 = System.currentTimeMillis()
+            val outs = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    src.map { m ->
+                        async {
+                            (if (m.kind == "영상") video else photos).withPermit {
+                                val b64 = try { Base64.getEncoder().encodeToString(Images.jpeg(app, m, side, 80)) } catch (e: Throwable) { null }
+                                var n = b64?.length?.toLong() ?: 0L
+                                val o = JSONObject().put("name", m.id).put("kind", m.kind).put("b64", b64 ?: JSONObject.NULL)
+                                // 릴스(또는 둘 다)면 영상 장면 모음도: AI 가 좋은 구간을 골라 여러 컷으로 자른다 (웹 sheet, 릴스영상고도화_V01)
+                                if (m.kind == "영상" && m.file.isNotEmpty() && reels)
+                                    runCatching { Reel.sheet(File(app.filesDir, m.file).path, m.off) }.getOrNull()?.let { (b, dur, lo) -> n += b.length; o.put("sheet", b).put("dur", dur).put("lo", lo) }
+                                o to n
+                            }
+                        }
+                    }.awaitAll()
                 }
             }
+            outs.forEach { (o, n) -> media.put(o); total += n }   // 순서는 사진 순서 그대로
+            android.util.Log.i("Store", "초안 사진 줄이기 ${src.size}개 ${System.currentTimeMillis() - t0}ms")
             if (id in preparing) preparing = preparing + (id to "서버에 보내는 중…")
             val p = get(id) ?: return@launch
             if (total > K.MAX_B64) {
@@ -1636,6 +1680,7 @@ class Store(val app: Application) {
             posts = (posts + stored.filter { it.id !in have }).sortedByDescending { it.created }
             loaded.complete(Unit)
             restoreScreen()
+            exitReport()
             watchRhythm()
             syncDue()
             autoBackup()

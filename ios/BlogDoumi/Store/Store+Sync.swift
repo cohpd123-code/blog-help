@@ -863,6 +863,8 @@ extension Store {
         for id in (posts + bin).map({ $0.id }) {
             guard let p = find(id), !Rules.isEmpty(p), (p.syncRev ?? 0) > 0 else { continue }   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
             for m in p.media where m.kind == "영상" && !m.file.isEmpty && m.cp != true && m.noUpV != true && MediaItem.safeID(m.id) {
+                // 초안 준비·릴스 만들기와 겹치면 디코더·메모리가 모자라 앱이 꺼질 수 있어 기다린다 (2026-12-20 안드로이드 초안 튕김, 같은 위험)
+                while !preparing.isEmpty || reelProgress != nil { try? await Task.sleep(nanoseconds: 2_000_000_000); if Task.isCancelled { return } }
                 guard (try? live(uid)) != nil else { return }
                 let url = Disk.url(m.file)
                 guard FileManager.default.fileExists(atPath: url.path) else { continue }

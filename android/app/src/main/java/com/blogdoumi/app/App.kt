@@ -8,6 +8,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Crash.install(this)   // 꺼질 때 이유를 남겨 다음 실행 때 [기록 복사] (Crash.kt)
         store = Store(this)
     }
 }
