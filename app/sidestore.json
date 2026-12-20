@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.4",
-     "buildVersion": "12",
-     "date": "2026-12-20T13:08:49+09:00",
-     "localizedDescription": "성과 보기: 블로그·릴스 리듬, 이웃 수·하루 방문자·인스타 팔로워(자동), 릴스 성과 모두 불러오기\n광고 릴스는 유료 파트너십 레이블을 켰는지 체크 안내\n로그인하면 달별 숫자도 다른 기기와 맞춰져요\n릴스 기본 20~40초, 폰에서 영상 만들기가 멈추던 문제 고침\n⋯ 메뉴 정리, 인스타 연결·로그인 버튼을 목록 아래로",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.4/BlogDoumi.ipa",
-     "size": 7348403,
+     "version": "4.5",
+     "buildVersion": "13",
+     "date": "2026-12-20T15:42:02+09:00",
+     "localizedDescription": "영상 사본 공유: 폰에서 고른 영상으로 PC·다른 기기에서도 릴스를 만들 수 있어요 (로그인 시 720p 사본 30일 보관)\n릴스 화질 개선: 계단 현상·반짝임 줄임, 16Mbps, 1080 다시 시도 후 720",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.5/BlogDoumi.ipa",
+     "size": 7390895,
      "minOSVersion": "17.0"
     }
    ],
