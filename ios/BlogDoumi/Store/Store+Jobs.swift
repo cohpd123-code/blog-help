@@ -121,9 +121,6 @@ extension Store {
                     }
                 }
             }
-            if env["SHOT_CARDNOTE"] != nil {   // 끝 카드 정보 부족 안내: 카드를 위치·이름만, 질문 답 비우기
-                edit(id) { q in q.draft?.card = [["위치", "판교역 근처"], ["이름", "판교 OO파스타"]]; q.info.answers = [:] }
-            }
             if env["SHOT_VMETA"] != nil {   // 네이버 영상 창 칸 채우기: 첫 사진을 영상으로 바꾼 견본을 둘째 조각(사진 01 + 문단)에서
                 edit(id) { q in
                     if var d = q.draft, !d.media.isEmpty { d.media[0].kind = "영상"; d.hashtags = d.hashtags + ["#판교맛집!"]; q.draft = d }
