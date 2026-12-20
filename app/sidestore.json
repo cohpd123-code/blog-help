@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.3",
-     "buildVersion": "11",
-     "date": "2026-12-20T11:23:19+09:00",
-     "localizedDescription": "릴스 배경 음악 8곡 (카페 보사노바·귀여운 우쿨렐레·여름 트로피컬·감성 시네마틱 추가, 소리 크기 맞춤)\n릴스 화질·멈춘 영상 고침, 최대 40초\n인스타 확인 창에서 고른 곡 이름 표시·소리 켜고 재생\n성과 보기 '체험단 진행', 백업에 월간 숫자 포함\n안드로이드: 백업 카드 정리·자동 백업 실패 표시·서버가 다시 켜져도 초안 이어서\n아이폰: 올리는 중 다른 앱을 봐도 이어서, 사용 기간 끝나기 3일·1일 전 알림",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.3/BlogDoumi.ipa",
-     "size": 7307990,
+     "version": "4.4",
+     "buildVersion": "12",
+     "date": "2026-12-20T13:08:49+09:00",
+     "localizedDescription": "성과 보기: 블로그·릴스 리듬, 이웃 수·하루 방문자·인스타 팔로워(자동), 릴스 성과 모두 불러오기\n광고 릴스는 유료 파트너십 레이블을 켰는지 체크 안내\n로그인하면 달별 숫자도 다른 기기와 맞춰져요\n릴스 기본 20~40초, 폰에서 영상 만들기가 멈추던 문제 고침\n⋯ 메뉴 정리, 인스타 연결·로그인 버튼을 목록 아래로",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.4/BlogDoumi.ipa",
+     "size": 7348403,
      "minOSVersion": "17.0"
     }
    ],
