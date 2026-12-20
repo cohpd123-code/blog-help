@@ -58,6 +58,7 @@ private struct ReelPreviewKey: Equatable {
     @EnvironmentObject var store: Store
     @State private var srcs: [CGImage?] = []
     @State private var vids: [Bool] = []
+    @State private var aims: [Double?] = []   // 장면마다 주인공 위치 (Reel.aimSee)
     @State private var still: UIImage? = nil
     @State private var start: Date? = nil
     @State private var ended = false
@@ -112,9 +113,10 @@ private struct ReelPreviewKey: Equatable {
         }
         srcs = imgs
         vids = kinds
+        aims = imgs.indices.map { Reel.aimSee(imgs[$0], near: $0 < d.blocks.count ? d.blocks[$0].x : nil) }
         let sec0: Double = d.blocks.first.map { Reel.secOf($0) } ?? 2
         let src0: CGImage? = imgs.isEmpty ? nil : imgs[0]
-        still = Reel.frameImage(d, scene: 0, src: src0, isVideo: kinds.first ?? false, t: 0, sec: sec0, width: width)
+        still = Reel.frameImage(d, scene: 0, src: src0, isVideo: kinds.first ?? false, t: 0, sec: sec0, width: width, cx: aims.first ?? nil)
     }
 
     private func stopLater() async {
@@ -131,7 +133,7 @@ private struct ReelPreviewKey: Equatable {
         let all: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
         if !(d.card ?? []).isEmpty && e >= all {   // 마지막 정보 카드 2.2초 (마지막 장면 그림 위)
             let last: CGImage? = srcs.last ?? nil
-            return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, Rules.CARD_SEC), sec: Rules.CARD_SEC, width: width)
+            return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, Rules.CARD_SEC), sec: Rules.CARD_SEC, width: width, cx: aims.last ?? nil)
         }
         var left: Double = max(0, e)
         var i = 0
@@ -142,6 +144,6 @@ private struct ReelPreviewKey: Equatable {
         let sec = Reel.secOf(d.blocks[i])
         let src: CGImage? = i < srcs.count ? srcs[i] : nil
         let video: Bool = i < vids.count ? vids[i] : false
-        return Reel.frameImage(d, scene: i, src: src, isVideo: video, t: min(left, sec), sec: sec, width: width)
+        return Reel.frameImage(d, scene: i, src: src, isVideo: video, t: min(left, sec), sec: sec, width: width, cx: i < aims.count ? aims[i] : nil)
     }
 }

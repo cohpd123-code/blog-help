@@ -77,8 +77,9 @@ struct Block: Codable, Equatable {
     var cap: String?          // 블로그 사진 설명 (사진 있는 블록만, 없으면 키를 쓰지 않음)
     var start: Double?        // 릴스 영상 장면을 몇 초부터 쓸지 (R-03, 0 이면 키 없음)
     var whole: Bool?          // 릴스 메뉴판처럼 글씨를 끝까지 보여야 하는 장면 → 꽉 채워 훑기 (서버가 true 일 때만 키를 씀)
+    var x: Double?            // 릴스: AI 가 본 그 장면 주인공 가로 위치 0~1 (화면이 그 ±0.08 안에서 따라감, 2026-12-20)
 
-    enum CodingKeys: String, CodingKey { case media, text, sec, cap, start, whole }
+    enum CodingKeys: String, CodingKey { case media, text, sec, cap, start, whole, x }
 }
 
 struct Draft: Codable, Equatable {
@@ -95,6 +96,8 @@ struct Draft: Codable, Equatable {
     var mapName: String?      // "네이버 지도" 또는 해외 주소면 "구글 지도" (없으면 네이버 지도)
     var pin: String?          // 릴스 둘째 장면 📍 위치 칩 (릴스디벨롭안_V01)
     var card: [[String]]?     // 릴스 마지막 정보 카드 [이름, 값] 줄
+    var best: Int?            // 릴스 대표 사진 번호 (서버 AI, 인스타 표지 자리)
+    var cardHead: String?     // 정보 카드 머리말 (서버 card_head: 글 종류·분야로 권유 하나, 없으면 예전 문구)
     var hooks: [String]?      // 릴스 첫 장면 훅 후보 (R-01). 고르면 첫 블록 text 가 된다
     var hashtags: [String] = []
     var media: [DraftMedia] = []
@@ -104,7 +107,7 @@ struct Draft: Codable, Equatable {
     var isReels: Bool { kind == "reels" }
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, hooks, hashtags, media, made, revision, auto
+        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, best, hooks, hashtags, media, made, revision, auto
     }
 }
 
@@ -253,6 +256,7 @@ extension Block {
         cap = c.soft(String.self, .cap)
         start = c.soft(Double.self, .start)
         whole = c.soft(Bool.self, .whole)
+        x = c.soft(Double.self, .x)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -267,6 +271,7 @@ extension Block {
         try c.encodeIfPresent(cap, forKey: .cap)
         try c.encodeIfPresent(start, forKey: .start)
         try c.encodeIfPresent(whole, forKey: .whole)
+        try c.encodeIfPresent(x, forKey: .x)
     }
 }
 
@@ -287,6 +292,8 @@ extension Draft {
         mapName = c.soft(String.self, .mapName)
         pin = c.soft(String.self, .pin)
         card = c.soft([[String]].self, .card)
+        cardHead = c.soft(String.self, .cardHead)
+        best = c.softInt(.best)
         hooks = c.soft([String].self, .hooks)
         hashtags = c.soft([String].self, .hashtags) ?? []
         media = c.soft([DraftMedia].self, .media) ?? []

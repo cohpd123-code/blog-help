@@ -178,7 +178,7 @@ hk.hooks = ["훅 하나"]; hk.blocks = [Block(media: 1, text: "a", sec: 2, start
 let hkBack = (try? JSONEncoder().encode(hk)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
 same(hkBack?.hooks, ["훅 하나"], "실패: draft hooks 저장·읽기 (R-01)")
 same(hkBack?.blocks.first?.start, 3, "실패: block start 저장·읽기 (R-03)")
-same(Rules.CARD_SEC, 2.2, "실패: CARD_SEC 2.2 (R-03, 웹과 같게)")
+same(Rules.CARD_SEC, 2.8, "실패: CARD_SEC 2.8 (릴스영상고도화_V01, 웹과 같게)")
 // 릴스화면개선안_V01: 전체 보기 판단과 자막 높이 (웹 wideOf·fitSub 값, 2% 이내)
 same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 꽉 채우기 (wideOf)")
 same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 꽉 채우기")
@@ -526,7 +526,7 @@ same(hiParts("3개가"), ["3개"], "실패: numParts '3개가' → '3개'")
 same(hiParts("1가"), ["1가"], "실패: numParts 한글이 한 글자면 빼지 않음 (웹과 같음)")
 same(hiParts("숫자 없음"), [], "실패: numParts 숫자 없음")
 same(Rules.numParts("A 1B").map { $0.0 }, ["A ", "1", "B"], "실패: numParts 영문은 단위가 아님")
-same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0), Block(media: 2, text: "", sec: 2.0)], card: [["메뉴", "돈코츠 980엔"]])), 6, "실패: secs 정보 카드 +2.2초 (6.2 → 6)")
+same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0), Block(media: 2, text: "", sec: 2.0)], card: [["메뉴", "돈코츠 980엔"]])), 7, "실패: secs 정보 카드 +2.8초 (6.8 → 7)")
 same(Rules.secs(Draft(blocks: [Block(media: 1, text: "", sec: 2.0)], card: [])), 2, "실패: secs 빈 정보 카드는 더하지 않음")
 same(Rules.SHOTS["맛집"]?[5], "영상 3초: 면을 젓가락으로 들어 올리기·국물 뜨기 (릴스 첫 장면에 가장 좋아요)", "실패: 맛집 촬영 팁 (웹 SHOTS 와 같아야 함)")
 same(Rules.SHOTS["맛집"]?.count, 8, "실패: 맛집 촬영 팁 8줄")
@@ -662,6 +662,36 @@ if let sy = expTop["sync"] as? [String: Any], let cases = sy["cases"] as? [[Stri
     }
 } else {
     fails.append("실패: expected.json 에 sync.cases 가 없어요 (tools\\golden.bat 다시 실행)")
+}
+// ---------- 릴스 주인공 따라가기 golden: 웹 rules.js 의 aimCols·aimAt·aimPath 와 Core/Aim.swift 가 같은 값 (2026-12-20) ----------
+func dnum(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+func near(_ a: Double?, _ b: Double?) -> Bool { a == nil ? b == nil : (b != nil && abs(a! - b!) < 1e-9) }
+if let aim = expTop["aim"] as? [String: Any], let ims = aim["images"] as? [[String: Any]], let ps = aim["paths"] as? [[String: Any]], !ims.isEmpty {
+    for im in ims {
+        let name = (im["name"] as? String) ?? "?", w = intOrNil(im["w"]) ?? 0, h = intOrNil(im["h"]) ?? 0
+        let px: [UInt8] = ((im["px"] as? [NSNumber]) ?? []).map { UInt8($0.intValue) }
+        guard px.count == w * h * 4 else { fails.append("실패: aim \(name) 픽셀 수"); continue }
+        let cols = Aim.cols(px, w: w, h: h), want = ((im["cols"] as? [NSNumber]) ?? []).map { $0.doubleValue }
+        check(cols.count == want.count && zip(cols, want).allSatisfy { abs($0 - $1) < 1e-9 }, "실패: aim \(name) aimCols 가 웹과 달라요")
+        for a in (im["at"] as? [[String: Any]]) ?? [] {
+            let frac = dnum(a["frac"]) ?? 1
+            check(near(Aim.at(cols, frac: frac), dnum(a["want"])), "실패: aim \(name) aimAt(\(frac)) 가 웹과 달라요")
+        }
+        let nrs = (im["near"] as? [[String: Any]]) ?? []
+        check(!nrs.isEmpty, "실패: aim \(name) near 견본이 없어요 (tools\\golden.bat 다시 실행)")
+        for a in nrs {
+            let frac = dnum(a["frac"]) ?? 1, nv = dnum(a["near"])
+            check(near(Aim.at(cols, frac: frac, near: nv), dnum(a["want"])), "실패: aim \(name) aimAt near \(nv ?? -1) 가 웹과 달라요")
+        }
+    }
+    for (k, c) in ps.enumerated() {
+        let xs: [Double?] = ((c["xs"] as? [Any]) ?? []).map { dnum($0) }
+        let got = Aim.path(xs), want = (c["want"] as? [NSNumber])?.map { $0.doubleValue }
+        check(got == nil ? want == nil : (want != nil && got!.count == want!.count && zip(got!, want!).allSatisfy { abs($0 - $1) < 1e-9 }), "실패: aim path \(k) 가 웹과 달라요")
+    }
+    check(abs(Aim.now([0.4, 0.6], t: 0.1) - 0.5) < 1e-9, "실패: Aim.now 0.2초 칸 사이 선형")
+} else {
+    fails.append("실패: expected.json 에 aim 이 없어요 (tools\\golden.bat 다시 실행)")
 }
 // 앱 모델의 동기화 칸: 없으면 키 없음, 있으면 백업 왕복에선 빠지고 불러온 글은 '보낼 글'(syncDirty) + 기기 판 번호
 check(encoded(post("ns"))["syncRev"] == nil && encoded(post("ns"))["syncDirty"] == nil && encoded(post("ns"))["syncSig"] == nil, "실패: 동기화 칸이 없는데 써졌어요")

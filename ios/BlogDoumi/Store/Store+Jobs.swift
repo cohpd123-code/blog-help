@@ -5,7 +5,7 @@ import PhotosUI
 import UIKit
 
 // ---------- 요청·응답 모양 ----------
-private struct SendMedia: Encodable { let name: String; let kind: String; let b64: String? }   // b64 nil → 키 없음
+private struct SendMedia: Encodable { let name: String; let kind: String; let b64: String?; var sheet: String? = nil; var dur: Double? = nil; var lo: Bool? = nil }   // nil → 키 없음. sheet·dur·lo = 릴스용 영상 장면 모음
 private struct DraftReq: Encodable { let info: Info; let media: [SendMedia] }
 private struct ReviseReq: Encodable { let info: Info; let draft: Draft; let request: String }
 private struct CheckReq: Encodable { let info: Info; let draft: Draft }
@@ -161,6 +161,26 @@ extension Store {
                 posts[i].draft?.blocks[1].whole = true
             }
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); self.reelPlay() }
+        }
+        if env["SHOT_AIM"] != nil, let id = curID, let i = posts.firstIndex(where: { $0.id == id }) {
+            // 주인공 따라가기 견본 (2026-12-20, 웹 s12 와 같은 그림): 가로 16:9 물속에 검은 사람이 왼쪽 25% → 첫 장면에서 가운데로 와야 함. 저장하지 않음
+            let rel = "media/shot_aim.jpg"
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = 1
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 960, height: 540), format: fmt).image { c in
+                for y in 0..<540 {
+                    UIColor(red: 20 / 255, green: CGFloat(110 + y * 40 / 540) / 255, blue: CGFloat(170 - y * 40 / 540) / 255, alpha: 1).setFill()
+                    c.fill(CGRect(x: 0, y: y, width: 960, height: 1))
+                }
+                UIColor(red: 0.5, green: 0.48, blue: 0.35, alpha: 1).setFill()
+                c.fill(CGRect(x: 0, y: 378, width: 960, height: 162))
+                UIColor(red: 12 / 255, green: 14 / 255, blue: 20 / 255, alpha: 1).setFill()
+                UIBezierPath(ovalIn: CGRect(x: 180, y: 216, width: 120, height: 38)).fill()
+                let fin = UIBezierPath(); fin.move(to: CGPoint(x: 180, y: 232)); fin.addLine(to: CGPoint(x: 130, y: 211)); fin.addLine(to: CGPoint(x: 130, y: 259)); fin.close(); fin.fill()
+            }
+            try? img.jpegData(compressionQuality: 0.9)?.write(to: Disk.url(rel), options: .atomic)
+            posts[i].media = [MediaItem(id: "m1", name: "IMG_m1.jpg", kind: "사진", t: "2026:12:18 12:00:00", file: rel, thumb: nil)]
+            if (posts[i].draft?.blocks.count ?? 0) > 0 { posts[i].draft?.blocks[0].media = 1 }
         }
         if env["SHOT_MYSTYLE"] != nil {   // 내 말투 배우기 창 (견본 말투, 저장하지 않음)
             myStyle = "~더라구요 / ~답니다 / 'ㅎㅎ'"
@@ -432,7 +452,12 @@ extension Store {
             var b64: String? = nil
             if let data = try? await MediaTools.jpeg(m.local ?? m, side: side, q: 0.8) { b64 = data.base64EncodedString() }   // 기기에 없는 사진은 썸네일로
             total += b64?.utf8.count ?? 0
-            media.append(SendMedia(name: m.id, kind: m.kind, b64: b64))
+            var sm = SendMedia(name: m.id, kind: m.kind, b64: b64)
+            if m.kind == "영상", !m.file.isEmpty, Rules.isReels(p) || Rules.both(p), let s = await MediaTools.sheet(Disk.url(m.file)) {
+                sm.sheet = s.b64; sm.dur = s.dur; sm.lo = s.lo   // AI 가 좋은 구간을 골라 여러 컷으로 자른다 (웹 sheet, 릴스영상고도화_V01)
+                total += s.b64.utf8.count
+            }
+            media.append(sm)
         }
         preparing.remove(id)
         if total > Rules.MAX_B64 {

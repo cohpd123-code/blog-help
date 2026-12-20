@@ -139,7 +139,9 @@ extension Store {
         let id = p.id
         Task {
             do {
-                let thumb: Int = Int((Reel.secOf(d.blocks.first ?? Block()) * 500).rounded())   // 표지 = 첫 장면 가운데 (ms)
+                let bi: Int = max(0, d.blocks.firstIndex { $0.media != nil && $0.media == d.best } ?? 0)   // 표지 = 대표 사진(best) 장면 가운데, 없으면 첫 장면 (웹과 같게)
+                let before: Double = d.blocks.prefix(bi).map { Reel.secOf($0) }.reduce(0, +)
+                let thumb: Int = Int(((before + Reel.secOf(bi < d.blocks.count ? d.blocks[bi] : Block()) / 2) * 1000).rounded())
                 let fields = ["token": token, "caption": Rules.exportCaption(d, me: self.igUser),
                               "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb)]
                 let r = try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")

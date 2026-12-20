@@ -28,10 +28,10 @@ enum Reel {
     }
 
     // 지금 UIKit 그리기 대상에 720×1280 좌표로 한 프레임. i == d.blocks.count 면 마지막 정보 카드 (웹 reelFrame)
-    static func draw(_ d: Draft, scene i: Int, src: CGImage?, isVideo: Bool, t: Double, sec: Double) {
+    static func draw(_ d: Draft, scene i: Int, src: CGImage?, isVideo: Bool, t: Double, sec: Double, cx: Double? = nil) {
         dark.setFill()
         UIRectFill(CGRect(x: 0, y: 0, width: W, height: H))
-        if i == d.blocks.count { card(d, src: src, t: t); return }
+        if i == d.blocks.count { card(d, src: src, t: t, cx: cx ?? 0.5); return }
         // 릴스첫게시_점검보고_V01 (웹 reelFrame): 가로·정사각(가로÷세로 > 0.8)과 메뉴판(whole)은 화면을 꽉 채우고 끝에서 끝까지 천천히 훑는다.
         // 아주 긴 파노라마(가로 2.2배 넘게)만 예전처럼 전체 보기 + 같은 사진을 흐리게 깐 배경
         let b0: Block? = (i >= 0 && i < d.blocks.count) ? d.blocks[i] : nil
@@ -43,7 +43,14 @@ enum Reel {
             let q: CGFloat = 1 - CGFloat(min(1, t / 0.4))
             let punch: CGFloat = i == 0 ? 1 + 0.12 * q * q : 1                                  // 첫 장면 0.4초 살짝 다가오며 시작 (1.12배 → 1배)
             let move: CGFloat = (isVideo || pan || sec <= 0) ? 1 : (i % 2 == 1 ? 1.06 - 0.06 * k : 1 + 0.06 * k)   // 사진은 다가가기·물러나기를 번갈아 (6%)
-            if pan {   // 처음·끝은 천천히(smoothstep), 장면마다 방향을 번갈아
+            let aim: Double? = (fit || b0?.whole == true) ? nil : cx
+            if let aim = aim {   // 주인공(사람·물고기)을 화면 가운데에 (웹 reelFrame 2026-12-20): 영상은 따라가고, 사진은 화면 폭 6%만 천천히 흐름
+                let s: CGFloat = max(W / sw, H / sh) * punch * move
+                let dw = sw * s, dh = sh * s
+                let drift: CGFloat = isVideo ? 0 : (i % 2 == 1 ? -1 : 1) * (k - 0.5) * 0.06 * W
+                let x: CGFloat = min(0, max(W - dw, W / 2 - CGFloat(aim) * dw + drift))
+                UIImage(cgImage: src).draw(in: CGRect(x: x, y: (H - dh) / 2, width: dw, height: dh))
+            } else if pan && !isVideo {   // 주인공이 없는 가로 사진(풍경)·메뉴판만 끝에서 끝까지 훑음 (처음·끝은 천천히, 장면마다 방향 번갈아). 가로 영상은 가운데 고정
                 let s: CGFloat = max(W / sw, H / sh) * punch
                 let kk: CGFloat = min(1, max(0, k))
                 let e: CGFloat = kk * kk * (3 - 2 * kk)
@@ -133,18 +140,19 @@ enum Reel {
     }
 
     // ---------- 마지막 정보 카드 2.2초 (웹 reelCard): 마지막 장면 사진을 어둡게 + 노란 띠 + [이름, 값] 줄 ----------
-    private static func card(_ d: Draft, src: CGImage?, t: Double) {
+    private static func card(_ d: Draft, src: CGImage?, t: Double, cx: Double) {
         let a: CGFloat = min(1, CGFloat(t / 0.25))
         if let src = src, src.width > 0, src.height > 0 {
             let sw = CGFloat(src.width), sh = CGFloat(src.height), s: CGFloat = max(W / sw, H / sh) * 1.05
-            UIImage(cgImage: src).draw(in: CGRect(x: (W - sw * s) / 2, y: (H - sh * s) / 2, width: sw * s, height: sh * s))
+            let x: CGFloat = min(0, max(W - sw * s, W / 2 - CGFloat(cx) * sw * s))   // 마지막 장면처럼 주인공을 가운데에
+            UIImage(cgImage: src).draw(in: CGRect(x: x, y: (H - sh * s) / 2, width: sw * s, height: sh * s))
         }
         UIColor(red: 12 / 255.0, green: 13 / 255.0, blue: 15 / 255.0, alpha: 0.62 * a).setFill()
         UIBezierPath(rect: CGRect(x: 0, y: 0, width: W, height: H)).fill()                   // UIRectFill 은 덮어쓰기라 안 씀
         let ad = !(d.ad ?? "").isEmpty
         faded(a) {
             let top: CGFloat = H * 0.17
-            let hs = NSAttributedString(string: ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요",
+            let hs = NSAttributedString(string: (d.cardHead ?? "").isEmpty ? (ad ? "저장해 두고 확인하세요" : "가기 전에 저장해 두세요") : d.cardHead!,
                                         attributes: [.font: UIFont.systemFont(ofSize: 16 * u, weight: .black), .foregroundColor: ink])
             let hw: CGFloat = hs.size().width + 28 * u
             UIColor(red: 1, green: 0xE3 / 255.0, blue: 0x8A / 255.0, alpha: 1).setFill()
@@ -154,10 +162,12 @@ enum Reel {
             let gap: CGFloat = min(44 * u, (H * 0.62 - H * 0.25) / CGFloat(max(1, rows.count - 1)))
             let nameAttrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15 * u, weight: .bold), .foregroundColor: UIColor(white: 1, alpha: 0.65)]
             let valFont = UIFont.systemFont(ofSize: 19 * u, weight: .black)
+            let widest: CGFloat = rows.map { NSAttributedString(string: $0.first ?? "", attributes: nameAttrs).size().width }.max() ?? 0
+            let vx: CGFloat = max(100 * u, 50 * u + widest)   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
             for (j, row) in rows.enumerated() {
                 let y: CGFloat = H * 0.25 + CGFloat(j) * gap
                 text(NSAttributedString(string: row.first ?? "", attributes: nameAttrs), x: 36 * u, y: y, maxW: .greatestFiniteMagnitude, center: false)
-                var x: CGFloat = 100 * u
+                var x: CGFloat = vx
                 let r: CGFloat = W - 36 * u - side(y)
                 for (part, hi) in Rules.numParts(row.count > 1 ? row[1] : "") {
                     let s = NSAttributedString(string: part, attributes: [.font: valFont, .foregroundColor: hi ? yellow : UIColor.white])
@@ -171,13 +181,30 @@ enum Reel {
         if ad { badge() }                                                                     // [광고] 는 카드 장면에도
     }
 
-    static func frameImage(_ d: Draft, scene i: Int, src: CGImage?, isVideo: Bool, t: Double, sec: Double, width: CGFloat) -> UIImage {
+    static func frameImage(_ d: Draft, scene i: Int, src: CGImage?, isVideo: Bool, t: Double, sec: Double, width: CGFloat, cx: Double? = nil) -> UIImage {
         let k: CGFloat = width / W
         let r = UIGraphicsImageRenderer(size: CGSize(width: width, height: width * H / W))
         return r.image { ctx in
             ctx.cgContext.scaleBy(x: k, y: k)
-            Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec)
+            Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec, cx: cx)
         }
+    }
+
+    // ---------- 주인공 따라가기: 그림을 가로 64칸으로 줄여 RGBA 를 Aim 에 넘긴다 (웹 aimSee) ----------
+    static func aimSee(_ src: CGImage?, near: Double? = nil) -> Double? {
+        guard let src = src, src.width > 0, src.height > 0 else { return nil }
+        let frac: Double = min(1, 9.0 / 16 * Double(src.height) / Double(src.width))
+        if frac >= 0.95 { return nil }
+        let w = 64, h = max(8, Int((64.0 * Double(src.height) / Double(src.width)).rounded()))
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let c = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            c.interpolationQuality = .medium
+            c.draw(src, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return ok ? Aim.at(Aim.cols(px, w: w, h: h), frac: frac, near: near) : nil
     }
 
     // ---------- 표지 이미지 (옮기기 창 [표지 이미지 저장]) ----------
@@ -278,14 +305,23 @@ enum Reel {
         var size: CGFloat = (big ? 33 : 25) * u
         func font() -> UIFont { UIFont.systemFont(ofSize: size, weight: .black) }
         func wid(_ s: String) -> CGFloat { NSAttributedString(string: s, attributes: [.font: font()]).size().width }
-        while wid(txt) > maxW && size > 21 * u { size -= u }
+        // 줄 나누기 판단은 한글 한 글자 = 글자 크기 폭으로 (웹 PC 맑은 고딕과 같게). 폰 글꼴은 한글이 좁아 웹은 두 줄인 자막이 한 줄에 작게 들어갔다
+        func wide(_ s: String) -> CGFloat {
+            var t: CGFloat = 0
+            for ch in s {
+                let v: UInt32 = ch.unicodeScalars.first?.value ?? 0
+                t += (0xAC00...0xD7A3).contains(v) || (0x3131...0x318E).contains(v) ? size : wid(String(ch))
+            }
+            return t
+        }
+        while wide(txt) > maxW && size > 21 * u { size -= u }
         var lines = [txt]
-        if wid(txt) > maxW {
+        if wide(txt) > maxW {
             let w = txt.components(separatedBy: " ")
             let cut = (1..<max(1, w.count)).map { k in [w[..<k].joined(separator: " "), w[k...].joined(separator: " ")] }
-                .min { ($0.map(wid).max() ?? 0) < ($1.map(wid).max() ?? 0) }
-            if let cut = cut, (cut.map(wid).max() ?? 0) <= maxW { lines = cut }
-            else { lines = Rules.wrapText(txt, max: Double(maxW)) { Double(wid($0)) } }
+                .min { ($0.map(wide).max() ?? 0) < ($1.map(wide).max() ?? 0) }
+            if let cut = cut, (cut.map(wide).max() ?? 0) <= maxW { lines = cut }
+            else { lines = Rules.wrapText(txt, max: Double(maxW)) { Double(wide($0)) } }
         }
         let f = font(), lh = size * 1.28
         let shadow = NSShadow()
@@ -371,7 +407,7 @@ enum Reel {
         var lastPct = -1
         var clips: [SoundClip] = []   // 영상 장면의 소리 구간 (영상 다 만든 뒤 합침)
 
-        func put(_ i: Int, _ src: CGImage?, _ isVideo: Bool, _ t: Double, _ sec: Double) async throws {
+        func put(_ i: Int, _ src: CGImage?, _ isVideo: Bool, _ t: Double, _ sec: Double, _ cx: Double?) async throws {
             var pb: CVPixelBuffer? = nil
             guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pb) == kCVReturnSuccess, let buf = pb else { throw ReelFail() }
             CVPixelBufferLockBaseAddress(buf, [])
@@ -382,7 +418,7 @@ enum Reel {
             ctx.translateBy(x: 0, y: CGFloat(ph)); ctx.scaleBy(x: 1, y: -1)       // UIKit 좌표로
             ctx.scaleBy(x: zoom, y: zoom)                                            // 720×1280 좌표 → 실제 크기
             autoreleasepool {
-                UIGraphicsPushContext(ctx); Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec); UIGraphicsPopContext()
+                UIGraphicsPushContext(ctx); Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec, cx: cx); UIGraphicsPopContext()
             }
             CVPixelBufferUnlockBaseAddress(buf, [])
             while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 5_000_000) }
@@ -395,23 +431,27 @@ enum Reel {
 
         do {
             var lastSrc: CGImage? = nil   // 마지막 장면 그림 (정보 카드 배경, 영상이면 마지막 프레임)
+            var lastCx: Double? = nil     // 그 장면의 주인공 위치 (정보 카드도 같은 곳)
             for (i, b) in d.blocks.enumerated() {
                 let sec = secOf(b), n = counts[i]
                 var m: MediaItem? = nil
                 if let no = b.media, no >= 1, no <= sources.count { m = sources[no - 1] }
                 if let m = m, m.kind == "영상" {
                     let at: Double = Double(frame) / 30
-                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: b.start ?? 0, side: big ? 1920 : 1280, put: put)
+                    let r = try await videoScene(m, scene: i, frames: n, sec: sec, start: b.start ?? 0, near: b.x, rate: i == d.blocks.count - 1 ? Rules.SLOW : 1, whole: b.whole == true, side: big ? 1920 : 1280, put: put)
                     lastSrc = r.last
-                    clips.append(SoundClip(url: Disk.url(m.file), from: r.start, len: Double(n) / 30, at: at))
+                    lastCx = r.cx
+                    clips.append(SoundClip(url: Disk.url(m.file), from: r.start, len: Double(n) / 30, at: at, rate: i == d.blocks.count - 1 ? Rules.SLOW : 1))
                 } else {
                     var src: CGImage? = nil
                     if let m = m { src = await MediaTools.cgImage(m, maxSide: 1920) }   // 사진은 한 번만 읽음
-                    for k in 0..<n { try await put(i, src, false, Double(k) / 30, sec) }
+                    let cx = aimSee(src, near: b.x)
+                    for k in 0..<n { try await put(i, src, false, Double(k) / 30, sec, cx) }
                     lastSrc = src
+                    lastCx = cx
                 }
             }
-            for k in 0..<cardN { try await put(d.blocks.count, lastSrc, false, Double(k) / 30, Rules.CARD_SEC) }
+            for k in 0..<cardN { try await put(d.blocks.count, lastSrc, false, Double(k) / 30, Rules.CARD_SEC, lastCx) }
         } catch {
             if writer.status == .writing { writer.cancelWriting() }
             throw error
@@ -427,7 +467,7 @@ enum Reel {
         return url
     }
 
-    struct SoundClip { let url: URL; let from: Double; let len: Double; let at: Double }
+    struct SoundClip { let url: URL; let from: Double; let len: Double; let at: Double; var rate: Double = 1 }   // rate 0.7 = 마지막 컷처럼 화면을 느리게 하면 소리도 같이 늘림
 
     // 영상만 있는 MP4 에 각 영상 장면의 소리 [from, from+len] 를 장면 시작 시각(at)에 넣어 새 파일로 (R-02 현장음).
     // music 이 있으면 영상 길이만큼 반복해 깔고 볼륨(현장음 있으면 0.25, 사진만이면 0.8, 처음 0.2초 커짐·마지막 1.2초 작아짐, 웹 recordReel).
@@ -446,12 +486,18 @@ enum Reel {
                 let a = AVURLAsset(url: c.url)
                 guard let at = try? await a.loadTracks(withMediaType: .audio).first,
                       let d = try? await a.load(.duration) else { continue }
-                let len = min(c.len, CMTimeGetSeconds(d) - c.from)
+                let len = min(c.len * c.rate, CMTimeGetSeconds(d) - c.from)   // 원본에서 가져올 길이 (느린 장면은 len×0.7)
                 guard len > 0.05 else { continue }
                 let pos = CMTime(seconds: c.at, preferredTimescale: 600)
                 if pos > end { ca.insertEmptyTimeRange(CMTimeRange(start: end, end: pos)); end = pos }   // 사진 장면은 무음
                 let range = CMTimeRange(start: CMTime(seconds: c.from, preferredTimescale: 600), duration: CMTime(seconds: len, preferredTimescale: 600))
-                if (try? ca.insertTimeRange(range, of: at, at: end)) != nil { end = end + range.duration }
+                if (try? ca.insertTimeRange(range, of: at, at: end)) != nil {
+                    if c.rate < 1 {   // 화면과 같이 늘림 (웹은 playbackRate 로 소리도 느려짐)
+                        let to = CMTime(seconds: len / c.rate, preferredTimescale: 600)
+                        ca.scaleTimeRange(CMTimeRange(start: end, duration: range.duration), toDuration: to)
+                        end = end + to
+                    } else { end = end + range.duration }
+                }
             }
             if end == .zero { comp.removeTrack(ca) }   // 현장음을 하나도 못 넣었으면 빈 트랙은 빼기
         }
@@ -490,13 +536,15 @@ enum Reel {
         guard end > .zero || mix != nil else { return nil }
         let out = Disk.tempURL("sound.mp4")
         // 소리 형식이 섞여 통과가 안 되면 다시 인코딩. 음악이 있으면 두 소리를 하나로 섞고 볼륨을 적용해야 해서 처음부터 다시 인코딩
-        let presets: [String] = mix == nil ? [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] : [AVAssetExportPresetHighestQuality]
+        let slow = clips.contains { $0.rate < 1 }   // 늘린 소리는 다시 인코딩해야 적용됨
+        let presets: [String] = mix == nil && !slow ? [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] : [AVAssetExportPresetHighestQuality]
         for preset in presets {
             guard let ex = AVAssetExportSession(asset: comp, presetName: preset) else { continue }
             try? FileManager.default.removeItem(at: out)
             ex.outputURL = out
             ex.outputFileType = .mp4
             ex.audioMix = mix
+            ex.audioTimePitchAlgorithm = .spectral   // 늘려도 음높이 그대로
             ex.timeRange = CMTimeRange(start: .zero, duration: vDur)
             await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in ex.exportAsynchronously { k.resume() } }
             if ex.status == .completed { return out }
@@ -507,8 +555,8 @@ enum Reel {
     // 영상 장면: 30fps 로 한 장씩 뽑아 그대로 쓴다 (3.6 B-06: 예전엔 15fps 로 뽑아 두 번씩 써서 끊겨 보였음).
     // start 초부터 (R-03, 웹 currentTime = max(0, min(start, duration - sec))). 영상이 장면보다 짧으면 마지막 프레임 유지 (설계 §8).
     // 마지막으로 쓴 그림과 실제 시작 초를 돌려줌 (현장음을 같은 구간에서 가져오게)
-    private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double, start: Double, side: CGFloat,
-                                   put: (Int, CGImage?, Bool, Double, Double) async throws -> Void) async throws -> (last: CGImage?, start: Double) {
+    private static func videoScene(_ m: MediaItem, scene i: Int, frames n: Int, sec: Double, start: Double, near: Double?, rate: Double, whole: Bool, side: CGFloat,
+                                   put: (Int, CGImage?, Bool, Double, Double, Double?) async throws -> Void) async throws -> (last: CGImage?, start: Double, cx: Double?) {
         let asset = AVURLAsset(url: Disk.url(m.file))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
@@ -519,9 +567,37 @@ enum Reel {
         let st: Double = dur.isFinite ? max(0, min(start.isFinite ? start : 0, dur - sec)) : 0
         var times: [CMTime] = []
         for j in 0..<n {
-            let t = st + Double(j) / 30
+            let t = st + Double(j) / 30 * rate   // 마지막 영상 컷은 0.7배 느리게: 원본 시각 = 시작 + 출력 시각×0.7
             if dur.isFinite && t < dur { times.append(CMTime(seconds: t, preferredTimescale: 600)) }
         }
+        // 녹화 전에 시작~끝을 0.2초마다 미리 보고 주인공 위치 목록을 만든다 (웹 aimFind)
+        let look = AVAssetImageGenerator(asset: asset)
+        look.appliesPreferredTrackTransform = true
+        look.maximumSize = CGSize(width: 160, height: 160)
+        look.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 20)
+        look.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 20)
+        var marks: [CMTime] = []
+        var tt: Double = 0
+        while tt <= sec * rate + 0.01 { marks.append(CMTime(seconds: min(st + tt, max(0, dur - 0.01)), preferredTimescale: 600)); tt += Aim.dt }
+        var seen: [Double?] = []
+        // 세로 영상(폰 기본)·메뉴판 장면은 화면에 다 들어가 따라갈 필요가 없으니 미리 보지 않는다 (웹 aimFind 의 frac < .95)
+        var wideVideo = true
+        if let vt = try? await asset.loadTracks(withMediaType: .video).first,
+           let props = try? await vt.load(.naturalSize, .preferredTransform) {
+            let sz = props.0.applying(props.1)
+            let fw = abs(sz.width), fh = abs(sz.height)
+            if fw > 0 && fh > 0 && min(1, 9.0 / 16 * Double(fh) / Double(fw)) >= 0.95 { wideVideo = false }
+        }
+        if wideVideo && !whole && dur.isFinite && dur > 0 {
+            for await r in look.images(for: marks) {
+                switch r {
+                case .success(requestedTime: _, image: let img, actualTime: _): seen.append(aimSee(img, near: near))
+                case .failure: seen.append(nil)
+                }
+            }
+        }
+        let path: [Double]? = Aim.path(seen)
+        let cxAt = { (k: Int) -> Double? in path.map { Aim.now($0, t: Double(k) / 30 * rate) } }
         var last: CGImage? = nil
         var k = 0
         if !times.isEmpty {
@@ -531,16 +607,16 @@ enum Reel {
                 case .failure: break
                 }
                 if k < n {
-                    try await put(i, last, true, Double(k) / 30, sec)
+                    try await put(i, last, true, Double(k) / 30, sec, cxAt(k))
                     k += 1
                 }
             }
         }
         while k < n {
-            try await put(i, last, true, Double(k) / 30, sec)
+            try await put(i, last, true, Double(k) / 30, sec, cxAt(k))
             k += 1
         }
-        return (last, st)
+        return (last, st, cxAt(n - 1))   // 마지막으로 보인 그림의 위치 (느린 장면은 원본 0.7×sec 시점)
     }
 }
 

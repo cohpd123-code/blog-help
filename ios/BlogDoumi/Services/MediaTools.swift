@@ -47,6 +47,52 @@ enum MediaTools {
         return photo(url, maxSide: maxSide)
     }
 
+    // 릴스용 영상 장면 모음 (웹 sheet, 릴스영상고도화_V01): 4열 × 최대 16칸(16초까지 1초마다, 넘으면 ceil(길이/16)초 간격, 각 t+0.3초),
+    // 칸 왼쪽 위 검은 바탕 노란 'N초', JPEG 0.8. 가로 영상 칸 폭 256, 세로 144. lo = 짧은 변 720 미만
+    static func sheet(_ url: URL) async -> (b64: String, dur: Double, lo: Bool)? {
+        let asset = AVURLAsset(url: url)
+        guard let dur: Double = (try? await asset.load(.duration)).map({ CMTimeGetSeconds($0) }), dur.isFinite, dur > 0.3,
+              let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let props = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let r = CGRect(origin: .zero, size: props.0).applying(props.1)
+        let vw: Double = abs(r.width), vh: Double = abs(r.height)
+        guard vw > 0, vh > 0 else { return nil }
+        let step: Double = max(1, ceil(dur / 16))
+        var ts: [Double] = []
+        var t: Double = 0
+        while t < dur - 0.3 && ts.count < 16 { ts.append(min(t + 0.3, dur - 0.1)); t += step }
+        let cw: Double = vw >= vh ? 256 : 144
+        let chr: Double = (cw * vh / vw).rounded()
+        let ch: Double = chr > 0 ? chr : 144
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: cw * 2, height: ch * 2)
+        gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10)
+        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+        var imgs: [CGImage?] = []
+        for await res in gen.images(for: ts.map { CMTime(seconds: $0, preferredTimescale: 600) }) {
+            switch res {
+            case .success(requestedTime: _, image: let img, actualTime: _): imgs.append(img)
+            case .failure: imgs.append(nil)
+            }
+        }
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let rows: Int = (ts.count + 3) / 4
+        let pic = UIGraphicsImageRenderer(size: CGSize(width: 4 * cw, height: Double(rows) * ch), format: fmt).image { c in
+            for (k, s) in ts.enumerated() {
+                let x: Double = Double(k % 4) * cw, y: Double = Double(k / 4) * ch
+                if k < imgs.count, let img = imgs[k] { UIImage(cgImage: img).draw(in: CGRect(x: x, y: y, width: cw, height: ch)) }
+                UIColor.black.setFill()
+                c.fill(CGRect(x: x, y: y, width: 46, height: 24))
+                NSAttributedString(string: "\(Int(s))초", attributes: [.font: UIFont.boldSystemFont(ofSize: 18), .foregroundColor: UIColor.yellow])
+                    .draw(at: CGPoint(x: x + 4, y: y + 2))
+            }
+        }
+        guard let data = pic.jpegData(compressionQuality: 0.8) else { return nil }
+        return (data.base64EncodedString(), (dur * 10).rounded() / 10, min(vw, vh) < 720)
+    }
+
     // 영상 한 장면. at 이 nil 이면 min(2초, 길이/2)
     static func videoFrame(_ url: URL, at sec: Double?, maxSide: CGFloat) async -> CGImage? {
         let asset = AVURLAsset(url: url)
