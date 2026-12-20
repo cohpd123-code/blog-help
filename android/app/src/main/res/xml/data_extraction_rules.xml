@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 12+ 백업 규칙. allowBackup="false" 여도 새 폰으로 옮기기(device-transfer)는 돌아서 따로 막는다 -->
+<data-extraction-rules>
+    <!-- 구글 클라우드 백업: 아무것도 올리지 않는다 -->
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <!-- 새 폰으로 옮기기: 로그인 표·인스타 토큰·서버 쿠키가 든 설정 파일(Repo.prefsOf "blogdoumi")은 빼고 -->
+    <device-transfer>
+        <exclude domain="sharedpref" path="blogdoumi.xml" />
+    </device-transfer>
+</data-extraction-rules>

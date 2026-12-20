@@ -1,0 +1,15 @@
+# 빌드 결과물·캐시
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+build.log
+captures/
+# 이 PC 전용·비밀 (절대 넣지 않음)
+local.properties
+keystore.properties
+*.jks
+*.keystore
+# 회사 SSL 검사 인증서 (debug 빌드에만 쓰임, 파일은 PC 에 그대로 둠)
+app/src/debug/res/raw/corp_ca.pem

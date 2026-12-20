@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- direct 빌드: 백업 공유 + 앱 안 업데이트로 받은 APK -->
+<paths>
+    <cache-path name="share" path="share/" />
+    <cache-path name="update" path="update/" />
+</paths>

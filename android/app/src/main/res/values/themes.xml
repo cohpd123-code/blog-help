@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 켜지는 순간 바탕색. 앱은 기본 밝은 화면(다크모드는 앱 안 ⋮ 메뉴로만 켬)이라 밤 테마 없음 -->
+<resources>
+    <style name="Theme.Mok" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F3F4F1</item>
+    </style>
+</resources>

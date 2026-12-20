@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘 '먹놀키' (원본: 블로그 자동화/작업함/아이콘/MNK, 만들기.py). 폰마다 원·둥근 사각형으로 잘라도 글자가 안 잘리게 가운데에 둠 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

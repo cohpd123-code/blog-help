@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- debug 빌드에만: 회사망 SSL 검사 장비 인증서를 이 앱이 믿게 한다 (회사 와이파이·에뮬레이터에서 서버 호출용) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

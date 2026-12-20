@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- direct 빌드에만: 앱 안 업데이트로 받은 APK 의 설치 화면을 열 권한 (플레이 빌드에는 없음) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>
