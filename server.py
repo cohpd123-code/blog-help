@@ -69,6 +69,7 @@ MODELS += _names("mistral", ["mistral-medium-latest"]) + _names("openrouter", OR
 TEXT_MODELS += _names("groq", ["openai/gpt-oss-120b"]) + _names("mistral", ["mistral-small-latest", "mistral-medium-latest"]) + _names("openrouter", OR_FREE)
 BLOG = [m for m in MODELS if m not in LITE]   # 블로그는 글 잘 쓰는 모델만 (가벼운 모델은 짧게 써서, 평가 V02 1단계). 예비 AI 는 뒤에 그대로
 models_for = lambda kind: TEXT_MODELS if kind == "reels" else BLOG
+SEES = [m for m in TEXT_MODELS if not m.startswith("groq:")]   # 사진을 보내는 릴스 초안: 사진 못 읽는 Groq 로는 사진을 보내지 않는다 (평가 V03 P0-7)
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
 MIN_APP = {"android": 20, "ios": 13}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (4.5 = 안드로이드 20·아이폰 13: 예전 앱이 영상 사본 표시 vr 을 지움)
 PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -159,7 +160,7 @@ def tag(draft, ai, warns=None):
     m, v = ai.get("_m", ""), ai.get("_v", "")
     draft["model"] = m if not v or v in m else f"{m} → {v}"
     if warns is not None and draft.get("kind") != "reels" and (":" in m or m in LITE):   # 예비 AI(곳:모델)나 가벼운 모델
-        warns.append("지금 글 잘 쓰는 제미나이가 쉬고 있어 예비 AI 로 썼어요. 짧거나 덜 자세할 수 있어요 (무료 한도가 풀리는 오후 5시 뒤 새로 만들면 더 나아요)")
+        warns.append(SPARE + " 예비 AI 로 썼어요. 짧거나 덜 자세할 수 있어요 (무료 한도가 풀리는 오후 5시 뒤 새로 만들면 더 나아요)")
     return draft
 
 
@@ -276,12 +277,12 @@ def do_draft(info, media):
     print(f"사진·영상 {len(media)}개를 보고 {'릴스를 구성하는' if reel else '글을 쓰는'} 중이에요")
     t0 = time.time()
     vids = reel and any(m.get("dur") for m in meta)   # 영상 장면 모음은 글 잘 쓰는 모델이 더 잘 읽는다 (릴스 회의 2026-12-20)
-    ai = ask_ai(parts, MODELS if vids else TEXT_MODELS if reel else BLOG)
+    ai = ask_ai(parts, MODELS if vids else SEES if reel else BLOG)
     draft = bd.assemble(ai, info, meta)
     warns = bd.check(draft, info)
+    tag(draft, ai, warns)   # 예비 AI 알림을 먼저 붙여야 자동 고친 글에도 남는다 (평가 V03)
     took = time.time() - t0
     fixed = auto_fix(info, draft, warns) if took < AUTO_FIX_WITHIN else None
-    tag(draft, ai, warns)
     print(f"걸린 시간: 초안 {took:.0f}초 + 자동 고치기 {time.time() - t0 - took:.0f}초 · 모델 {draft['model']}{' / ' + fixed[0]['model'] if fixed else ''}", file=sys.__stdout__, flush=True)   # 서버 기록에만 (화면 진행 안내는 그대로)
     if fixed:   # 첫 초안은 [되돌리기]로 볼 수 있게 같이 보낸다
         return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2], **({"filled": filled} if filled else {})}
@@ -301,7 +302,7 @@ def live_models(models=MODELS):
 def auto_fix(info, draft, warns):
     """경고 중 버튼으로 고칠 수 있는 것(키워드·자막·표현)을 AI 가 한 번 자동으로 고친다. 나아졌을 때만 쓴다."""
     reqs = [m.group(1) for w in warns if (m := ASK.search(w)) and not any(x in m.group(1) for x in NO_AUTO)]
-    if not reqs:
+    if not reqs and draft.get("kind") == "reels":   # 블로그는 경고가 없어도 '지어내지 말기'를 한 번 돌린다 (낱말 목록 밖 지어냄, 평가 V02 약속·V03 P0-5)
         return None
     if len(live_models(models_for(draft.get("kind")))) <= 2:   # 무료 한도가 거의 찼으면 다음 초안 몫을 남긴다 (PRD F-03)
         print("남은 무료 한도가 적어 자동 고치기는 건너뛰었어요")
@@ -314,8 +315,15 @@ def auto_fix(info, draft, warns):
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
     new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
-    new_w = bd.check(new, info)
-    return (new, new_w, len(warns) - len(new_w)) if len(new_w) < len(warns) else None
+    new_w = bd.check(new, info) + [w for w in warns if w.startswith(SPARE)]   # 예비 AI 가 쓴 글이라는 알림은 고친 뒤에도 남긴다
+    if made(new_w) > made(warns) or (made(new_w) == made(warns) and len(rest(new_w)) > len(rest(warns))):
+        return None   # 지어낸 말이 줄었으면 받고(짧아졌다는 경고는 따지지 않음), 같으면 다른 경고가 늘지 않았을 때만
+    return new, new_w, max(0, len(warns) - len(new_w))
+
+
+SPARE = "지금 글 잘 쓰는 제미나이가 쉬고 있어"
+made = lambda ws: sum(len(m.group(1).split("·")) for w in ws if (m := re.match(r"'([^']+)' 은 작성자가 말하지 않은", w)))   # 지어낸 낱말 수
+rest = lambda ws: [w for w in ws if "작성자가 말하지 않은" not in w and "짧은 편" not in w]
 
 
 def do_revise(info, draft, req):
@@ -644,7 +652,7 @@ def body(*need):
     ok = isinstance(j, dict) and isinstance(j.get("info", {}), dict)
     if ok and "draft" in need:
         d = j.get("draft")
-        ok = isinstance(d, dict) and isinstance(d.get("blocks"), list) and isinstance(d.get("media"), list)
+        ok = isinstance(d, dict) and isinstance(d.get("blocks"), list) and isinstance(d.get("media"), list) and all(isinstance(b, dict) for b in d["blocks"])
     if ok and "media" in need:
         ok = isinstance(j.get("media", []), list) and all(isinstance(m, dict) for m in j.get("media", []))
     if not ok:
@@ -736,7 +744,7 @@ def login():
             del fails[k]
     if len(fails.get(ip, [])) >= 10 or sum(map(len, fails.values())) >= FAIL_ALL:
         return jsonify(error="비밀번호를 여러 번 틀렸어요. 10분 뒤 다시 해 주세요."), 429
-    pw = str((request.get_json(silent=True) or {}).get("password", ""))
+    pw = str(body().get("password", ""))
     if not PASSWORD or hmac.compare_digest(pw.encode(), PASSWORD.encode()):
         session.permanent = True
         session["ok"] = TAG
@@ -814,7 +822,7 @@ def api_check():
 
 @app.post("/api/ig/me")
 def api_ig_me():
-    j = request.get_json() or {}
+    j = body()   # 배열 등 엉뚱한 모양이면 400 (평가 V03: 예전엔 500)
     token = str(j.get("token", "")).strip()
     if len(token) < 20:
         return jsonify(error="토큰을 붙여넣어 주세요"), 400
@@ -854,7 +862,7 @@ def api_ig_reel():
 @app.post("/api/ig/check")
 def api_ig_check():
     """[올라갔는지 확인]: 최근 게시물 중 같은 캡션이 있으면 그 주소 (B-05)."""
-    j = request.get_json() or {}
+    j = body()   # 배열 등 엉뚱한 모양이면 400 (평가 V03: 예전엔 500)
     token, caption = str(j.get("token", "")).strip(), str(j.get("caption", "")).strip()
     if len(token) < 20 or not caption:
         return jsonify(error="인스타 연결과 캡션이 필요해요"), 400
@@ -871,8 +879,8 @@ INSIGHTS = ("views", "reach", "saved", "shares", "ig_reels_avg_watch_time")   # 
 @app.post("/api/ig/insights")
 def api_ig_insights():
     """올린 릴스 성과 (R-04). 토큰을 만들 때 인사이트 권한(IG 토큰은 instagram_business_manage_insights, EAA 토큰은 구성에 instagram_manage_insights)을 체크해야 나온다."""
-    j = request.get_json() or {}
-    token, ids = str(j.get("token", "")).strip(), [str(x) for x in (j.get("ids") or [])][:20]
+    j = body()   # 배열 등 엉뚱한 모양이면 400 (평가 V03: 예전엔 500)
+    token, ids = str(j.get("token", "")).strip(), [str(x) for x in (j.get("ids") if isinstance(j.get("ids"), list) else [])][:20]
     if len(token) < 20 or not all(re.fullmatch(r"\d{1,30}|[A-Za-z0-9_]{1,40}", x) for x in ids):
         return jsonify(error="인스타 연결이 필요해요"), 400
     out = {}
@@ -977,7 +985,7 @@ REPORT_WHY = {"불쾌하거나 위험한 내용", "사실과 다른 내용", "�
 
 @app.post("/api/report")
 def api_report():   # 앱의 [AI 글 신고] (스토어 'AI 생성 콘텐츠' 정책). 서버 기록에만 남긴다 — 무료 서버는 디스크가 사라져서.
-    d = request.get_json(silent=True) or {}
+    d = body()
     why, kind = str(d.get("reason", "")), str(d.get("kind", ""))
     if why not in REPORT_WHY or kind not in ("blog", "reels"):
         return jsonify(error="신고 이유를 골라 주세요"), 400

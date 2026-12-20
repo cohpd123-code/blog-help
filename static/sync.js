@@ -154,17 +154,29 @@ function sync(full) {
 async function syncMonthly() {   // 기기 저장(읽기·쓰기·표시)은 app.js 의 ML 이 맡는다 (이 파일은 기기 저장소를 직접 쓰지 않음)
   try {
     const was = ML.uid(), other = was && was !== runUid;   // 다른 계정이 쓰던 기기면 그 숫자를 이 계정에 올리지 않고 이 계정 것으로 바꾼다 (보안 점검 원칙)
-    if (other) { ML.undirty(); ML.put({}); }
-    const mine = ML.get(), stamp = ML.dirty();
+    if (other) { ML.undirty(); ML.put({}); ML.base(null); }
+    let mine = ML.get(), base = ML.base();
+    const stamp = ML.dirty();
     if (stamp || !was && Object.keys(mine).length) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
-      const out = await rpc('push_kv', { p_key: 'monthly', p_data: monthlyClean(mine) }); alive();
-      if (ML.dirty() === stamp) { ML.put(monthlyMerge(ML.get(), out)); ML.undirty(); }
+      if (!base) {   // 맞춘 적이 없는 기기(처음 로그인·4.7 이전에서 올라옴): 계정 값을 먼저 받고, 계정에 비어 있는 칸만 채운다 (묵은 값이 다른 기기 숫자를 덮지 않게, 앱 세션과 맞춤)
+        const [row] = await sb(`/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.${runUid}`); alive();
+        base = monthlyClean(row?.data || {}); mine = monthlyMerge(mine, base);
+      }
+      const out = await rpc('push_kv', { p_key: 'monthly', p_data: monthlyDiff(mine, base) }); alive();
+      if (ML.dirty() === stamp) { ML.put(monthlyMerge(ML.get(), out)); ML.base(out); ML.undirty(); }
     } else {
       const [row] = await sb(`/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.${runUid}`); alive();
-      if (row && !ML.dirty()) ML.put(monthlyMerge(mine, row.data));
+      if (row && !ML.dirty()) { ML.put(monthlyMerge(mine, row.data)); ML.base(row.data); }
     }
     ML.uid(runUid);
   } catch (e) { if (e.status === -1) throw e; }
+}
+// 보낼 칸: 마지막으로 계정과 맞춘 값(base)과 달라진 칸만. 기기 사본 전체를 보내면 빈 칸('')이나 묵은 값이 다른 기기 숫자를 지운다 (평가 V03 P0-4).
+// 있던 값을 지운 칸만 ''로 보낸다 (처음부터 비어 있던 칸은 보내지 않음)
+function monthlyDiff(mine, base) {
+  const m = monthlyClean(mine), b = monthlyClean(base), out = {};
+  for (const [ym, v] of Object.entries(m)) for (const [f, x] of Object.entries(v)) if (x !== (b[ym]?.[f] ?? '')) (out[ym] ||= {})[f] = x;
+  return out;
 }
 function replaceIn(local, post) { for (const k of Object.keys(local)) if (!(k in post)) delete local[k]; return Object.assign(local, post); }
 async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정한 대로). 받은 글은 save() 가 아니라 그대로 저장 — 다시 '고친 글'이 되지 않게

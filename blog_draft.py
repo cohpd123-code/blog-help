@@ -807,9 +807,15 @@ def when(info):
     return f"{y}년 {mo}월 {'방문 ' if visit else ''}기준"
 
 
-def tidy(text):
-    """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며)."""
+def tidy(text, info=None):
+    """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며). info 가 있으면 AI 가 틀리게 쓴 'YYYY년 (M월) (방문) 기준'을 방문일로 바꾼다
+    (평가 V03 P0-6: 국밥 글에 '2024년 방문 기준 가격')."""
+    if info is not None:
+        text = WHEN_RE.sub(when(info), text)
     return re.sub(r"(\d원) (이며|이고|이에요|이었어요|이었고|이라|이니|인데|으로|입니다)", r"\1\2", text)
+
+
+WHEN_RE = re.compile(r"(?:19|20)\d\d년\s?(?:\d{1,2}월\s?)?(?:방문\s?)?기준")
 
 
 def naver_map(info):
@@ -1047,7 +1053,7 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
         blocks[at:at] = [{"media": m, "text": ""} for m in range(1, n + 1) if m not in used]
     tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
     for b in blocks:
-        b["text"] = tidy(b["text"])
+        b["text"] = tidy(b["text"], info)
     blocks = [b for b in blocks if not (b["media"] is None and b["text"].startswith(INSTA_LINE))]   # 다시 조립할 때 겹치지 않게
     if (mine := insta_of(info)) and not diary_of(info):
         blocks.append({"media": None, "text": f"{INSTA_LINE}{mine}"})

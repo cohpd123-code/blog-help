@@ -434,3 +434,10 @@ assert _g["blocks"][0]["media"] == 2 and _g["blocks"][0]["x"] == .7, _g["blocks"
 _gv = [x for x in _g["blocks"] if x["media"] == 3]
 assert 8.5 in [x["start"] for x in _gv], _gv   # AI 가 빠뜨린 영상은 가운데 구간 (20초 채우기 컷이 더 붙을 수 있음)
 print("릴스 구도 점검 통과")
+
+# 평가 V03 P0-6: AI 가 틀리게 쓴 'YYYY년 (M월) (방문) 기준'은 방문일로 바뀐다
+_i = {"분야": "맛집", "유형": "체험단", "방문일": "2026-12-03"}
+assert b.tidy("2024년 방문 기준 가격이며", _i).startswith("2026년 12월 방문 기준")
+assert b.tidy("2025년 3월 기준 14,000원", _i).startswith("2026년 12월 방문 기준")
+assert b.tidy("2024년에 처음 갔어요", _i) == "2024년에 처음 갔어요"
+print("방문 연도 바로잡기 점검 통과")

@@ -483,7 +483,9 @@ function draftPane(p) {
     : `<div class="okbox">${ic('check')}검사 통과 — 표시 문구·필수 항목이 모두 들어 있어요</div>`;
   const media = d.media.map(mm => p.media.find(x => x.id === mm.file));
   const W = wide.matches;
-  if (reel) return swap + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
+  // 질문 답·느낀 점을 초안 뒤에 바꾸면 알려 준다 (사용자 2026-12-20: 고친 걸 잊고 그대로 올리기 쉬움). 사진도 바뀌었으면 다시 쓰기 안내 하나만
+  const feelBox = !p.mediaChanged && p.draftFeel != null && feeling(p) !== p.draftFeel ? `<div class="notebox">질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="feelFix">바뀐 내용 반영하기</button></div>` : '';
+  if (reel) return swap + feelBox + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
     const fig = b.media ? `<figure><span class="lbl">${kind} ${h(b.media)}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` : !m.blob ? goneBox(m) :
@@ -500,7 +502,7 @@ function draftPane(p) {
       ${b.media ? `<button class="btn small" data-act="cut" data-k="media" data-i="${i}">${ic('x')}이 ${kind} 빼기</button>` : ''}</div>` : '';
     return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="${b.text ? '문단 ' + (i + 1) : kind + ' ' + b.media} 고치기">${hd ? `<p class="hd">${h(hd)}</p>` : ''}${fig}${txt}${tools}</div>`;
   }).join('');
-  return `${swap}${p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 쓰기</button></div>` : ''}
+  return `${swap}${feelBox}${p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 쓰기</button></div>` : ''}
   ${W ? `<div class="col side">${warnBox}</div><div class="col">` : warnBox}
   <article class="paper">
     <h1>${h(d.title)}</h1>
@@ -518,7 +520,9 @@ const CARD_SEC = 2.8;   // 마지막 정보 카드 (R-03 2.2초 → 릴스영상
 const SLOW = .7;   // 마지막 영상 컷은 0.7배로 느리게 (여운, 릴스영상고도화_V01)
 // 배경 음악 (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음). 글마다 p.music, 새 글은 마지막에 고른 곡(localStorage.music)
 const MUSIC = [['', '없음'], ['lofi', '잔잔한 로파이'], ['acoustic', '경쾌한 기타'], ['beat', '신나는 비트'], ['piano', '따뜻한 피아노'], ['cafe', '카페 보사노바'], ['kids', '귀여운 우쿨렐레'], ['summer', '여름 트로피컬'], ['cinema', '감성 시네마틱']];   // 곡: tools/make_music.py (코드로 작곡, 저작권 없음)
-const musicOf = p => p.music ?? localStorage.music ?? '';
+// 한 번도 곡을 고르지 않은 글은 분야 기본곡 (사용자 결정 2026-12-20 "음악 없으면 기본곡": 사진 장면이 무음이라). '없음'을 직접 고르면 그대로 — 두 앱 Sound.defaultFor·Music.defaultFor 와 같게
+const MUSIC_AREA = { 다이빙: 'summer', 골프: 'summer', '카페·디저트': 'cafe', '아기랑 맛집': 'kids', '아이랑 갈 곳': 'kids', 육아템: 'kids', '육아 일상': 'kids', 맛집: 'acoustic', 제품: 'beat', 뷰티: 'beat' };
+const musicOf = p => p.music ?? localStorage.music ?? MUSIC_AREA[areaOf(p.info)] ?? 'lofi';
 let reelUrlNow = '';
 const reelUrl = f => { if (reelUrlNow) URL.revokeObjectURL(reelUrlNow); return reelUrlNow = URL.createObjectURL(f); };   // 확인 창을 다시 열 때 예전 주소를 풀어 메모리를 돌려준다
 let musicEl = null;
@@ -895,6 +899,9 @@ function refreshDock() {   // 입력 중에는 화면 전체를 다시 그리지
   $('#note').innerHTML = trackNote(cur);
 }
 
+// 지어낸 경험이 남은 글: 막지는 않고(실제로 겪은 일일 수 있어서) 따로 강하게 알린다 (평가 V03 토론 T3)
+const madeNote = p => { const m = (p.warns || []).map(s => s.match(/^'([^']+)' 은 작성자가 말하지 않은/)).find(Boolean);
+  return m ? `'${h(m[1])}'은 내가 말하지 않은 내용이에요 — 겪은 일이 아니면 빼 주세요.` : ''; };
 function shipDialog(p) {
   if (p.draft.kind === 'reels') return shipReels(p);
   const used = usedMedia(p.draft).map(mm => p.media.find(x => x.id === mm.file));
@@ -904,7 +911,7 @@ function shipDialog(p) {
   $('#ship').innerHTML = `<form method="dialog">
     <div class="band t-${TC[p.info.유형] || 'exp'}">네이버에 올리기</div>
     ${hard.length ? `<p class="dlg-warn">${h(hard[0].replace(/\s*—.*$/, ''))}. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요.</p>` :
-      w ? `<p class="dlg-warn">고칠 것 ${w}건이 남아 있어요. 그대로 옮겨도 되지만 먼저 고치는 걸 권해요.</p>` : ''}
+      w ? `<p class="dlg-warn">고칠 것 ${w}건이 남아 있어요. ${madeNote(p) || '그대로 옮겨도 되지만 먼저 고치는 걸 권해요.'}</p>` : ''}
     ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
     <ol class="ship">
       <li class="${p.savedPhotos ? 'did' : ''}"><b>사진 ${used.length}개 저장</b>
@@ -964,7 +971,7 @@ function shipReels(p) {
   $('#ship').innerHTML = `<form method="dialog">
     <div class="band t-ig">인스타에 올리기</div>
     ${hard.length ? `<p class="dlg-warn">${h(hard[0].replace(/\s*—.*$/, ''))}. 대가를 받은 글이면 표시 문구가 꼭 있어야 해요.</p>` :
-      w ? `<p class="dlg-warn">고칠 것 ${w}건이 남아 있어요. 그대로 옮겨도 되지만 먼저 고치는 걸 권해요.</p>` : ''}
+      w ? `<p class="dlg-warn">고칠 것 ${w}건이 남아 있어요. ${madeNote(p) || '그대로 옮겨도 되지만 먼저 고치는 걸 권해요.'}</p>` : ''}
     ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
     <ol class="ship">
       <li class="${p.savedPhotos ? 'did' : ''}"><b>릴스 영상 만들기 (약 ${secs(d)}초)</b>
@@ -1014,6 +1021,8 @@ const ML = {   // 달별 숫자 기기 저장 (sync.js syncMonthly 가 쓴다): 
   get: () => JSON.parse(localStorage.monthly || '{}'), put: o => { localStorage.monthly = JSON.stringify(o); },
   dirty: () => localStorage.monthlyDirty || null, undirty: () => localStorage.removeItem('monthlyDirty'),
   uid: v => v === undefined ? localStorage.monthlyUid || null : (localStorage.monthlyUid = v),
+  base: v => v === undefined ? (localStorage.monthlyBase ? JSON.parse(localStorage.monthlyBase) : null)   // 마지막으로 계정과 맞춘 값 (평가 V03 P0-4), 없으면 null
+    : v === null ? localStorage.removeItem('monthlyBase') : (localStorage.monthlyBase = JSON.stringify(v)),
 };
 function monthlySet(all) {   // 달별 숫자 저장 + 계정에 보낼 표시
   ML.put(all); localStorage.monthlyDirty = String(Date.now()); typeof pushSoon === 'function' && pushSoon();
@@ -1339,7 +1348,7 @@ async function reqOf(id) {
 async function startJob(p, kind, url, body) {
   p.error = '';
   try {
-    const r = await api(url, body); p.job = { id: r.job, kind, at: Date.now(), msg: '' };
+    const r = await api(url, body); p.job = { id: r.job, kind, at: Date.now(), msg: '', ...(body.info && { feel: body.info.한줄평 }) };
     const rq = { url, body, tried: false }; reqs.set(p.id, rq); store('readwrite', s => s.put(rq, reqKey(p.id)), 'kv').catch(() => {});
   }
   catch (e) { p.error = e.message; }
@@ -1394,6 +1403,7 @@ function finish(p, job, res) {
   p.draft = { ...res.draft, made, revision: job.kind === 'revise' ? (p.draft?.revision || 0) + 1 : 0, auto: res.auto || 0 };
   p.warns = res.warns; p.copied = p.copiedText = p.savedPhotos = p.titleCopied = false; p.dirty = false;
   if (job.kind === 'draft') p.mediaChanged = false;
+  if (job.feel != null) p.draftFeel = job.feel;   // 이 초안이 본 질문 답·느낀 점 (바뀌면 feelBox)
   sel = null;
   if (job.kind === 'draft' && cur === p) tab = 'draft';
   if (navigator.vibrate) navigator.vibrate(60);
@@ -1428,6 +1438,14 @@ async function makeDraft(p) {
     toast('블로그 글과 인스타 릴스를 함께 만들어요 · 목록에 글이 2개 생겨요', 5000);
   }
   startJob(p, 'draft', '/api/draft', { info: infoFor(p), media });
+}
+// [바뀐 내용 반영하기]: 바뀐 줄만 알려 그 사실이 들어간 곳만 고치게 한다 (고치기는 '요청한 부분만' 고치므로 무엇이 바뀌었는지 적어야 반영됨)
+function feelFix(p) {
+  const lines = t => (t || '').split('\n').map(x => x.trim()).filter(Boolean), was = lines(p.draftFeel), now = lines(feeling(p));
+  const add = now.filter(x => !was.includes(x)), gone = was.filter(x => !now.includes(x));
+  const say = (k, xs) => xs.length ? `\n[${k}]\n${xs.join('\n')}` : '';
+  startJob(p, 'revise', '/api/revise', { info: infoFor(p), draft: p.draft,
+    request: `작성자가 질문 답·느낀 점을 바꿨어. 바뀐 사실이 들어가야 할 ${p.draft.kind === 'reels' ? '장면 자막·캡션' : '문단'}만 고치고 나머지는 그대로 둬. 예전 내용은 이제 맞지 않으니 글에서 지금 내용으로 바꾸거나 빼 줘.${say('지금 내용', add)}${say('예전 내용', gone)}` });
 }
 const ask = (p, q) => q.trim() && (learnStyle(p, q.trim()), true) && startJob(p, 'revise', '/api/revise', { info: infoFor(p), draft: p.draft, request: q.trim() });
 const guide = (p, text) => text.trim().length >= 10 ? startJob(p, 'guide', '/api/guide', { text }) : toast('가이드 글을 먼저 복사해 주세요', 4000);
@@ -1483,7 +1501,8 @@ document.addEventListener('click', async e => {
     ([...q.querySelectorAll('input')].find(x => !x.value) || q.querySelector('input'))?.focus({ preventScroll: true });
   }
   else if (act === 'feel') { const f = $('#feel'); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.querySelector('input')?.focus({ preventScroll: true }); }
-  else if (act === 'draft' || act === 'redraft') makeDraft(p);   // 다시 쓰기 전 초안은 [되돌리기]로 살릴 수 있다
+  else if (act === 'draft' || act === 'redraft') makeDraft(p);
+  else if (act === 'feelFix') feelFix(p);   // 다시 쓰기 전 초안은 [되돌리기]로 살릴 수 있다
   else if (act === 'pasteGuide') {
     try { const t = await navigator.clipboard.readText(); $('[data-guide]').value = t; guide(p, t); }
     catch { toast('붙여넣기가 막혔어요. 아래 칸을 길게 눌러 붙여넣어 주세요', 5000); $('[data-guide]')?.focus(); }

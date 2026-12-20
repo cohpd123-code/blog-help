@@ -68,7 +68,9 @@ assert "장면 이미지 없음" in calls[-2][3]["text"], "영상 장면이 없�
 assert "[수정 요청]" in calls[-1][0]["text"] and "판교맛집 넣어 줘" in calls[-1][0]["text"], "버튼으로 고칠 수 있는 경고는 자동으로 한 번 고침"
 assert r["result"]["auto"] >= 1 and not any("판교맛집" in w for w in r["result"]["warns"]), "자동 고친 결과가 최종 초안"
 # 더 길게는 자동으로 하지 않는다 (작성자가 내용을 더 줘야 함)
-assert server.auto_fix(info, d, ["본문이 짧아요 — 느낀 점을 더 적거나 '더 길게 써 줘'라고 요청"]) is None
+bd_made = server.bd.NO_MADEUP; _n = len(calls); server.auto_fix(info, d, ["본문이 짧아요 — 느낀 점을 더 적거나 '더 길게 써 줘'라고 요청"])
+assert all("더 길게" not in str(x) for x in calls[_n:]), "더 길게는 자동 고치기 요청에 넣지 않음"
+assert not calls[_n:] or bd_made in str(calls[-1]), "경고가 없어도 블로그는 '지어내지 말기'만 한 번 (평가 V03 P0-5)"
 assert "지난 글에서 요청했던 방향" in server.bd.build_prompt({**info, "말투": "더 담백하게"}, [{"kind": "사진"}]), "내 말투가 초안 지시에 들어감"
 assert c.post("/share-target").headers["Location"].endswith("/?share=nosw"), "서비스워커 없을 때 공유는 안내로"
 assert c.get("/sw.js").status_code == 200
@@ -111,6 +113,7 @@ assert c.get("/api/job/없는번호").status_code == 404
 assert wait(c.post("/api/draft", json={"info": info, "media": []}).get_json()["job"])["error"] == "사진을 먼저 골라 주세요"
 
 # 붐비면 다음 모델로 (아래 라우터 점검은 모델 호출 수를 세므로 자동 고치기가 끼지 않게 키워드 경고를 없앤다)
+server.AUTO_FIX_WITHIN = -1   # 블로그는 경고가 없어도 '지어내지 말기'를 한 번 돌리므로(평가 V03) 라우터 점검에서는 끈다
 info = {k: v for k, v in info.items() if k != "필수키워드"}
 tried = []
 def busy_first(key, model, parts, wait=60, tries=5, **_):
@@ -332,7 +335,7 @@ _ask = server.ask_ai
 server.ask_ai = lambda parts, models=server.MODELS, **kw: (_seen.append(models), _ask(parts, models, **kw))[1]
 server.do_draft({"채널": "인스타", "유형": "내돈내산", "분야": "맛집", "대상": "견본"}, [{"name": "a", "kind": "사진", "b64": ""}])
 server.ask_ai = _ask
-assert _seen[0] is server.TEXT_MODELS, "릴스 초안은 가벼운 모델 먼저"
+assert _seen[0] is server.SEES, "릴스 초안은 가벼운 모델 먼저 (사진 못 읽는 Groq 는 뺌)"
 
 # 내 말투 배우기: 짧으면 거절, 길면 말투 한 줄 (빈칸 정리)
 assert c.post("/api/mystyle", json={"text": "짧은 글"}).status_code == 400
@@ -446,3 +449,13 @@ assert _r.status_code == 200 and _r.data == b"mp4" and _r.mimetype == "video/mp4
 assert _b.get("/api/media/shrunk/" + _n).status_code == 404   # 두 번째는 없음
 assert _b.post("/api/media/shrink", data={}).status_code == 400
 print("영상 사본 점검 통과")
+
+# 평가 V03 P0 (2026-12-20): 엉뚱한 모양 400 · 사진 릴스에 Groq 없음 · 자동 고치기는 지어낸 말이 줄었을 때 받음
+for _u in ("/api/ig/me", "/api/ig/check", "/api/ig/insights", "/api/report", "/api/login"):
+    assert _b.post(_u, json=[1]).status_code == 400, _u
+assert _b.post("/api/check", json={"info": {}, "draft": {"blocks": [1], "media": []}}).status_code == 400
+assert not any(m.startswith("groq:") for m in server.SEES)
+_old = ["'웨이팅·고소' 은 작성자가 말하지 않은 내용이에요 — 'x'라고 요청", "a"]
+assert server.made(_old) == 2 and server.rest(_old) == ["a"]
+assert server.rest(["글이 공백 제외 700자로 짧은 편이에요", "b"]) == ["b"], "짧다는 경고는 받는 기준에서 뺀다"
+print("평가 V03 P0 서버 점검 통과")
