@@ -1,0 +1,419 @@
+"""웹 서버 자가 점검: py test_server.py → 마지막 줄 '서버 점검 통과'. 진짜 제미나이는 부르지 않는다."""
+import os
+import time
+
+os.environ["APP_PASSWORD"] = "pw1234"
+os.environ["GEMINI_API_KEY"] = "fake"
+import server  # noqa: E402
+
+calls = []
+
+
+def fake_gemini(key, model, parts, wait=60, tries=5, **_):
+    calls.append(parts)
+    text = parts[0]["text"]
+    if "체험단·리뷰 캠페인 화면" in text:
+        return {"플랫폼": "레뷰", "분야": "맛집", "대상": "OO파스타", "필수키워드": "판교맛집", "최소사진수": "10",
+                "마감일": "12월 31일까지", "키워드횟수": "3", "영상필수": "예", "소개": "수제 크림파스타가 대표 메뉴"}
+    if "[수정 요청]" in text:
+        return {"title": "판교맛집 OO파스타 후기", "blocks": [{"media": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
+    print("제미나이가 붐벼서 60초 기다렸다가 다시 시도해요 (1/4)")
+    return {"title": "OO파스타 후기", "blocks": [{"media": 1, "text": "크림파스타가 진했어요"}, {"media": None, "text": "총평"}],
+            "hashtags": ["#파스타"]}
+
+
+server.bd.call_gemini = fake_gemini
+c = server.app.test_client()
+
+
+def wait(jid):
+    for _ in range(50):
+        r = c.get(f"/api/job/{jid}").get_json()
+        if r["status"] != "run":
+            return r
+        time.sleep(0.05)
+    raise AssertionError("작업이 끝나지 않음")
+
+
+# 잠금
+assert c.get("/").status_code == 200, "첫 화면은 누구나 열림 (로그인 창이 그 안에 있음)"
+_r = c.get("/")
+assert "script-src 'self'" in _r.headers["Content-Security-Policy"] and b"<script>" not in _r.data and c.get("/static/app.js").status_code == 200, "S-01 보안 정책"
+assert c.get("/static/rules.js").status_code == 200 and _r.data.index(b"/static/rules.js") < _r.data.index(b"/static/app.js"), "공통 규칙 rules.js 를 app.js 보다 먼저"
+assert all(c.get(f"/static/music/{m}.m4a").status_code == 200 for m in ("lofi", "acoustic", "beat", "piano")), "배경 음악 4곡"
+assert b"localStorage.igToken" not in c.get("/static/app.js").data.replace(b"localStorage.getItem('igToken')", b""), "토큰은 IndexedDB 에"
+assert c.get("/api/me").status_code == 401
+assert c.post("/api/login", json={"password": "틀림"}).status_code == 401
+server.fails.clear()
+assert c.post("/api/login", json={"password": "pw1234"}).get_json()["ok"]
+me = c.get("/api/me").get_json()
+assert {k: me[k] for k in ("ok", "key", "naver")} == {"ok": True, "key": True, "naver": bool(server.NAVER_ID and server.NAVER_SECRET)}
+assert me["minApp"] == server.MIN_APP and me["ai"]["total"] == len(server.MODELS) and "gemini-3.6-flash" not in server.MODELS   # F-02·F-03
+
+info = {"유형": "체험단", "플랫폼": "레뷰", "제공받은것": "2인 식사권", "필수키워드": "판교맛집",
+        "필수해시태그": "#판교맛집", "한줄평": "맛있었어요."}
+media = [{"name": "id1", "kind": "사진", "b64": "AAAA"}, {"name": "id2", "kind": "영상", "b64": None}]
+
+# 초안
+r = wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])
+assert r["status"] == "done", r
+d = r["result"]["first"]   # 자동 고치기 전 첫 초안 (화면의 [되돌리기])
+assert d["notice"][0].startswith("[협찬] 본 포스팅은 레뷰 체험단을 통해 2인 식사권을"), d["notice"]
+assert d["hashtags"][0] == "#판교맛집", "필수 해시태그가 맨 앞"
+assert [b["media"] for b in d["blocks"]] == [1, 2, None], "AI 가 빠뜨린 영상은 마지막 사진 다음에 붙음"
+assert d["media"][0]["file"] == "id1", "사진 이름 = 기기 보관함 id (순서를 바꿔도 사진을 찾을 수 있게)"
+assert any("판교맛집" in w for w in r["result"]["firstWarns"]), "필수 키워드 경고"
+assert "'판교맛집 넣어 줘'라고 요청" in " ".join(r["result"]["firstWarns"]), "화면이 한 번에 고치기 버튼을 만들 수 있는 모양"
+assert "장면 이미지 없음" in calls[-2][3]["text"], "영상 장면이 없으면 AI 에 알려 줌"
+assert "[수정 요청]" in calls[-1][0]["text"] and "판교맛집 넣어 줘" in calls[-1][0]["text"], "버튼으로 고칠 수 있는 경고는 자동으로 한 번 고침"
+assert r["result"]["auto"] >= 1 and not any("판교맛집" in w for w in r["result"]["warns"]), "자동 고친 결과가 최종 초안"
+# 더 길게는 자동으로 하지 않는다 (작성자가 내용을 더 줘야 함)
+assert server.auto_fix(info, d, ["본문이 짧아요 — 느낀 점을 더 적거나 '더 길게 써 줘'라고 요청"]) is None
+assert "지난 글에서 요청했던 방향" in server.bd.build_prompt({**info, "말투": "더 담백하게"}, [{"kind": "사진"}]), "내 말투가 초안 지시에 들어감"
+assert c.post("/share-target").headers["Location"].endswith("/?share=nosw"), "서비스워커 없을 때 공유는 안내로"
+assert c.get("/sw.js").status_code == 200
+assert r["msg"].startswith("고칠 것"), "마지막 진행 안내(자동 고치기)가 화면 진행 메시지로"
+
+# 수정
+r = wait(c.post("/api/revise", json={"info": info, "draft": d, "request": "판교맛집 넣어 줘"}).get_json()["job"])
+new = r["result"]["draft"]
+assert new["title"] == "판교맛집 OO파스타 후기" and len(new["blocks"]) == 1, "수정 때는 뺀 사진을 다시 붙이지 않음"
+assert not any("판교맛집" in w for w in r["result"]["warns"])
+assert c.post("/api/revise", json={"info": info, "draft": d, "request": " "}).status_code == 400
+
+# 검사만 (AI 안 씀): 정보를 고치면 표시 문구가 따라 바뀜
+n = len(calls)
+r = c.post("/api/check", json={"info": {**info, "유형": "쿠팡", "쿠팡링크": "https://link.coupang.com/a/x"}, "draft": new}).get_json()
+assert r["draft"]["link"] == "https://link.coupang.com/a/x" and "쿠팡 파트너스" in r["draft"]["notice"][-1]
+assert len(calls) == n, "검사는 제미나이를 부르지 않음"
+
+# 사용법 가이드 페이지는 비밀번호 없이 열림 (견본 화면만 있음)
+g = server.app.test_client().get("/guide")
+assert g.status_code == 200 and "먹놀키 헬퍼 사용법" in g.get_data(as_text=True)
+
+# 안드로이드 앱 연결 파일도 비밀번호 없이 열림
+a = server.app.test_client().get("/.well-known/assetlinks.json").get_json()
+assert a[0]["target"]["package_name"] == server.ANDROID_APP
+
+# 가이드 자동 채우기
+r = wait(c.post("/api/guide", json={"text": "[레뷰] OO파스타 방문 체험 가이드 ... 사진 10장 이상"}).get_json()["job"])
+assert r["result"]["대상"] == "OO파스타" and r["result"]["지도"] == "", r
+assert r["result"]["마감일"] == "" and r["result"]["키워드횟수"] == "3" and r["result"]["영상필수"] == "예", "날짜 형식이 아니면 버림"
+assert "YYYY-MM-DD" in calls[-1][0]["text"] and "금지사항" in calls[-1][0]["text"]
+assert r["result"]["소개"] == "수제 크림파스타가 대표 메뉴", "가이드의 업체 소개도 칸으로"
+assert c.post("/api/guide", json={"text": "짧음"}).status_code == 400
+
+# 오류 안내
+server.bd.call_gemini = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("제미나이 무료 사용량이 찼어요."))
+r = wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])
+assert r == {**r, "status": "error", "error": "제미나이 무료 사용량이 찼어요."}
+assert c.get("/api/job/없는번호").status_code == 404
+assert wait(c.post("/api/draft", json={"info": info, "media": []}).get_json()["job"])["error"] == "사진을 먼저 골라 주세요"
+
+# 붐비면 다음 모델로 (아래 라우터 점검은 모델 호출 수를 세므로 자동 고치기가 끼지 않게 키워드 경고를 없앤다)
+info = {k: v for k, v in info.items() if k != "필수키워드"}
+tried = []
+def busy_first(key, model, parts, wait=60, tries=5, **_):
+    tried.append(model)
+    if len(tried) == 1:
+        raise RuntimeError("제미나이 서버가 붐벼요. 잠시 뒤 다시 눌러 주세요.")
+    return {"title": "t", "blocks": [], "hashtags": []}
+server.bd.call_gemini = busy_first
+r = wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])
+assert r["status"] == "done" and tried == server.MODELS[:2] and len(set(tried)) == 2, tried
+assert "다른 모델" in r["msg"]
+server.bd.call_gemini = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("API 키가 맞지 않아요."))
+assert wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])["error"].startswith("제미나이 키가 맞지 않아요. Render"), "키 오류는 다른 모델로 넘기지 않고 웹용 안내로"
+
+# 라우터: 한도가 찬 모델은 쉬게 두고 다음 모델로, 다음 요청에서는 처음부터 건너뜀
+server.parked.clear()
+tried = []
+def daily_first(key, model, parts, think=None, **_):
+    tried.append((model, think))
+    if model == server.MODELS[0]:
+        raise server.bd.Busy("제미나이 무료 사용량이 찼어요.", 8892)
+    return {"title": "t", "blocks": [], "hashtags": []}
+server.bd.call_gemini = daily_first
+assert wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])["status"] == "done"
+assert [m for m, _ in tried] == server.MODELS[:2] and all(t == "low" for _, t in tried), tried
+assert server.parked[server.MODELS[0]] - time.time() > 8000, "하루 한도는 풀릴 때까지 쉼"
+tried.clear()
+assert wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])["status"] == "done"
+assert [m for m, _ in tried] == [server.MODELS[1]], "쉬는 모델은 아예 부르지 않음 (시간 낭비 없음)"
+tried.clear()
+wait(c.post("/api/guide", json={"text": "[레뷰] OO파스타 방문 체험 가이드 ... 사진 10장 이상"}).get_json()["job"])
+assert "lite" in tried[0][0], "가이드 읽기는 가벼운 모델부터"
+# 모두 한도면 기다리지 않고 바로 안내
+server.parked.update({m: time.time() + 9000 for m in server.MODELS})
+r = wait(c.post("/api/draft", json={"info": info, "media": media}).get_json()["job"])
+assert "오늘 제미나이 무료 사용량을 모두 썼어요" in r["error"], r
+server.parked.clear()
+
+# 비밀번호를 10번 틀리면 잠김, 이미 들어온 기기는 계속 사용
+for _ in range(10):
+    server.app.test_client().post("/api/login", json={"password": "x"})
+assert server.app.test_client().post("/api/login", json={"password": "pw1234"}).status_code == 429
+assert server.app.test_client().post("/api/login", json={"password": "pw1234"}, headers={"X-Forwarded-For": "9.9.9.9"}).status_code == 200, "다른 주소는 안 잠김"
+assert c.get("/api/me").status_code == 200
+server.fails.clear()
+# 비밀번호를 바꾸면 예전 쿠키는 무효
+server.TAG = "다른값"
+assert c.get("/api/me").status_code == 401
+
+# 기기 간 동기화: 승인 회원은 서버 비밀번호 없이 통과, 대기 회원은 reason=pending, 응답에 수파베이스 주소 (동기화설계안 결정 5)
+_sync, _ok = server.SYNC, server.member_ok
+server.SYNC = {"url": "https://x.supabase.co", "key": "sb_publishable_x"}
+server.member_ok = lambda t: {"good": True, "wait": "pending"}.get(t, False)
+_c = server.app.test_client()
+_r = _c.get("/api/me")
+assert _r.status_code == 401 and _r.get_json()["sync"] == server.SYNC and "reason" not in _r.get_json()
+assert _c.get("/api/me", headers={"Authorization": "Bearer wait"}).get_json()["reason"] == "pending"
+assert _c.get("/api/me", headers={"Authorization": "Bearer good"}).get_json()["sync"] == server.SYNC
+server.member_ok = _ok
+import io, json, base64 as _b64
+def _jwt(name, iss=None, exp=None, role="authenticated"):
+    c = {"iss": iss if iss is not None else "https://x.supabase.co/auth/v1", "exp": exp or time.time() + 3600, "role": role, "n": name}
+    return "eyJhbGciOiJIUzI1NiJ9." + _b64.urlsafe_b64encode(json.dumps(c).encode()).decode().rstrip("=") + ".sig"
+_T1, _T2, _TD = _jwt("t1"), _jwt("t2"), _jwt("down")
+_sburl, server.SB_URL = server.SB_URL, "https://x.supabase.co"
+server.SYNC = server.SYNC or {"url": server.SB_URL, "key": "sb_publishable_x"}
+_calls = []
+def _open(req, timeout=0):
+    _calls.append(req.full_url)
+    if "/auth/v1/user" in req.full_url:
+        if req.headers["Authorization"] == "Bearer " + _TD:
+            raise server.urllib.error.HTTPError(req.full_url, 503, "", {}, None)
+        body = b'{"id":"u1"}'
+    else:
+        body = b'[{"status":"approved"}]' if req.headers["Authorization"] == "Bearer " + _T1 else b'[{"status":"pending"}]'
+    return io.BytesIO(body)
+_uo, server.urllib.request.urlopen = server.urllib.request.urlopen, _open
+server.members.clear()
+_a = (server.member_ok(_T1), server.member_ok(_T1)); assert _a == (True, True) and len(_calls) == 2, ("1분 기억", _a, len(_calls))
+assert server.member_ok(_T2) == "pending"
+assert server.member_ok(_TD) is False and server.member_ok(_TD) is False and len(_calls) == 6, "수파베이스 장애는 기억하지 않음"
+assert "t1" not in str(server.members), "기억은 해시로만"
+assert server.member_ok("아무글자") is False and len(_calls) == 6, "JWT 모양이 아니면 묻지 않음"
+for _bad in (_jwt("a", iss="https://evil.supabase.co/auth/v1"), _jwt("b", exp=time.time() - 5), _jwt("c", role="anon"), _jwt("d", exp=time.time() + 99999), "eyJ.bad!!.x"):
+    assert server.member_ok(_bad) is False
+assert len(_calls) == 6, "발급처·만료·역할이 틀린 표는 수파베이스에 묻지 않음"
+def _open429(req, timeout=0):
+    _calls.append(req.full_url); raise server.urllib.error.HTTPError(req.full_url, 429, "", {}, None)
+server.urllib.request.urlopen = _open429
+_T3 = _jwt("t3")
+assert server.member_ok(_T3) is False and server.member_ok(_T3) is False and len(_calls) == 8, "429 는 기억하지 않음"
+server.urllib.request.urlopen, server.SYNC = _uo, _sync
+server.SB_URL = _sburl
+server.members.clear()
+assert server.SB_URL in server.CSP or not server.SYNC, "CSP 에 수파베이스 주소"
+_i = c.get("/").data
+assert _i.index(b"/static/rules.js") < _i.index(b"/static/sync.js") < _i.index(b"/static/app.js"), "sync.js 는 rules.js 와 app.js 사이"
+_sj = c.get("/static/sync.js").data.decode()
+assert "sb_secret" not in _sj and "localStorage" not in _sj, "비밀 키 없음, 로그인 표는 IndexedDB 에"
+print("동기화 점검 통과")
+
+# 비밀 파일이 올라가지 않는지
+ignore = open(os.path.join(os.path.dirname(__file__), ".gitignore"), encoding="utf-8").read()
+assert "설정.txt" in ignore.splitlines(), "API 키 파일은 GitHub 에 올리지 않음"
+
+
+# 느린 모델이 있으면 다음 모델에도 함께 물어보고 먼저 온 답을 쓴다 (기다림 줄이기)
+import time as _t
+_real = server.bd.call_gemini
+def _fake(key, m, parts, **k):
+    if m == "slow":
+        _t.sleep(3); return {"who": "slow"}
+    if m == "busy":
+        raise server.bd.Busy("붐빔", 60)
+    return {"who": m}
+server.bd.call_gemini, server.KEY = _fake, server.KEY or "x"
+server.parked.clear()
+t0 = _t.time(); assert server.ask_ai([], models=["slow", "fast"], hedge=0.3) == {"who": "fast", "_m": "fast"} and _t.time() - t0 < 2
+assert server.ask_ai([], models=["busy", "fast"], hedge=5) == {"who": "fast", "_m": "fast"} and "busy" in server.parked
+server.parked.clear()
+assert server.ask_ai([], models=["slow"], hedge=0.3) == {"who": "slow", "_m": "slow"}
+server.bd.call_gemini = _real; server.parked.clear()
+
+# 인스타 릴스 바로 올리기 (가짜 인스타로)
+import io, subprocess as _sp, imageio_ffmpeg
+server.TAG = hashlib_tag = server.hashlib.sha256(server.PASSWORD.encode()).hexdigest()[:16]
+c = server.app.test_client(); c.post("/api/login", json={"password": "pw1234"})
+assert server.check_caption("[광고] 협찬\n맛있어요 #파스타", True)
+for bad in ["맛있어요\n[광고]", "x" * 2201, " ".join(f"#t{i}" for i in range(31))]:
+    try: server.check_caption(bad, True); raise AssertionError(bad[:20])
+    except ValueError: pass
+seen = []
+def fake_graph(method, url, **p):
+    seen.append((method, url.rsplit("/", 1)[-1], p))
+    if url.endswith("/me"): return {"user_id": "17841", "username": "mukno", "account_type": "MEDIA_CREATOR"}
+    if url.endswith("/assigned_instagram_accounts"): assert url.startswith(server.FB); return {"data": [{"id": "17842", "username": "muknol"}]}
+    if url.endswith("refresh_access_token"): return {"access_token": "NEWTOKEN" * 4}
+    if url.endswith("/media") and method == "GET": return {"data": posted}
+    if url.endswith("/media"):
+        assert p["thumb_offset"] == "1500", "표지 = 첫 장면 가운데"
+        assert p["media_type"] == "REELS" and p["video_url"].startswith("https://x.onrender.com/ig-video/")
+        name = p["video_url"].rsplit("/", 1)[-1]
+        r = c.get(f"/ig-video/{name}"); assert r.status_code == 200 and r.data[4:8] == b"ftyp", "인스타가 가져갈 영상이 열림"
+        return {"id": "C1"}
+    if url.endswith("/C1"): return {"status_code": "FINISHED" if len(seen) > 4 else "IN_PROGRESS"}
+    if url.endswith("media_publish"): posted.append({"id": "M1", "caption": "[광고] 협찬\n맛있어요", "permalink": "https://www.instagram.com/reel/abc/"}); return {"id": "M1"}
+    if url.endswith("/M1"): return {"permalink": "https://www.instagram.com/reel/abc/"}
+    if url.endswith("/insights"): return {"data": [{"name": "reach", "values": [{"value": 120}]}, {"name": "saved", "total_value": {"value": 4}}]}
+    raise AssertionError(url)
+posted = []
+server.graph, server.IG_POLL = fake_graph, 0.01
+assert c.post("/api/ig/me", json={"token": "T" * 30, "refresh": True}).get_json()["token"] == "NEWTOKEN" * 4
+server.PUBLIC_URL = ""
+assert c.post("/api/ig/reel", data={"token": "T" * 30, "caption": "a"}).status_code == 400, "내 PC 서버에선 안내만"
+server.PUBLIC_URL = "https://x.onrender.com"
+webm = os.path.join(server.tempfile.gettempdir(), "t_reel.webm")   # 브라우저 녹화처럼 소리 없는 webm
+_sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=25:duration=3",
+         "-c:v", "libvpx-vp9", "-b:v", "1M", webm], check=True)
+for f in os.listdir(server.IG_DIR) if os.path.isdir(server.IG_DIR) else []:
+    os.remove(os.path.join(server.IG_DIR, f))   # 지난 점검의 상태 파일
+r = c.post("/api/ig/reel", data={"token": "T" * 30, "caption": "[광고] 협찬\n맛있어요", "ad": "1", "thumb": "1500",
+                                 "video": (open(webm, "rb"), "reel.webm", "video/webm")}, content_type="multipart/form-data")
+res = wait(r.get_json()["job"]) if r.status_code == 200 else r.get_json()
+for _ in range(400):
+    if res.get("status") != "run": break
+    _t.sleep(0.05); res = c.get(f"/api/job/{r.get_json()['job']}").get_json()
+assert res["status"] == "done", res
+assert res["result"]["url"] == "https://www.instagram.com/reel/abc/" and not [f for f in os.listdir(server.IG_DIR) if not f.startswith("state_")], "게시 뒤 영상 지움"
+# B-05 중복 게시 방지: 같은 캡션을 또 누르면 올리지 않고 처음 결과를 돌려줌 / 상태 파일이 사라져도(서버 재시작) 최근 게시물로 막음
+n_post = sum(1 for m, u, _ in seen if u == "media_publish")
+again = lambda: wait(c.post("/api/ig/reel", data={"token": "T" * 30, "caption": "[광고] 협찬\n맛있어요", "ad": "1",
+                     "video": (io.BytesIO(b"x"), "r.mp4", "video/mp4")}, content_type="multipart/form-data").get_json()["job"])
+assert again()["result"]["already"]
+for f in os.listdir(server.IG_DIR): os.remove(os.path.join(server.IG_DIR, f))
+assert again()["result"]["already"] and sum(1 for m, u, _ in seen if u == "media_publish") == n_post, "두 번 올라가지 않음"
+assert c.post("/api/ig/check", json={"token": "T" * 30, "caption": "[광고]  협찬\n맛있어요"}).get_json()["found"]["id"] == "M1"
+assert c.post("/api/ig/check", json={"token": "T" * 30, "caption": "다른 글"}).get_json()["found"] is None
+assert c.post("/api/ig/insights", json={"token": "T" * 30, "ids": ["M1"]}).get_json()["insights"]["M1"] == {"reach": 120, "saved": 4}
+# 통합 로그인(2026~ 새 앱) 시스템 사용자 토큰 EAA…: graph.facebook.com, 계정 번호는 /me/assigned_instagram_accounts, 연장 안 함
+_eaa = "EAA" + "x" * 30
+assert c.post("/api/ig/me", json={"token": _eaa, "refresh": True}).get_json() == {"username": "muknol", "id": "17842", "type": "", "token": None}
+assert c.post("/api/ig/check", json={"token": _eaa, "caption": "[광고] 협찬\n맛있어요"}).get_json()["found"]["id"] == "M1"
+assert [u for m, u, _ in seen[-2:]] == ["assigned_instagram_accounts", "media"] and not any(u == "refresh_access_token" for m, u, p in seen if p.get("access_token") == _eaa)
+assert c.post("/api/ig/reel", data={"token": "T" * 30, "caption": "맛있어요", "ad": "1",
+              "video": (io.BytesIO(b"x"), "r.mp4", "video/mp4")}, content_type="multipart/form-data").status_code == 400, "광고 표시 없으면 거절"
+assert c.get("/ig-video/../server.py").status_code == 404 and c.get("/ig-video/abc.mp4").status_code == 404
+# R-02 현장음: 소리 있는 영상은 소리를 살리고(평균 음량 -40dB 초과), 없는 영상만 무음 트랙
+snd = os.path.join(server.tempfile.gettempdir(), "t_snd.webm")
+_sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=360x640:rate=25:duration=2",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libvpx-vp9", "-b:v", "500k", "-c:a", "libopus", snd], check=True)
+out_mp4 = snd + ".mp4"
+server.to_reel_mp4(snd, out_mp4)
+vol = _sp.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-i", out_mp4, "-af", "volumedetect", "-f", "null", "-"], capture_output=True).stderr.decode(errors="replace")
+mean = float(__import__("re").search(r"mean_volume: (-?[\d.]+) dB", vol).group(1))
+assert mean > -40, f"현장음 평균 음량 {mean}dB"
+os.remove(out_mp4); os.remove(snd)
+
+# 릴스는 가벼운 모델부터 (빠름), 블로그는 글 잘 쓰는 모델부터
+assert server.models_for("reels")[0] in server.LITE and server.models_for("blog") == server.BLOG and server.models_for(None) == server.BLOG and not set(server.BLOG) & set(server.LITE)   # 블로그는 가벼운 모델 없이 (평가 V02 1단계)
+_seen = []
+_ask = server.ask_ai
+server.ask_ai = lambda parts, models=server.MODELS, **kw: (_seen.append(models), _ask(parts, models, **kw))[1]
+server.do_draft({"채널": "인스타", "유형": "내돈내산", "분야": "맛집", "대상": "견본"}, [{"name": "a", "kind": "사진", "b64": ""}])
+server.ask_ai = _ask
+assert _seen[0] is server.TEXT_MODELS, "릴스 초안은 가벼운 모델 먼저"
+
+# 내 말투 배우기: 짧으면 거절, 길면 말투 한 줄 (빈칸 정리)
+assert c.post("/api/mystyle", json={"text": "짧은 글"}).status_code == 400
+_ask = server.ask_ai
+server.ask_ai = lambda parts, models=server.MODELS, **kw: (_seen.append(parts[0]["text"]), {"말투": "어미 ~했어요 /  문장 짧게 / '진짜' 자주"})[1]
+r = c.post("/api/mystyle", json={"text": "오늘은 판교 파스타집에 다녀왔어요. " * 20}).get_json()
+server.ask_ai = _ask
+assert "문장 말투'만 뽑아" in _seen[-1] and "판교 파스타집" in _seen[-1], "붙여넣은 글을 말투 뽑기 프롬프트로 보냄"
+assert r["style"] == "어미 ~했어요 / 문장 짧게 / '진짜' 자주", r
+
+# 주소 자동 채우기: 키가 있고 주소 칸이 비면 네이버 지역 검색 결과로 채움 (진짜 네이버는 부르지 않음)
+server.NAVER_ID, server.NAVER_SECRET = "id", "secret"
+_real = server.naver_local
+server.naver_local = lambda q: [{"title": "<b>옥동식</b> <b>하남점</b>", "roadAddress": "경기 하남시 미사강변대로 1", "address": ""}]
+fi = {"분야": "맛집", "유형": "내돈내산", "대상": "옥동식 하남점"}
+assert server.fill_address(fi) == "경기 하남시 미사강변대로 1" and fi["지도"] == "경기 하남시 미사강변대로 1"
+assert server.fill_address({**fi, "지도": "내가 쓴 주소"}) == "", "적어 둔 주소는 건드리지 않음"
+assert c.get("/api/me").get_json()["naver"] is True
+server.naver_local = _real
+server.NAVER_ID = ""
+assert server.naver_local("옥동식") == [] and server.fill_address(dict(fi, 지도="")) == "", "키가 없으면 조용히 건너뜀"
+print("서버 점검 통과")
+
+
+# AI 글 신고 (스토어 정책)
+c = server.app.test_client()
+assert c.post("/api/report", json={"reason": "그 밖", "kind": "blog"}).status_code == 401, "로그인해야 신고"
+c.post("/api/login", json={"password": "pw1234"})
+assert c.post("/api/report", json={"reason": "사실과 다른 내용", "kind": "reels", "note": "가격이 틀림", "excerpt": "가" * 900}).get_json() == {"ok": True}
+assert c.post("/api/report", json={"reason": "아무거나", "kind": "blog"}).status_code == 400
+assert c.post("/api/report", json={"reason": "그 밖", "kind": "x"}).status_code == 400
+print("신고 점검 통과")
+
+
+# 무료 AI 3곳 (제미나이가 다 찼을 때) + 회원별 하루 AI 한도
+import io as _io, json as _json, base64 as _b64x
+_sent = []
+def _chat_open(req, timeout=0):
+    body = _json.loads(req.data)
+    _sent.append((req.full_url, req.headers.get("Authorization"), body))
+    if "groq" in req.full_url:
+        raise server.urllib.error.HTTPError(req.full_url, 429, "", {"retry-after": "120"}, None)
+    return _io.BytesIO(_json.dumps({"choices": [{"message": {"content": '```json\n{"title": "대신 쓴 글"}\n```'}}]}).encode())
+_uo2, server.urllib.request.urlopen = server.urllib.request.urlopen, _chat_open
+_parts = [{"text": "글을 써 줘"}, {"inline_data": {"mime_type": "image/jpeg", "data": "QUJD"}}]
+assert server.bd.call_chat("https://api.mistral.ai/v1", "k1", "mistral-medium-latest", _parts) == {"title": "대신 쓴 글", "_v": ""}, "껍데기 벗기고 읽기"
+_u, _a, _b = _sent[-1]
+assert _u == "https://api.mistral.ai/v1/chat/completions" and _a == "Bearer k1" and _b["response_format"] == {"type": "json_object"}
+assert _b["messages"][0]["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,QUJD" and "provider" not in _b, "사진은 data 주소로"
+server.bd.call_chat("https://openrouter.ai/api/v1", "k2", "openrouter/free", _parts[:1], deny_training=True)
+assert _sent[-1][2]["messages"][0]["content"] == "글을 써 줘" and _sent[-1][2]["provider"] == {"data_collection": "deny"}, "글만이면 문자열, OpenRouter 는 학습 거절"
+try:
+    server.bd.call_chat("https://api.groq.com/openai/v1", "k3", "openai/gpt-oss-120b", _parts[:1]); assert False
+except server.bd.Busy as e:
+    assert e.retry == 120, "429 는 알려 준 만큼 쉬게"
+# 라우터: 제미나이가 모두 쉬는 중이면 키가 있는 곳으로 넘어감, 키 없는 곳은 목록에 없음
+_ex, _gm, _pk = dict(server.EXTRA), server.bd.call_gemini, dict(server.parked)
+server.EXTRA["mistral"] = ("https://api.mistral.ai/v1", "k1")
+def _gbusy(*a, **k): raise server.bd.Busy("찼어요", 3600)
+server.bd.call_gemini = _gbusy
+_ms = [m for m in server.MODELS if ":" not in m] + server._names("mistral", ["mistral-medium-latest"])
+assert _ms[-1] == "mistral:mistral-medium-latest"
+assert server.EXTRA["groq"][1] or server._names("groq", ["x"]) == [], "키 없는 곳은 목록에 없음"
+assert server.ask_ai(_parts, _ms, budget=30) == {"title": "대신 쓴 글", "_v": "", "_m": "mistral:mistral-medium-latest"} and "mistral" in _sent[-1][0], "제미나이가 다 차면 Mistral"
+server.urllib.request.urlopen, server.EXTRA, server.bd.call_gemini = _uo2, _ex, _gm
+server.parked.clear(); server.parked.update(_pk)
+# 회원별 하루 한도: 다 쓰면 429, 다른 회원은 그대로, 비밀번호 주인은 제한 없음
+_ok2, server.member_ok = server.member_ok, lambda t: True
+def _tok(sub):
+    return "eyJhbGciOiJIUzI1NiJ9." + _b64x.urlsafe_b64encode(_json.dumps({"sub": sub}).encode()).decode().rstrip("=") + ".sig"
+_lim, server.AI_PER_DAY = server.AI_PER_DAY, 2
+server.used.clear()
+_m = server.app.test_client()
+_h = {"Authorization": "Bearer " + _tok("m1")}
+assert _m.post("/api/mystyle", json={}, headers=_h).status_code != 429
+assert _m.post("/api/mystyle", json={}, headers=_h).status_code != 429
+_r = _m.post("/api/mystyle", json={}, headers=_h)
+assert _r.status_code == 429 and "2번" in _r.get_json()["error"], "세 번째는 막힘"
+assert _m.get("/api/me", headers=_h).status_code == 200, "AI 아닌 요청은 그대로"
+assert _m.post("/api/mystyle", json={}, headers={"Authorization": "Bearer " + _tok("m2")}).status_code != 429, "다른 회원은 따로"
+_o = server.app.test_client(); _o.post("/api/login", json={"password": "pw1234"})
+assert all(_o.post("/api/mystyle", json={}).status_code != 429 for _ in range(3)), "비밀번호 주인은 제한 없음"
+server.member_ok, server.AI_PER_DAY = _ok2, _lim
+server.used.clear()
+print("무료 AI·회원 한도 점검 통과")
+
+# 평가 V02 1단계: 잘못된 요청은 500 대신 400, 진행 중 작업 수, 모델 이름 기록
+_b = server.app.test_client(); _b.post("/api/login", json={"password": "pw1234"})
+_junk = [None, "글", [1, 2], {"info": "x"}, {"draft": "x"}, {"draft": {"blocks": 1, "media": []}}, {"media": "x"}, {"media": [1]}]
+for _u in ("/api/draft", "/api/revise", "/api/check", "/api/guide", "/api/mystyle"):
+    for _j in _junk:
+        _r = _b.post(_u, data=json.dumps(_j), content_type="application/json")
+        assert _r.status_code < 500, (_u, _j, _r.status_code)
+    assert _b.post(_u, data="{깨진", content_type="application/json").status_code == 400, _u
+assert _b.get("/health").get_json() == {"ok": True, "running": server.running()}
+assert "running" in _b.get("/api/me").get_json()
+_d = server.tag({"kind": "blog"}, {"_m": "gemini-flash-latest", "_v": "gemini-3.5-flash"}, _w := [])
+assert _d["model"] == "gemini-flash-latest → gemini-3.5-flash" and not _w
+server.tag({"kind": "blog"}, {"_m": "mistral:mistral-medium-latest", "_v": ""}, _w)
+assert _w and "예비 AI" in _w[0]
+print("요청 검사·모델 기록 점검 통과")

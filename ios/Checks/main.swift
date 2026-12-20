@@ -261,6 +261,17 @@ do {
     let top = (json(out) as? [String: Any]) ?? [:]
     same(top["app"] as? String, "blogdoumi", "실패: 백업 app 값")
     same(top["v"] as? Int, 1, "실패: 백업 v 값")
+    check(top["monthly"] is [String: Any], "실패: 백업에 monthly 키가 없어요 (웹처럼 늘 있어야 함)")
+    // 평가 V02 2단계: 직접 적은 달별 숫자. 이 기기에 없는 달만·YYYY-MM 만·숫자는 글자로 (웹 restore 와 같게)
+    let mOut = (json(try Backup.make([], monthly: ["2026-12": ["coupang": "12500"]])) as? [String: Any])?["monthly"] as? [String: Any]
+    same((mOut?["2026-12"] as? [String: Any])?["coupang"] as? String, "12500", "실패: 백업에 monthly 값이 안 들어갔어요")
+    let mInc = Data(#"{"app":"blogdoumi","posts":[],"monthly":{"2026-12":{"coupang":"1"},"2026-11":{"apply":3,"picked":"2"},"2026/10":{"apply":"9"},"2026-09":"x"}}"#.utf8)
+    let mMerged = Backup.mergeMonthly(mInc, mine: ["2026-12": ["coupang": "777"]]) ?? [:]
+    same(mMerged["2026-12"]?["coupang"], "777", "실패: monthly 불러오기에서 이 기기 값이 져요")
+    same(mMerged["2026-11"]?["apply"], "3", "실패: monthly 없던 달을 못 채웠어요 (숫자는 글자로)")
+    same(mMerged["2026-11"]?["picked"], "2", "실패: monthly 달 안의 다른 칸을 버렸어요")
+    check(mMerged["2026/10"] == nil && mMerged["2026-09"] == nil, "실패: monthly 이상한 달 키·값을 받았어요")
+    check(Backup.mergeMonthly(Data(#"{"app":"blogdoumi","posts":[]}"#.utf8), mine: [:]) == nil, "실패: monthly 없는 예전 백업에서 무언가 더했어요")
     let rows = ((top["posts"] as? [Any]) ?? []).compactMap { $0 as? [String: Any] }
     same(rows.count, r1.n, "실패: 다시 쓴 백업의 글 수")
     for row in rows {
@@ -269,13 +280,15 @@ do {
         check(row["info"] is [String: Any], "실패: 다시 쓴 글 '\(id)' 의 info 가 객체가 아니에요")
         check(row["job"] == nil, "실패: 백업에 job 키가 들어갔어요 ('\(id)')")
         check((row["media"] as? [Any])?.isEmpty == true, "실패: 백업의 media 가 빈 배열이 아니에요 ('\(id)')")
-        let extra = Set(row.keys).subtracting(POST_KEYS)
-        check(extra.isEmpty, "실패: 다시 쓴 글 '\(id)' 에 모르는 키가 남았어요: \(extra.sorted())")
         let info = (row["info"] as? [String: Any]) ?? [:]
         for (k, v) in info {
             check(k == "느낌칩" ? (v is [Any]) : k == "답" ? (v is [String: Any]) : (v is String), "실패: 다시 쓴 글 '\(id)' 의 info.\(k) 형이 틀렸어요")
         }
         guard let orig = webByID[id] else { fails.append("실패: 다시 쓴 글 '\(id)' 이 원본에 없어요"); continue }
+        // 모르는 칸은 형·값 그대로 돌아와야 함 (평가보고서 V02 1단계: 아이폰에서 고쳐도 웹·서버의 새 칸을 지우지 않게)
+        for k in Set(orig.keys).subtracting(POST_KEYS).subtracting(["job", "syncRev", "syncDirty", "syncSig", "trashed"]) {
+            check(row[k] != nil && (row[k] as AnyObject).isEqual(orig[k]), "실패: '\(id)' 의 모르는 칸 \(k) 이 그대로 돌아오지 않았어요")
+        }
         let oInfo = (orig["info"] as? [String: Any]) ?? [:]
         same((info["느낌칩"] as? [String]) ?? [], (oInfo["느낌칩"] as? [String]) ?? [], "실패: '\(id)' info.느낌칩 이 그대로 돌아오지 않았어요")
         same(info["답"] as? [String: String], oInfo["답"] as? [String: String], "실패: '\(id)' info.답(인터뷰 질문 답) 이 그대로 돌아오지 않았어요")
@@ -294,6 +307,21 @@ do {
             }
         }
     }
+    do {   // 모르는 칸 왕복 (글·초안·블록 세 층, 숫자·불·null·배열·객체)
+        let src = #"{"app":"blogdoumi","v":1,"posts":[{"id":"u1","created":5,"updated":6,"info":{"상호":"가"},"monthly":{"n":3,"ok":true},"newList":[1,"a",null],"draft":{"title":"t","blocks":[{"media":1,"text":"a","see":"국밥 한 상","z":2.5}],"see":["한 상"],"best":1,"future":false}}]}"#
+        let r = try Backup.merge(Data(src.utf8), into: [])
+        let back = (json(try Backup.make(r.posts)) as? [String: Any]) ?? [:]
+        let p0 = (((back["posts"] as? [Any]) ?? []).first as? [String: Any]) ?? [:]
+        let orig0 = ((((json(Data(src.utf8)) as? [String: Any])?["posts"] as? [Any]) ?? []).first as? [String: Any]) ?? [:]
+        for k in ["monthly", "newList"] { check((p0[k] as AnyObject?)?.isEqual(orig0[k]) == true, "실패: 글의 모르는 칸 \(k) 이 사라지거나 바뀌었어요") }
+        let d0 = (p0["draft"] as? [String: Any]) ?? [:], od = (orig0["draft"] as? [String: Any]) ?? [:]
+        for k in ["see", "future"] { check((d0[k] as AnyObject?)?.isEqual(od[k]) == true, "실패: 초안의 모르는 칸 \(k) 이 사라지거나 바뀌었어요") }
+        same(d0["best"] as? Int, 1, "실패: 초안 best")
+        let b0 = ((d0["blocks"] as? [[String: Any]]) ?? []).first ?? [:]
+        same(b0["see"] as? String, "국밥 한 상", "실패: 블록의 모르는 칸 see")
+        same(b0["z"] as? Double, 2.5, "실패: 블록의 모르는 칸 z")
+    } catch { fails.append("실패: 모르는 칸 왕복 중 오류 \(error)") }
+
     if let first = webRows.first {   // ① (웹 글 키 목록 = 모델 키 목록)
         let extra = Set(first.keys).subtracting(POST_KEYS).subtracting(["zzz"])
         check(extra.isEmpty, "실패: 웹 글에 모델에 없는 키가 있어요: \(extra.sorted())")

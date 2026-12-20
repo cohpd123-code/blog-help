@@ -55,6 +55,23 @@ final class Notify: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: ident, content: c, trigger: nil)) { _ in }
     }
 
+    /// 서명 만료 72시간·24시간 전 알림 "expire-72"·"expire-24" (평가보고서 V02 2단계, SideStore 무료 애플 ID 7일).
+    /// 앱을 열 때마다 새 만료 시각으로 다시 건다. SideStore 가 뒤에서 갱신했는데 앱을 안 열었으면 옛 알림이 울릴 수 있어 문구에 적어 둔다
+    static func expire(_ at: Date?) async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["expire-72", "expire-24"])
+        guard let at, await allowed() else { return }
+        for h in [72, 24] {
+            let wait = at.timeIntervalSinceNow - Double(h) * 3600
+            guard wait > 60 else { continue }
+            let c = UNMutableNotificationContent()
+            c.title = h == 72 ? "먹놀키 사용 기간이 3일 남았어요" : "먹놀키 사용 기간이 내일 끝나요"
+            c.body = "SideStore 를 열어 먹놀키를 갱신(Refresh)해 주세요. 끝나면 앱이 열리지 않아요. 이미 갱신했으면 이 알림은 넘겨도 돼요"
+            c.sound = .default
+            try? await center.add(UNNotificationRequest(identifier: "expire-\(h)", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+        }
+    }
+
     /// 마감 알림 전체 지우고 다시: 글마다 D-2 09:00 "due-{id}-2", 당일 09:00 "due-{id}-0" (지난 시각은 건너뜀)
     static func due(_ items: [DueItem]) async {
         let center = UNUserNotificationCenter.current()

@@ -31,6 +31,7 @@ extension Store {
         guard !shooting else { return }
         let n = AppInfo.daysLeft()
         expireDays = (n ?? 99) <= 2 ? n : nil
+        Task { await Notify.expire(AppInfo.expiration) }   // 앱을 안 열어도 72·24시간 전에 알림
     }
 
     // ---------- 앱 안 업데이트 ----------
@@ -123,7 +124,7 @@ extension Store {
         let now = nowMs
         guard !posts.isEmpty, Rules.autoBackupDue(last: lastAutoBackup, now: now) else { return }
         do {
-            try Disk.autoBackup(try Backup.make(posts), name: Backup.fileName(Date()))
+            try Disk.autoBackup(try Backup.make(posts, monthly: monthAll), name: Backup.fileName(Date()))
         } catch { return }
         lastAutoBackup = now
         UserDefaults.standard.set(String(now), forKey: "lastAutoBackup")

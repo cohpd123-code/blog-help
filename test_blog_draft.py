@@ -1,0 +1,418 @@
+"""AI 없이 돌리는 자가 점검. 실행: py test_blog_draft.py  →  '점검 통과' 가 나오면 정상."""
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+import blog_draft as b
+REAL_CALL = b.call_gemini  # 아래에서 가짜로 바꾸기 전 진짜 함수 (한도 오류 점검용)
+
+# info.txt 읽기: 설명(# ...)은 지우고 해시태그는 살림, 숫자 추출
+info = b.parse_info("""유형: 체험단                 # 제품리뷰 / 쿠팡 / 체험단
+제공받은것: 2인 식사권
+플랫폼: 레뷰
+필수키워드: 판교맛집, 판교파스타
+필수해시태그: #판교맛집 #OO파스타
+최소사진수: 3장
+최소글자수: 1,500
+""")
+assert info["유형"] == "체험단", info
+assert b.split_list(info["필수해시태그"]) == ["#판교맛집", "#OO파스타"]
+# 붙여 쓴 해시태그도 하나씩 떼고, AI 가 준 태그와 겹치면 한 번만
+assert b.hashtag_list("#하남맛집#동네맛집, 곰탕", "#곰탕", "#a#b") == ["#하남맛집", "#동네맛집", "#곰탕", "#a", "#b"]
+assert b.num(info["최소사진수"]) == 3 and b.num(info["최소글자수"]) == 1500
+
+# 설정.txt 는 = 로 구분
+assert b.parse_settings("API_KEY = abc\nMODEL=gemini-x\n") == {"API_KEY": "abc", "MODEL": "gemini-x"}
+
+# 고정 문구: 체험단 표시 / 쿠팡 고지 / 대가 없으면 없음
+assert "레뷰 체험단" in b.disclosure(info)[0]
+assert b.disclosure({"유형": "쿠팡", "제공받은것": "청소기"})[-1] == b.COUPANG_NOTICE
+assert b.disclosure({"유형": "제품리뷰"}) == []
+
+with tempfile.TemporaryDirectory() as d:
+    folder = Path(d)
+    # 파일 이름 순서와 촬영 순서를 일부러 반대로
+    for name, when in [("a.jpg", "2026:12:20 13:00:00"), ("b.jpg", "2026:12:20 12:00:00")]:
+        exif = Image.Exif()
+        exif[306] = when
+        Image.new("RGB", (40, 30), "red").save(folder / name, exif=exif)
+    (folder / "c.heic").write_bytes(b"")
+    media, skipped = b.list_media(folder)
+    assert [m["file"] for m in media] == ["b.jpg", "a.jpg"], media
+    assert skipped == ["c.heic"]
+
+    # AI 답변 흉내: 사진 1만 쓰고, 범위 밖 번호(9)·필수 키워드 누락·[확인 필요] 포함
+    ai = {"title": "판교맛집 다녀왔어요",
+          "blocks": [{"media": 1, "text": "입구예요"}, {"media": 9, "text": "가격은 [확인 필요]"}],
+          "hashtags": ["판교맛집", "#파스타"]}
+    draft = b.assemble(ai, info, media)
+    assert [x["media"] for x in draft["blocks"]] == [1, 2, None], "빠진 사진 2는 마지막 사진 다음에 (한줄평 뒤로 안 밀림)"
+    assert draft["hashtags"] == ["#판교맛집", "#OO파스타", "#파스타"], draft["hashtags"]
+    warns = " / ".join(b.check(draft, info))
+    for w in ["사진이 2장", "최소 1500자", "판교파스타", "[확인 필요]"]:
+        assert w in warns, (w, warns)
+    assert "광고 표시" not in warns
+
+    # 대가를 적지 않은 제품리뷰는 표시 문구 누락 경고
+    assert any("광고 표시" in w for w in b.check(b.assemble(ai, {}, media), {}))
+
+    # 미리보기 만들기 (제미나이 대신 위 답변을 돌려줌). 프로그램이 저장한 info.json 을 읽음
+    b.call_gemini = lambda key, model, parts: ai
+    b.write_info(folder, {"유형": "체험단", "제공받은것": "식사권", "한줄평": "맛있었음\n주차 불편"})
+    assert b.read_info(folder)["한줄평"] == "맛있었음\n주차 불편"
+    out, warns = b.make_draft(folder, "가짜키", "가짜모델")
+    page = out.read_text(encoding="utf-8")
+    assert "체험단을 통해 식사권을 무상으로" in page and "<mark>[확인 필요]</mark>" in page and "c.heic" in page
+    assert (folder / "초안.json").exists() and warns
+    assert "문단 1" in page and "사진 2" in page, "수정 요청용 번호 표시"
+
+    # 수정 요청: 요청 글이 AI 에 전달되고, 이전 초안·기록이 남음
+    sent = []
+    b.call_gemini = lambda key, model, parts: sent.append(parts) or {**ai, "blocks": [{"media": 1, "text": "입구예요"}, {"media": 2, "text": "가격은 18,000원"}]}
+    out, warns = b.revise(folder, "가짜키", "가짜모델", "문단 2 가격은 18,000원")
+    page = out.read_text(encoding="utf-8")
+    assert "18,000원" in sent[0][0]["text"] and "문단 2" in sent[0][0]["text"]
+    assert "가격은 18,000원" in page and "<mark>" not in page
+    assert (folder / "초안_이전.json").exists() and "18,000원" in (folder / "수정기록.txt").read_text(encoding="utf-8")
+    assert "1번째 수정본" in page
+
+    # "사진 1 빼 줘" → 수정 때는 빠진 사진을 다시 붙이지 않음
+    b.call_gemini = lambda key, model, parts: {**ai, "blocks": [{"media": 2, "text": "가격은 18,000원"}]}
+    out, warns = b.revise(folder, "가짜키", "가짜모델", "사진 1 빼 줘")
+    d = b.read_draft(folder)
+    assert [x["media"] for x in d["blocks"]] == [2] and d["revision"] == 2
+
+    # 한 단계 되돌리기 → 사진 1 이 다시 있음, 한 번 더 → 다시 빠짐
+    b.undo(folder)
+    assert [x["media"] for x in b.read_draft(folder)["blocks"]] == [1, 2]
+    b.undo(folder)
+    assert [x["media"] for x in b.read_draft(folder)["blocks"]] == [2]
+
+    # 네이버용 내보내기: 번호·경고 없는 순수 글 + 글 순서대로 01_ 사진
+    d = b.read_draft(folder)
+    text = b.export_text(d)
+    assert text.startswith(d["title"]) and "[협찬]" in text and "[사진 01]" in text and "문단" not in text
+    out = b.export_media(folder, d)
+    assert [f.name for f in out.iterdir()] == ["01_a.jpg"], "글에 남은 사진만, 글 순서대로"
+
+# 표시 문구 조사·[협찬]
+assert b.josa("식사권") == "을" and b.josa("서비스") == "를" and b.josa("OO") == "을(를)"
+assert b.disclosure({"유형": "체험단", "제공받은것": "2인 식사권", "플랫폼": "레뷰"}) == \
+    ["[협찬] 본 포스팅은 레뷰 체험단을 통해 2인 식사권을 무상으로 제공받아 작성한 후기입니다."]
+assert b.disclosure({"유형": "체험단"})[0].startswith("[협찬] 본 포스팅은 체험단을 통해 서비스를")
+
+# 위험 표현·주소 줄
+d = b.assemble({"title": "t", "blocks": [{"media": None, "text": "내돈내산 최저가"}], "hashtags": []},
+               {"유형": "체험단", "지도": "판교역로 1", "제공받은것": "x"}, [])
+w = " ".join(b.check(d, {"유형": "체험단"}))
+assert "내돈내산" in w and "최저가" in w and d["place"] == "판교역로 1" and "위치: 판교역로 1" in b.export_text(d)
+
+# 가이드 추가 조건: 키워드 횟수(부족·과다), 제목 키워드, 영상 필수, 금지 사항
+info = {"유형": "제품리뷰", "제공받은것": "x", "필수키워드": "판교맛집", "키워드횟수": "3", "제목키워드": "파스타", "영상필수": "예",
+        "금지사항": "다른 업체 언급 금지"}
+media = [{"file": "a", "kind": "사진"}]
+d = b.assemble({"title": "후기", "blocks": [{"media": 1, "text": "판교맛집 좋아요"}], "hashtags": []}, info, media)
+w = " ".join(b.check(d, info))
+assert "본문에 1번이에요. 최소 3번" in w and "'판교맛집 본문에 3번 이상 넣어 줘'라고 요청" in w
+assert "제목에 '파스타' 가 없어요" in w and "영상이 필수" in w
+d = b.assemble({"title": "파스타 후기", "blocks": [{"media": 1, "text": "판교맛집 " * 9}], "hashtags": []}, info, media)
+w = " ".join(b.check(d, info))
+assert "9번이라 너무 많아요" in w and "제목에" not in w
+assert not any("영상" in x for x in b.check(d, {**info, "영상필수": "아니오"}))
+assert b.yes("예") and b.yes("필수") and not b.yes("") and not b.yes("없음") and not b.yes("아니요")
+r = b.rules(info)
+assert "제목에는 다음 키워드를 꼭 넣는다: 파스타" in r and "3번 이상, 8번 이하" in r and "다른 업체 언급 금지" in r
+assert "2~4장씩 연달아" in b.build_prompt(info, media)
+assert "제목에는 다음 키워드" not in b.rules({"필수키워드": "x"}), "조건이 없으면 줄도 없음"
+
+# 내돈내산: 표시 문구 없음, '내돈내산' 허용, 주소 줄 포함. 할인·서비스를 받았으면 [협찬] + 다시 금지
+own = {"유형": "내돈내산", "지도": "판교역로 1"}
+d = b.assemble({"title": "t", "blocks": [{"media": None, "text": "내돈내산 후기 최저가"}], "hashtags": []}, own, [])
+w = " ".join(b.check(d, own))
+assert d["notice"] == [] and d["place"] == "판교역로 1" and "내돈내산" not in w and "최저가" in w and "표시 문구가 없어요" not in w
+assert "'내돈내산'이라고 밝혀도" in b.rules(own) and "가게 된 계기" in b.build_prompt(own, [])
+gift = {**own, "제공받은것": "음료 서비스"}
+d = b.assemble({"title": "t", "blocks": [{"media": None, "text": "내돈내산 후기"}], "hashtags": []}, gift, [])
+assert d["notice"][0].startswith("[협찬]") and "'내돈내산'" in " ".join(b.check(d, gift)) and "대가를 부정하는 말" in b.rules(gift)
+assert b.disclosure({**own, "제공받은것": "없음"}) == []
+
+# 설정 저장·읽기
+import shutil as _sh
+b.ROOT = Path(tempfile.mkdtemp())
+assert b.read_settings() == ("", "gemini-flash-latest")
+(b.ROOT / "설정.txt").write_text("API_KEY=old\nNAVER_CLIENT_ID=nid\n", encoding="utf-8")
+b.write_settings("키123", "m1")
+assert b.read_settings() == ("키123", "m1") and b.settings()["NAVER_CLIENT_ID"] == "nid", "키를 바꿔도 네이버 키 줄은 남음"
+_sh.rmtree(b.ROOT)
+
+# 한도 오류는 Busy 로, 하루 한도는 retryDelay 만큼 쉬게
+import urllib.error as _ue, urllib.request as _ur, io as _io
+def _fail(body, code):
+    def f(*a, **k): raise _ue.HTTPError("u", code, "x", {}, _io.BytesIO(body.encode()))
+    return f
+_orig = _ur.urlopen
+_ur.urlopen = _fail('{"error":{"details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"},{"retryDelay":"8892s"}]}}', 429)
+try:
+    REAL_CALL("k", "m", [{"text": "x"}], tries=1)
+    raise AssertionError("오류가 나야 함")
+except b.Busy as e:
+    assert e.retry == 8892, e.retry
+_ur.urlopen = _fail("{}", 503)
+try:
+    REAL_CALL("k", "m", [{"text": "x"}], tries=1)
+    raise AssertionError("오류가 나야 함")
+except b.Busy as e:
+    assert e.retry == 60
+_ur.urlopen = _orig
+assert "수제 크림파스타" in b.build_prompt({"유형": "체험단", "소개": "수제 크림파스타"}, [{"kind": "사진"}]), "가게 소개가 초안 지시에 들어감"
+
+# 인스타 릴스: 장면은 미디어가 꼭 있고, 해시태그 5개, 표시 문구는 캡션 첫 줄, 고치기·다시 검사도 릴스 그대로
+ig = {"채널": "인스타", "유형": "체험단", "플랫폼": "레뷰", "제공받은것": "2인 식사권", "필수해시태그": "#a #b #c #d #e #f", "필수키워드": "판교맛집"}
+assert "릴스" in b.build_prompt(ig, [{"kind": "사진"}]) and "블로그 글 초안" not in b.build_prompt(ig, [{"kind": "사진"}])
+r = b.assemble({"title": "커버", "blocks": [{"media": 2, "sec": 30, "text": "훅"}, {"media": None, "text": "버림"}], "caption": "판교맛집 좋아요", "hashtags": ["#g"]},
+               ig, [{"file": "a", "kind": "사진"}, {"file": "b", "kind": "영상"}])
+assert r["kind"] == "reels" and [x["media"] for x in r["blocks"]] == [2, 1] and r["blocks"][0]["sec"] == 10
+assert r["hashtags"] == ["#a", "#b", "#c", "#d", "#e"] and r["notice"][0].startswith("[광고] 레뷰 체험단") and r["ad"] == "광고"
+assert any("5개까지" in w for w in b.check(r, ig)) and not any("캡션에 없어요" in w for w in b.check(r, ig))
+assert "릴스 편집자" in b.build_revise_prompt(ig, r, "자막 짧게")
+assert b.assemble(r, {**ig, "채널": ""}, r["media"], fill_missing=False)["kind"] == "reels", "다시 검사해도 릴스 유지"
+assert b.assemble(r, ig, r["media"], fill_missing=False, kind="blog").get("kind") is None
+assert b.insta_notice({"유형": "내돈내산"}) == [] and b.insta_notice({"유형": "쿠팡"})[0].startswith("[광고] 쿠팡")
+
+# 맛집은 글 종류와 상관없이 가게 이름으로 찾은 네이버 지도 링크 줄, 쿠팡·맛집 아닌 제품은 없음
+m = b.assemble({"title": "t", "blocks": [], "hashtags": []}, {"유형": "제품리뷰", "분야": "맛집", "대상": "판교 OO파스타", "지도": "성남시 분당구 판교역로 1"}, [])
+assert m["map"].startswith("https://map.naver.com/p/search/") and m["mapName"] == "네이버 지도"
+assert "🗺️ 네이버 지도: https://map.naver.com" in b.export_text(m) and "[장소" not in b.export_text(m)
+assert b.assemble({"title": "t", "blocks": [], "hashtags": []}, {"유형": "제품리뷰", "분야": "가전", "대상": "청소기", "지도": "x"}, [])["map"] == ""
+assert b.assemble({"title": "t", "blocks": [], "hashtags": []}, {"유형": "쿠팡", "분야": "맛집", "대상": "밀키트", "지도": "x"}, [])["map"] == ""
+nm = {"유형": "내돈내산", "분야": "맛집", "대상": "정자동 국밥"}
+assert any("주소 칸이 비어" in w for w in b.check(b.assemble({"title": "t", "blocks": [], "hashtags": []}, nm, []), nm)), "맛집인데 주소 없으면 알려 줌"
+assert b.naver_map(nm).endswith(b.urllib.parse.quote("정자동 국밥")), "주소가 없어도 가게 이름으로 지도 링크"
+
+# 「솔직 단골노트」 스타일: 규칙에 들어가고, 제목·본문 문장·자막 이모지는 검사가 잡는다 (소제목·✔ 줄은 통과)
+assert "단골 친구가 결론부터" in b.build_prompt({"유형": "체험단", "분야": "맛집"}, []) and "단골 친구가 결론부터" in b.build_prompt({"유형": "체험단", "분야": "맛집", "채널": "인스타"}, [])
+assert "🍽️ 메뉴 이야기" in b.signature({"분야": "맛집"}) and "💁 받아 보니" in b.signature({"유형": "체험단", "분야": "뷰티"}) and "📦 구성" in b.signature({"유형": "제품리뷰", "분야": "가전"})
+ok = {"title": "판교 크림파스타 맛집 OO파스타 솔직후기", "notice": [], "link": "", "hashtags": [], "media": [],
+      "blocks": [{"media": None, "text": "🍽️ 메뉴 이야기\n크림이 꾸덕했어요."}, {"media": None, "text": "✅ 한눈에 정리\n✔ 좋았던 점: 양\n✔ 아쉬운 점: 간"}]}
+assert not [w for w in b.check(ok, {}) if "이모지" in w], "소제목·✔ 줄 이모지는 경고하지 않음"
+bad = {**ok, "title": "판교 파스타 🍝", "blocks": [{"media": None, "text": "정말 맛있어요 😋 최고 👍 또 올게요 ✨"}]}
+w = b.check(bad, {})
+assert any("제목에 이모지" in x for x in w) and any("본문 문장 속 이모지가 3개" in x for x in w)
+r = {"kind": "reels", "title": "판교 파스타", "notice": [], "link": "", "hashtags": [], "media": [{"kind": "사진"}], "caption": "c",
+     "blocks": [{"media": 1, "sec": 2, "text": "진짜일까? 🤔"}, {"media": 1, "sec": 2, "text": "꾸덕 😋"}, {"media": 1, "sec": 2, "text": "정착 ✨"}]}
+assert any("자막 이모지" in x for x in b.check(r, {}))
+assert "📍 위치: 성남시 분당구 판교역로 1" in b.export_text(m)   # 국내 가게도 주소·네이버 지도 줄이 자동으로
+
+lk = b.assemble({"title": "t", "blocks": [{"media": None, "text": "[나만의 스타일 「솔직 단골노트」]"}, {"media": None, "text": "결론부터 말하면 좋았어요."}], "hashtags": []}, {"유형": "내돈내산"}, [])
+assert [x["text"] for x in lk["blocks"]] == ["결론부터 말하면 좋았어요."], "스타일 이름이 글에 새어 나오면 지운다"
+assert "글에 쓰지 않는다" in b.signature({}) and "지어내지 않는다" in b.signature({})
+
+# 해외 주소는 구글 지도 (이름 + 주소로 검색), 국내는 네이버 지도
+for addr in ("1-2-3 Jingumae, Shibuya City, Tokyo", "일본 도쿄도 시부야구 진구마에 1-2-3", "東京都渋谷区神宮前1-2-3"):
+    g = b.assemble({"title": "t", "blocks": [], "hashtags": []}, {"유형": "내돈내산", "분야": "맛집", "대상": "이치란 라멘", "지도": addr}, [])
+    assert g["mapName"] == "구글 지도" and g["map"].startswith("https://www.google.com/maps/search/?api=1&query=") and b.urllib.parse.quote("이치란 라멘") in g["map"], addr
+    assert "🗺️ 구글 지도: https://www.google.com/maps/" in b.export_text(g)
+assert m["mapName"] == "네이버 지도" and "🗺️ 네이버 지도:" in b.export_text(m)   # 국내 가게는 네이버 지도 줄이 자동으로
+assert not b.abroad({"유형": "내돈내산", "분야": "맛집", "지도": "서울 송파구 올림픽로 300"}) and not b.abroad({"유형": "내돈내산", "분야": "맛집", "지도": "성남시 분당구 판교역로 1"})
+assert "네이버 지도:" in b.export_text({**m, "map": "https://map.naver.com/p/search/x", "mapName": None}), "예전 초안(지도 이름 없음)은 네이버 지도로"
+
+# 인터뷰 질문 답은 사실로 살려 쓰라고 블로그·릴스 규칙에 들어가고, 짧다는 경고는 질문으로 안내
+assert "'질문: 답'" in b.rules({}) and "'질문: 답'" in b.reels_rules({})
+short = b.check({"title": "t", "notice": [], "link": "", "hashtags": [], "media": [], "blocks": [{"media": None, "text": "짧음"}]}, {"최소글자수": "1000"})
+assert any("질문에 더 답하거나" in w for w in short)
+
+# 릴스 길이: 사진이 적으면 사진 장면을 늘려 15초 맞춤(장면당 4초까지), 사진이 많으면 그대로, 12초 미만은 경고
+M = lambda n: [{"kind": "사진"}] * n
+bl = [{"media": i + 1, "sec": 1.5 if i == 0 else 2.0, "text": ""} for i in range(6)]
+b.stretch(bl, M(6)); assert round(sum(x["sec"] for x in bl), 1) == 15 and bl[0]["sec"] == 1.5
+bl = [{"media": i + 1, "sec": 2.0, "text": ""} for i in range(12)]
+b.stretch(bl, M(12)); assert all(x["sec"] == 2.0 for x in bl)
+bl = [{"media": i + 1, "sec": 2.0, "text": ""} for i in range(2)]
+b.stretch(bl, M(2)); assert bl[1]["sec"] == 3.0
+assert "같이 갈 사람에게 보내" in b.reels_rules({})
+
+# 분야 = 블로그 카테고리: 분야별 소제목·제목, 육아 일상은 일기, 예전 분야(가전·육아)는 새 이름으로
+assert b.area({"분야": "가전"}) == "제품" and b.area({"분야": "육아"}) == "육아템" and b.area({}) == ""
+assert "👶 아기랑 가 보니" in b.signature({"분야": "아기랑 맛집", "유형": "내돈내산"}) and "6가지" in b.signature({"분야": "아기랑 맛집"})
+assert "🧸 놀아 보니" in b.flow({"분야": "아이랑 갈 곳", "유형": "체험단"})
+assert "⛳ 쳐 보니" in b.signature({"분야": "골프", "유형": "내돈내산"})
+assert "📅 오늘 있었던 일" in b.signature({"분야": "육아 일상", "유형": "내돈내산"}) and "📅" in b.flow({"분야": "육아 일상", "유형": "내돈내산"})
+assert "✅ 한눈에 정리" not in b.signature({"분야": "육아 일상", "유형": "내돈내산"})
+assert b.flow({"분야": "육아템", "유형": "쿠팡"}) == b.TEMPLATES["쿠팡"]
+assert b.has_place({"분야": "다이빙", "유형": "제품리뷰"}) and not b.has_place({"분야": "육아템", "유형": "제품리뷰"})
+assert set(b.HEADS) <= set(b.AREAS) and set(b.POINTS) <= set(b.AREAS)
+assert b.CAUTION.get(b.area({"분야": "육아"}))   # 예전 육아 글도 효능 단정 검사
+
+# 주소 칸에 지도 링크를 붙여넣으면 그 링크를 지도로 쓰고, 📍 위치 줄에는 넣지 않는다
+gi = {"유형": "내돈내산", "분야": "맛집", "대상": "이치란", "지도": "https://www.google.com/maps/search/?api=1&query=x"}
+assert b.map_link(gi) == ("구글 지도", gi["지도"]) and b.address(gi) == ""
+assert b.map_link({**gi, "지도": "https://naver.me/abc"})[0] == "네이버 지도"
+assert b.address({**gi, "지도": "경기 하남시 감이로 17"}) == "경기 하남시 감이로 17"
+
+# 작성자가 말하지 않은 웨이팅·재방문 의사는 경고 (자동 고치기 버튼 문구 포함)
+ri = {"유형": "내돈내산", "분야": "맛집", "대상": "이치란", "한줄평": "맵기 5단계가 딱 좋았어요"}
+assert b.untold("웨이팅 끝에 만난 소스 / 진짜 맛있어서 또 갈 집", ri) == "웨이팅·또 갈", "말하지 않은 것을 모두 모아 한 번에 알림"
+assert b.untold("진짜 맛있어서 또 갈 집", ri) == "또 갈"
+assert b.untold("또 갈 집", {**ri, "한줄평": "다음에 또 가고 싶어요"}) == ""
+assert b.untold("맵기 5단계 정착", ri) == ""
+rp = b.build_reels_prompt(ri, [{"kind": "사진"}])
+assert "둘째 장면 자막에는 가게" in rp and "되풀이하지 않는다" in rp
+
+# 국내 가게 글: 글 끝에 주소 + 가게 이름으로 찾은 네이버 지도 링크가 자동으로 (해외는 구글 지도)
+pi = {"유형": "내돈내산", "분야": "맛집", "대상": "옥동식 하남점", "지도": "경기 하남시 감이로 17", "채널": "블로그"}
+pm = [{"file": "1.jpg", "kind": "사진"}]
+pd = b.assemble({"title": "t", "blocks": [{"media": 1, "text": "돼지곰탕은 14,000원 이며 맑았어요"}], "hashtags": []}, pi, pm)
+assert pd["place"] == "경기 하남시 감이로 17" and pd["map"].endswith(b.urllib.parse.quote("옥동식 하남점"))
+assert "14,000원이며" in pd["blocks"][0]["text"]
+pd2 = b.assemble({"title": "t", "blocks": [{"media": 1, "text": "x"}, {"media": None, "text": "[장소 넣기: 옥동식 하남점] ← 예전 자리 표시"}], "hashtags": []}, pi, pm, fill_missing=False)
+assert not any(x["text"].startswith("[장소 넣기") for x in pd2["blocks"]) and pd2["map"]   # 예전 초안을 고치면 자리 표시 대신 지도 줄
+assert "📍 위치: 경기 하남시 감이로 17" in b.export_text(pd) and "🗺️ 네이버 지도:" in b.export_text(pd)
+jp = b.assemble({"title": "t", "blocks": [], "hashtags": []}, {**pi, "대상": "이치란", "지도": "일본 도쿄 신바시"}, pm)
+assert jp["map"].startswith("https://www.google.com/maps") and not any(x["text"].startswith("[장소") for x in jp["blocks"])
+assert "대표 메뉴" in b.signature(pi) and "되풀이하지 않는다" in b.signature(pi)
+
+# 릴스 위치 칩·정보 카드 (릴스디벨롭안_V01)
+assert b.card_rows([["메뉴", "라멘"], ["가격", "980엔"], ["x"], "bad", ["", "y"]]) == [["메뉴", "라멘"], ["가격", "980엔"]]
+assert b.card_rows([["메뉴", "라멘"]]) == [] and b.card_rows(None) == []
+assert len(b.card_rows([["a", "b"]] * 9)) == 5
+assert b.carry({"title": "새"}, {"pin": "성수동", "card": [["a", "b"]]})["pin"] == "성수동"
+assert b.carry({"pin": ""}, {"pin": "성수동"})["pin"] == ""
+assert "pin" in b.reels_rules({}) and "card" in b.reels_rules({})
+
+# 블로그 디벨롭 (블로그디벨롭안_V01): 제목 겹침·말하지 않은 재방문·사진 설명·방문 달
+assert b.twice("도쿄 신바시 라멘 맛집 이치란 신바시점 솔직후기") == "신바시"
+assert b.twice("도쿄 신바시 라멘 맛집 이치란 솔직후기") == "" and b.twice("아기랑 맛집 아기 의자") == ""
+fi = {"분야": "맛집", "유형": "내돈내산", "한줄평": "국물이 진했어요"}
+fd = b.assemble({"title": "도쿄 신바시 라멘 맛집 이치란 신바시점 내돈내산 솔직후기",
+                 "blocks": [{"media": 1, "cap": "▲ 돈코츠 라멘", "text": "✔ 재방문: 있음"}, {"media": None, "cap": "x", "text": "끝"}], "hashtags": []},
+                fi, [{"file": "1.jpg", "kind": "사진"}])
+assert fd["blocks"][0]["cap"] == "돈코츠 라멘" and "cap" not in fd["blocks"][1]
+fw = " ".join(b.check(fd, fi))
+assert "재방문" in fw and "두 번" in fw and "30자" in fw and "짧은 편" in fw and "질문에" in fw
+assert "재방문" not in " ".join(b.check(fd, {**fi, "한줄평": "또 갈 거예요"}))
+# 주소 자동 채우기: 가게 이름 낱말이 모두 이름·주소에 있을 때만 (엉뚱한 주소 대신 비워 둠)
+items = [{"title": "<b>옥동식</b> 서교점", "roadAddress": "서울 마포구 양화로7길 44-10", "address": "서울 마포구 서교동"},
+         {"title": "<b>옥동식</b> <b>하남점</b>", "roadAddress": "경기 하남시 미사강변대로 1", "address": "경기 하남시 망월동"}]
+assert b.pick_address("옥동식 하남점", items) == "경기 하남시 미사강변대로 1"
+assert b.pick_address("정자동 OO국밥", [{"title": "OO국밥 정자점", "roadAddress": "경기 성남시 분당구 정자일로 1", "address": "경기 성남시 분당구 정자동 1"}]).startswith("경기 성남시")
+assert b.pick_address("옥동식 미사점", items) == "" and b.pick_address("x", []) == ""
+assert b.needs_address({"분야": "맛집", "유형": "내돈내산", "대상": "옥동식 하남점"})
+assert not b.needs_address({"분야": "맛집", "유형": "내돈내산", "대상": "옥동식", "지도": "주소 있음"}) and not b.needs_address({"분야": "제품", "유형": "체험단", "대상": "청소기"})
+assert b.untold("다음번에 방문한다면 면 추가까지", fi) == "다음번에" and b.untold("다음번에 또", {"한줄평": "다음에 또 올래요"}) == ""
+assert "방문 기준" in b.when(fi) and "방문" not in b.when({"분야": "제품"})
+assert "정해진 첫마디" in b.signature(fi) and "cap" in b.rules(fi)
+
+# 내 예전 글에서 배운 말투: 블로그 프롬프트에만 들어간다 (릴스는 짧은 자막이라 뺌)
+assert "평소 말투" in b.style_rule({"내글말투": "어미 ~했어요"}) and "~했어요" in b.style_rule({"내글말투": "어미 ~했어요"})
+assert b.style_rule({"내글말투": "어미 ~했어요", "채널": "인스타"}) == "" and b.style_rule({}) == ""
+assert b.untold("국물이 진해서 속이 확 풀리더라구요", {"한줄평": "국물이 진했어요"}) == "속이 확"
+assert b.untold("또 오고 싶고 입맛에 맞았어요", {}) == "재방문·입맛에" or "입맛에" in b.untold("또 오고 싶고 입맛에 맞았어요", {})
+assert b.untold("속이 풀리는 맛", {"한줄평": "해장으로 딱"}) == "" and b.untold("입맛에 잘 맞았어요", {}) == "입맛에"
+
+# 8.5 계획 (PRD_점수8.5고도화_V01): 예시 일반화·방문 달·반복·소제목 불일치·제목 끝말·쿠팡 링크 두 곳·내 인스타 줄
+assert "신바시" not in b.rules(fi) and "돈코츠" not in b.rules(fi) and "성수동" not in b.reels_rules({})   # B-02
+assert "2025년 7월 방문 기준" == b.when({**fi, "방문일": "2025:07:03 12:00:00"}) and b.when({**fi, "방문일": "x"}) == b.when(fi)   # B-03
+assert b.untold("웨이팅이 있었어요", {"한줄평": "한 줄로 말하면 맛있어요"}) == "웨이팅" and b.untold("웨이팅이 있었어요", {"한줄평": "줄 서서 먹었어요"}) == ""   # '한 줄'은 웨이팅 말이 아니다
+assert b.untold("또 갈래요", {"한줄평": "또한 친절했어요"}) == "또 갈" and b.untold("또 갈래요", {"한줄평": "또 가고 싶어요"}) == ""
+assert b.repeats("15,000원 국밥. 국밥 15,000원. 또 15,000원. ✔ 가격 15,000 원") == [("15,000원", 4)] and b.repeats("15,000원 결론, 본문 15,000원, ✔ 15,000원") == []
+assert b.head_of("📍 판교역 3분\n본문") == ("📍 판교역 3분", "본문") and b.head_of("✔ 좋았던 점: x") == ("", "✔ 좋았던 점: x")
+assert b.head_off([{"text": "📍 웨이팅 15분\n바로 들어갔어요"}]) == 1 and b.head_off([{"text": "📍 웨이팅 15분\n15 분 기다렸어요"}]) == 0
+assert b.ending({"대상": "a"}, True) in ("솔직후기", "방문 후기", "다녀온 후기") and b.ending({"대상": "a"}, True) == b.ending({"대상": "a"}, True)
+assert len({b.ending({"대상": x}, False) for x in "abcdefg"}) > 1 and b.opener({"대상": "a"}) in b.OPENERS
+assert "⏳ 3개월 써 보니" in b.flow({"유형": "쿠팡", "사용기간": "3개월"}) and "사용 기간" in b.signature({"유형": "쿠팡"})
+cd = b.assemble({"title": "t", "blocks": [{"media": 1, "text": "📦 구성\n상자"}, {"media": None, "text": "✅ 한눈에 정리\n✔ 좋았던 점: x"}], "hashtags": []},
+                {"유형": "쿠팡", "쿠팡링크": "https://link.coupang.com/a", "내인스타": "@my.acct"}, [{"file": "1.jpg", "kind": "사진"}])
+assert cd["blocks"][-1]["text"] == b.INSTA_LINE + "@my.acct" and len(b.assemble(cd, {"유형": "쿠팡", "내인스타": "my.acct"}, cd["media"], False)["blocks"]) == 3
+et = b.export_text(cd)
+assert et.count(b.BUY) == 2 and et.index("📦 구성") < et.index("[사진 01]") < et.index("상자"), et   # W-03·W-05
+assert b.insta_of({"내인스타": "https://www.instagram.com/my.acct/"}) == "@my.acct" and b.insta_of({"내인스타": "한글"}) == ""
+rd = b.assemble_reels({"title": "t", "hooks": ["이 국밥 진짜?", "송파 국밥 정착", "9,000원에 이 양?", "넷째"], "blocks": [{"media": 1, "sec": 3, "text": "a", "start": "2.46"}, {"media": 2, "text": "b", "start": "x"}],
+                       "caption": "c", "hashtags": []}, {"유형": "내돈내산"}, [{"file": "1", "kind": "영상"}, {"file": "2", "kind": "사진"}], True)
+assert rd["hooks"] == ["이 국밥 진짜?", "송파 국밥 정착", "9,000원에 이 양?"] and rd["blocks"][0]["start"] == 2.5 and "start" not in rd["blocks"][1]   # R-01·R-03
+cr = b.carry({"blocks": [{"media": 1, "sec": 2, "text": "새 자막"}]}, rd)
+assert cr["hooks"] == rd["hooks"] and cr["blocks"][0]["start"] == 2.5, "고쳐도 훅 후보·클립 시작점 유지"
+assert "hooks" in b.reels_rules({})
+assert b.short_title("송파 아기랑 가기 좋은 한식 맛집 룸 있는 OO한식당 다녀온 후기") == "송파 아기랑 가기 좋은 한식 맛집 룸 있는 OO한식당 후기" and b.short_title("짧은 제목 다녀온 후기") == "짧은 제목 다녀온 후기"
+print("점검 통과")
+
+# 릴스첫게시_점검보고_V01: 대표 사진(best)이 첫 장면·썸네일, 원래 첫 장면은 자막 없이 둘째로, 메뉴판 whole, 위치 칩 중복 빼기
+_m = [{"kind": "사진", "file": f"f{i}"} for i in range(1, 6)]
+_ai = {"title": "t", "best": 2, "pin": "신바시역 근처", "caption": "c", "hashtags": [],
+       "blocks": [{"media": 1, "sec": 1.5, "text": "훅"}, {"media": 3, "sec": 3, "text": "신바시역 근처 이치란"}, {"media": 2, "sec": 3, "text": "국물"}, {"media": 4, "sec": 3, "text": "메뉴", "whole": True}]}
+_d = b.assemble_reels(_ai, {"유형": "내돈내산"}, _m, True)
+assert [x["media"] for x in _d["blocks"]] == [2, 1, 3, 2, 4, 5] and _d["blocks"][0]["text"] == "훅" and _d["blocks"][1]["text"] == "" and _d["blocks"][4].get("whole")
+assert [x["media"] for x in b.assemble_reels(b.carry({"blocks": _d["blocks"], "caption": "c", "hashtags": []}, _d), {"유형": "내돈내산"}, _m, True)["blocks"]] == [2, 1, 3, 2, 4, 5], "고쳐도 그대로"
+_ai2 = {**_ai, "best": 1, "blocks": [{"media": 1, "sec": 1.5, "text": "훅"}, {"media": 3, "sec": 3, "text": "신바시역 근처 이치란"}]}
+assert b.assemble_reels(_ai2, {"유형": "내돈내산"}, _m, False)["pin"] == "", "둘째 자막에 같은 위치가 있으면 칩 빼기"
+assert '"best"' in b.reels_rules({}) and "whole" in b.reels_rules({})
+_ai3 = {**_ai, "blocks": [{"media": 1, "sec": 1.5, "text": "훅"}, {"media": 2, "sec": 3, "text": "신바시역 근처 이치란"}, {"media": 3, "sec": 3, "text": "c"}]}
+_d3 = b.assemble_reels(_ai3, {"유형": "내돈내산"}, _m, False)
+assert [x["media"] for x in _d3["blocks"]] == [2, 1, 3] and _d3["blocks"][1]["text"] == "신바시역 근처 이치란" and _d3["pin"] == "", "같은 그릇 연달아 안 나오게, 이름은 입구로"
+print("릴스 대표 사진 점검 통과")
+
+# 릴스영상고도화_V01: 한 영상 여러 컷(겹침·끝 넘김·4컷 한도), 영상 컷 늘리기, 마무리 한마디, 카드 머리말, 고치기 때 컷 시작점 유지
+_vm = [{"kind": "사진", "file": "p"}, {"kind": "영상", "file": "v2", "dur": 21.5, "lo": True}, {"kind": "영상", "file": "v3", "dur": 14.0}]
+_va = {"title": "t", "best": 1, "outro": "시야 하나로 충분", "caption": "c", "hashtags": [], "blocks": [
+    {"media": 3, "start": 0.3, "sec": 1.5, "text": "훅"}, {"media": 2, "start": 6.5, "sec": 2, "text": "어디"},
+    {"media": 2, "start": 7.0, "sec": 2, "text": "겹침"}, {"media": 1, "sec": 2, "text": "사진"},
+    {"media": 3, "start": 5.5, "sec": 2, "text": "손"}, {"media": 2, "start": 21.3, "sec": 3, "text": "끝"}]}
+_vd = b.assemble_reels(_va, {"유형": "내돈내산", "분야": "다이빙"}, _vm, True)
+_cuts = [(x["media"], x.get("start", 0), x["sec"]) for x in _vd["blocks"]]
+assert _vd["blocks"][0]["media"] == 3, "영상으로 연 훅은 대표 사진으로 바꾸지 않음"
+assert "겹침" not in [x["text"] for x in _vd["blocks"]], "같은 영상 겹친 구간은 뺌"
+assert all(s + c <= 21.5 - b.CUT_TAIL + 1e-6 for m, s, c in _cuts if m == 2), _cuts
+assert _vd["blocks"][-1]["text"] == "시야 하나로 충분" and _vd["outro"] == "시야 하나로 충분"
+assert _vd["cardHead"] == "같이 갈 사람에게 보내 두세요" and b.card_head({"유형": "체험단", "분야": "맛집"}) == "가기 전에 저장해 두세요"
+assert sum(x["sec"] for x in _vd["blocks"]) >= 12, "영상 재료가 있으면 영상 컷을 늘려 15초 쪽으로"
+_many = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": t, "sec": 1.5, "text": str(t)} for t in (1, 4, 7, 10, 13)]}, {}, _vm, False)
+assert sum(x["media"] == 2 for x in _many["blocks"]) == 4, "한 영상 최대 4컷"
+_vc = b.carry({"blocks": [{"media": 2, "sec": 2, "text": "a"}, {"media": 2, "sec": 2, "text": "b"}], "caption": "c", "hashtags": []}, _vd)
+_old2 = [x["start"] for x in _vd["blocks"] if x["media"] == 2]
+assert [x["start"] for x in _vc["blocks"]] == _old2[:2] and _vc["outro"] == _vd["outro"], "고쳐도 같은 영상의 n번째 컷 시작점·마무리 유지"
+assert any("15~22초" in w for w in b.check_reels({**_vd, "blocks": _vd["blocks"][:2]}, {"유형": "내돈내산"})), "영상 재료가 넉넉한데 짧으면 경고"
+assert "(저화질)" in b.build_reels_prompt({}, _vm) and "21.5초" in b.build_reels_prompt({}, _vm)
+# 첫 장면 영상 우선 (2026-12-20): 프롬프트에 규칙, 저화질 영상으로 연 훅은 대표 사진으로
+assert "영상 우선" in b.reels_rules({})
+_lo = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": 1, "sec": 1.5, "text": "훅"}, {"media": 3, "start": 0.3, "sec": 2, "text": "어디"}]}, {}, _vm, False)
+assert _lo["blocks"][0]["media"] == 1 and _lo["blocks"][0]["text"] == "훅", "저화질 영상으로 연 훅은 대표 사진으로"
+print("릴스 영상 컷 점검 통과")
+_xd = b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "blocks": [{"media": 2, "start": 6, "sec": 2, "x": "0.45", "text": "a"}, {"media": 2, "start": 9, "sec": 2, "x": 7, "text": "b"}]}, {}, _vm, False)
+assert [x.get("x") for x in _xd["blocks"]] == [0.45, 1.0]
+assert [x.get("x") for x in b.carry({"blocks": [{"media": 2, "sec": 2, "text": "a"}, {"media": 2, "sec": 2, "text": "b"}]}, _xd)["blocks"]] == [0.45, 1.0], "고쳐도 주인공 위치 유지"
+print("주인공 위치 힌트 점검 통과")
+assert "아쉬운 점을 말했을 때만" in b.reels_rules({}), "작성자가 말하지 않은 아쉬운 점을 릴스가 지어내지 않게 (앱 세션 실측 2026-12-20)"
+print("릴스 아쉬운 점 점검 통과")
+# 평가 V02 1단계: 지어낸 감각·단정 낱말, 1,300자 기준(모든 분야), 쿠팡 써 본 기간, 카드 초
+assert b.untold("고소한 냄새가 나고 주차 공간도 넉넉해요", {"한줄평": "맛있었어요"}) == "고소·냄새·주차·넉넉"
+assert b.untold("고소한 들깨 국물", {"한줄평": "국물이 고소했어요"}) == "", "작성자가 말한 감각은 괜찮음"
+assert b.untold("기대 이상이었어요", {"소개": "기대이상 맛집"}) == ""
+_sd = b.assemble({"title": "짧은 제품 솔직후기", "blocks": [{"media": 1, "text": "좋아요"}], "hashtags": []}, {"유형": "쿠팡", "분야": "제품", "사용기간": "3개월"}, [{"file": "1.jpg", "kind": "사진"}])
+_sw = b.check(_sd, {"유형": "쿠팡", "분야": "제품", "사용기간": "3개월"})
+assert any("짧은 편" in w and "질문에" in w for w in _sw), "제품 글도 1,300자 안내"
+assert any("써 본 기간 '3개월'" in w and "라고 요청" in w for w in _sw)
+assert "써 본 기간: 3개월" in b.build_prompt({"유형": "쿠팡", "분야": "제품", "사용기간": "3개월"}, [{"kind": "사진"}])
+assert "공백 제외 1300자" in b.build_prompt({"유형": "체험단", "분야": "맛집"}, [{"kind": "사진"}])
+assert "마지막 2.8초" in b.reels_rules({})
+print("1단계 사실·길이 점검 통과")
+_pr = b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "blocks": [{"media": 1, "sec": 2, "text": "a"}]}, {"분야": "맛집"}, [{"file": "1.jpg", "kind": "사진"}], False)
+assert any("영상이 없어요" in w and "요청" not in w for w in b.check_reels(_pr, {"분야": "맛집"})), "맛집 릴스에 영상이 없으면 안내만"
+assert not any("영상이 없어요" in w for w in b.check_reels(_pr, {"분야": "제품"}))
+print("릴스 영상 0개 안내 점검 통과")
+# 평가 V02 2단계: 대표 사진·✅ 분리·말끝 섞임·제목 상호
+_bm = [{"file": f"{i}.jpg", "kind": "사진"} for i in (1, 2, 3)]
+_bi = {"유형": "체험단", "분야": "맛집", "대상": "판교 OO파스타"}
+_bb = b.assemble({"title": "판교 파스타 솔직후기", "best": 2, "blocks": [{"media": 1, "text": "맛있었습니다. 좋았습니다."}, {"media": 2, "text": "크림이 좋아요. 또 좋아요."},
+                  {"media": None, "text": "✅ 한눈에 정리\n✔ 좋았던 점: 크림\n📝 솔직 한줄평\n좋아요"}], "hashtags": []}, _bi, _bm)
+assert _bb["best"] == 2
+_bs = b.blog_style(_bb, _bi)
+assert any("2번 사진을 첫 사진" in w for w in _bs) and any("따로 나눠" in w for w in _bs) and any("말끝" in w for w in _bs) and any("OO파스타" in w for w in _bs), _bs
+assert not b.blog_style({**_bb, "title": "판교 OO파스타 솔직후기", "blocks": [{"media": 2, "text": "좋아요. 맛있어요."}]}, _bi)
+assert "best" not in b.assemble({"title": "t", "best": 9, "blocks": [], "hashtags": []}, _bi, _bm)
+print("블로그 대표 사진·말끝·제목 점검 통과")
+# 2026-12-20 '자막 중복은 밤티': 끝 카드가 자막에서 한 말을 되풀이하지 않게 + 릴스 최대 40초
+_subs = "세부 바다에서 만난 니모 최대 시야 15m 맑은 바다 물도 따뜻해서 놀기 딱임 장비 상태도 깔끔하고 좋음"
+assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋음)"], ["수온", "따뜻함"], ["장비", "상태 좋음"]], _subs) == []
+assert b.card_rows([["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"], ["웨이팅", "20분"]], "20분 기다릴 만함") == [["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"]]
+assert "최대 40초" in b.build_reels_prompt({"분야": "맛집"}, [{"kind": "사진"}] * 3)
+print("끝 카드 중복·40초 점검 통과")

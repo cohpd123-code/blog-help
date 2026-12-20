@@ -222,11 +222,12 @@ def rules(info):
 - 피부 반응·아이 반응은 "제 경우", "저희 아이는"으로만 쓰고, 다른 사람·모든 아이에게 맞는다거나 안전하다고 일반화하지 않는다.
 - 판매가·할인 여부는 쓰지 않는다. 작성자가 알려 준 가격만 "{when(info)}"을 붙여 쓴다.
 - "미쳤다·역대급·인생○○" 같은 과한 감탄, "~해 보았습니다!" 같은 광고 말투, 숫자 점수(별점·10점 만점)를 쓰지 않는다.
-- 다음 키워드를 제목과 본문에 자연스럽게 넣는다: {info.get("필수키워드") or "(없음)"}{extra_rules(info)}
-- 목표 길이는 공백 제외 {info.get("최소글자수") or 1500}자. 사진마다 보이는 것을 자세히 쓰고 작성자의 답을 하나하나 풀어 쓰면 닿는다. 모르는 내용(지어낸 경험·맛)으로 길이를 채우지는 않는다.
+- 다음 키워드를 제목과 본문에 자연스럽게 넣는다: {info.get("필수키워드") or "(없음)"}. 키워드를 넣으려고 따로 문장을 만들지 않고("○○ 맛집을 찾는다면" 같은 문장 금지) 원래 쓸 문장 안에 넣는다.{extra_rules(info)}
+- 목표 길이는 공백 제외 {info.get("최소글자수") or SHORT}자. 사진마다 보이는 것을 자세히 쓰고 작성자의 답을 하나하나 풀어 쓰면 닿는다. 모르는 내용(지어낸 경험·맛)으로 길이를 채우지는 않는다.
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"title": "제목", "blocks": [{{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
+{{"title": "제목", "best": 1, "blocks": [{{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
+- best 는 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 글에 처음 나오는 사진도 이 사진으로 한다 (네이버 목록 썸네일).
 - media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null.
 - cap 은 사진 바로 아래 붙는 설명 한 줄(15자 이내, 이모지 없이). 그 사진에 보이는 것만 쓴다 (예: "○○ 정식 한 상", "○○ 좌석"). 문단이 붙은 사진에만 쓰고, 나머지는 뺀다.
 - hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서. 글에 나온 지역·가게·메뉴·상황만 쓴다 (글과 상관없는 다른 음식·방송·유행어 태그 금지).
@@ -243,7 +244,7 @@ def signature(info):
     mid = "🍽️ 메뉴 이야기" if food else "💁 받아 보니" if visit else "📦 구성·첫인상 / 🧪 써 보니"
     heads = " / ".join(HEADS[a] + TAIL) if a in HEADS else f"{'📍 위치·분위기 / ' if visit else ''}{mid} / 🤔 아쉬운 점 / ✅ 한눈에 정리 / 📝 솔직 한줄평"
     n = len(HEADS.get(a, [])) + 3 if a in HEADS else 5
-    feel = SENSE.get(a) or ("맛·식감 감각 표현(꾸덕한, 쫄깃한, 바삭한 등)" if food else "느낌을 살린 감각 표현(산뜻한, 묵직한, 포근한 등)")
+    feel = SENSE.get(a) or ("작성자가 말한 맛·식감을 살린 표현 (작성자가 말하지 않은 맛·냄새·식감은 쓰지 않는다)" if food else "작성자가 말한 느낌을 살린 표현")
     title = TITLES.get(a) or ("지역 + 서비스 종류 + 상호 + 솔직후기" if visit else "제품명 + 핵심 특징 + 솔직후기")
     if info.get("유형") == "쿠팡":   # 쿠팡 글은 검색하는 사람이 '써 본 기간·누구에게'를 본다 (W-05)
         title = "제품명 + (사용 기간: 작성자가 알려 줄 때만, 예 '3개월 사용') + 추천 대상(알 때만) + 솔직후기"
@@ -386,6 +387,9 @@ def reels(info):
     return info.get("채널") == "인스타"
 
 
+CARD_SEC = 2.8   # 끝 정보 카드 길이: 웹 app.js·안드로이드 Rules.kt·아이폰 Rules.swift 와 같게
+
+
 def reels_rules(info):
     """릴스 초안·수정 둘 다 지키는 규칙. 사실 규칙은 블로그와 같다."""
     rule = (info.get("금지사항") or "").strip()
@@ -414,6 +418,8 @@ def reels_rules(info):
   마지막 장면은 여운 있는 장면(영상이면 2.5~3.5초의 잔잔한 구간 — 조금 느리게 재생된다).
 - 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초). 영상 컷은 훅 1.2~1.8초, 중간 1.5~2.5초, 마무리 2.5~3.5초.
   영상 길이 합이 15초 이상이면 전체 15~22초·컷 7~10개로 좋은 구간을 빠짐없이 쓴다. 사진만이면 전체 15~30초 (첫 장면 훅만 1.5~2초로 짧게).
+  사진·영상이 많으면(합쳐서 8개 이상, 또는 영상 길이 합 40초 이상) 20초 안에서 끊지 말고 좋은 장면을 더 넣어 최대 40초·컷 16개까지 쓴다 (40초는 넘기지 않는다).
+  같은 미디어(사진·영상 구간)를 장면 두 번에 쓰지 않는다 — 장면마다 다른 사진이나 영상의 다른 구간. 자막도 장면마다 다른 말로 (같은 말·같은 정보를 두 번 쓰지 않는다).
 - 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지. 그 장면 사진에 보이는 것과 맞는 말만.
 - 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다). 커버(title)에 있는 말을 되풀이하지 말고 커버에 없는 정보(지점·메뉴·숫자)를 붙인다. '솔직 후기' 같은 말은 커버에만.
 - 자막은 감탄보다 정보: 메뉴 이름·맵기·양처럼 화면과 작성자 말에 있는 구체적인 것을 쓴다.
@@ -421,7 +427,7 @@ def reels_rules(info):
 - best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 썸네일(커버)이 된다. 첫 장면은 위 '영상 우선'을 따른다.
 - 메뉴판·영수증·안내문처럼 글씨를 끝까지 읽어야 하는 사진 장면에는 "whole": true 를 붙인다 (화면이 잘리지 않게 훑어 보여 준다).
 - pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 둘째 장면 자막에 같은 말이 있으면 "". 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
-- card: 영상 마지막 1.5초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내.
+- card: 영상 마지막 {CARD_SEC:g}초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내. 자막에서 이미 말한 것(같은 숫자·같은 낱말)은 카드에 다시 쓰지 말고, 자막에 없는 정보만 (자막을 그대로 되풀이하면 촌스러워요).
   작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 쓸 사실이 2개보다 적으면 [].
 
 [캡션]
@@ -453,6 +459,12 @@ def media_line(i, m):
     return f"{i}. {m['kind']}" + (f" {m['dur']:g}초" if m.get("dur") else "") + (" (저화질)" if m.get("lo") else "")
 
 
+def used_for(info):
+    """쿠팡 글의 써 본 기간: 검색하는 사람이 가장 먼저 보는 사실이라 제목·본문에 꼭 (평가 V02 1단계)."""
+    n = (info.get("사용기간") or "").strip()
+    return f"\n써 본 기간: {n} (제목과 ✅ 한눈에 정리에 넣는다)" if info.get("유형") == "쿠팡" and n else ""
+
+
 def build_reels_prompt(info, media):
     lines = [media_line(i, m) for i, m in enumerate(media, 1)]
     return f"""너는 인스타그램 릴스(세로 숏폼 영상)를 기획하는 작가다. 아래 정보와 사진·영상을 보고 장면 구성·자막·커버 문구·캡션을 써라.
@@ -461,7 +473,7 @@ def build_reels_prompt(info, media):
 유형: {info.get("유형", "제품리뷰")}
 분야: {info.get("분야") or "(미지정)"}
 대상: {info.get("대상", "(미지정)")}
-제공받은 것: {info.get("제공받은것") or "(없음)"}
+제공받은 것: {info.get("제공받은것") or "(없음)"}{used_for(info)}
 가게·제품 소개 (가이드에 적힌 사실, 써도 됨): {info.get("소개") or "(없음)"}
 작성자의 느낀 점·알고 있는 사실: {info.get("한줄평") or "(없음)"}
 
@@ -484,7 +496,7 @@ def build_prompt(info, media):
 분야: {field or "(미지정)"}
 대상: {info.get("대상", "(미지정)")}
 제공받은 것: {info.get("제공받은것") or "(없음)"}
-주소: {info.get("지도") or "(없음)"}
+주소: {info.get("지도") or "(없음)"}{used_for(info)}
 가게·제품 소개 (가이드에 적힌 사실, 써도 됨): {info.get("소개") or "(없음)"}
 작성자의 느낀 점·알고 있는 사실: {info.get("한줄평") or "(없음)"}
 
@@ -629,6 +641,7 @@ def call_gemini(key, model, parts, wait=60, tries=5, timeout=300, think=None):
         try:
             ai = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
             if isinstance(ai, dict):
+                ai["_v"] = data.get("modelVersion") or ""   # 실제로 답한 모델 (별칭 -latest 가 무엇으로 갔는지 기록용)
                 return ai
         except (KeyError, IndexError, json.JSONDecodeError):
             pass
@@ -675,6 +688,7 @@ def call_chat(base, key, model, parts, timeout=60, deny_training=False):
         text = data["choices"][0]["message"]["content"]
         ai = json.loads(text[text.index("{"):text.rindex("}") + 1])   # ```json 같은 껍데기가 붙어 와도 읽는다
         if isinstance(ai, dict):
+            ai["_v"] = data.get("model") or ""
             return ai
     except (KeyError, IndexError, TypeError, ValueError):
         pass
@@ -806,7 +820,8 @@ def naver_map(info):
     return "https://map.naver.com/p/search/" + urllib.parse.quote(q) if q else ""
 
 
-REEL_MIN = 15   # 맛집 릴스는 보통 15~30초 (릴스분석_V01.md)
+REEL_MIN = 15   # 맛집 릴스는 보통 15~30초 (릴스분석_V01.md). 재료가 많으면 40초까지 (사용자 2026-12-20)
+REEL_MAX = 40
 CUT_HEAD, CUT_TAIL, CUT_MAX = .3, .5, 4   # 영상 컷: 맨 앞 0.3초·맨 끝 0.5초는 흔들림·하얗게 날아감이 잦아 피하고, 한 영상 최대 4컷
 
 
@@ -845,10 +860,25 @@ def stretch(blocks, media):
             b["sec"] = round(b["sec"] + add, 1); short -= add
 
 
-def card_rows(v):
-    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 2줄보다 적으면 카드를 그리지 않는다."""
+CARD_PLAIN = {"좋음", "최대", "상태", "정말", "아주", "보통", "있음", "없음"}
+
+
+def said(row, subs):
+    """카드 줄이 자막에서 이미 한 말인지 (사용자 2026-12-20 '자막 중복은 밤티'): 이름이 자막에 있거나, 값의 숫자나 낱말 앞 두 글자(따뜻함→따뜻)가 자막에 있으면."""
+    if not subs:
+        return False
+    name, val = row
+    if name in subs:
+        return True
+    words = re.findall(r"[0-9][0-9.,]*[^\s()]*|[가-힣A-Za-z]{2,}", re.sub(r"\(.*?\)", " ", val))
+    return any((w if w[0].isdigit() else w[:2]) in subs for w in words if w not in CARD_PLAIN)
+
+
+def card_rows(v, subs=""):
+    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 자막에서 이미 한 말은 빼고, 2줄보다 적으면 카드를 그리지 않는다."""
     rows = [[str(r[0]).strip()[:5], str(r[1]).strip()[:18]] for r in (v if isinstance(v, list) else [])
-            if isinstance(r, (list, tuple)) and len(r) == 2 and str(r[0]).strip() and str(r[1]).strip()][:5]
+            if isinstance(r, (list, tuple)) and len(r) == 2 and str(r[0]).strip() and str(r[1]).strip()]
+    rows = [r for r in rows if not said(r, subs)][:5]
     return rows if len(rows) >= 2 else []
 
 
@@ -931,7 +961,7 @@ def assemble_reels(ai, info, media, fill_missing):
         "pin": str(ai.get("pin") or "").strip()[:16],
         **({"best": ai["best"]} if isinstance(ai.get("best"), int) else {}),
         "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip()][:3] if isinstance(ai.get("hooks"), list) else [],
-        "card": card_rows(ai.get("card")),
+        "card": card_rows(ai.get("card"), " ".join(str(b.get("text", "")) for b in blocks)),
         **({"outro": outro} if outro else {}),
         **({"see": [str(x)[:120] for x in ai["see"][:30]]} if isinstance(ai.get("see"), list) else {}),   # 고치기 때 AI 가 사진을 다시 못 보니 영상 구간 설명을 남겨 둔다
         "cardHead": card_head(info),
@@ -994,6 +1024,7 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
         "mapName": name,
         "hashtags": tags,
         "media": media,
+        **({"best": best} if isinstance(best := ai.get("best"), int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" else {}),
     }
 
 
@@ -1006,13 +1037,16 @@ WAIT = r"웨이팅|줄\s?(?:을\s?서|서|섰|이\s?길)|대기|기다"
 AGAIN = r"재방문|또\s?(?:가|갈|올|오|와|방문|먹|들|생각)|다시"
 UNTOLD = {"웨이팅": WAIT, "재방문": AGAIN, "또 갈": AGAIN, "또 올": AGAIN, "다음번에": AGAIN + "|다음", "다시 들러": AGAIN, "다시 들르": AGAIN, "다시 방문": AGAIN, "다시 가고": AGAIN,
           "속이 풀": "속이|해장|풀리", "속이 확": "속이|해장|풀리", "입맛에": "입맛"}   # 지어낸 맛 평가 (내 말투를 넣으면 잘 생겨서 2026-12-19 추가)
+# 지어낸 감각(맛·냄새·식감)과 단정(주차·친절·가성비 등): 작성자 말에 그 낱말 줄기가 없으면 걸린다 (평가 V02 1단계, 실제 초안의 '고소한 냄새'·'주차 공간 넉넉' 등)
+UNTOLD.update({w: w for w in ("고소", "바삭", "쫄깃", "촉촉", "담백", "짭짤", "달달", "매콤", "얼큰", "꾸덕", "탱글", "육즙", "냄새",
+                              "주차", "넉넉", "친절", "깨끗", "가성비", "기대 이상", "평소보다")})
 
 
 def untold(text, info):
     """작성자가 말하지 않았는데 글에 들어간 경험(웨이팅·재방문 의사·지어낸 맛 평가). 모두 모아 '·'로 (자동 고치기가 한 번에 빼게)."""
     said = (info.get("한줄평") or "") + (info.get("소개") or "")
     flat = re.sub(r"\s", "", text)
-    return "·".join(w for w, ok in UNTOLD.items() if w.replace(" ", "") in flat and not re.search(ok, said))
+    return "·".join([w for w, ok in UNTOLD.items() if w.replace(" ", "") in flat and not re.search(ok.replace(" ", r"\s?"), said)][:4])   # 한 번에 4개까지
 
 
 NO_MADEUP = "작성자의 느낀 점·질문 답·소개·사진에 근거가 없는 문장(지어낸 맛·경험·팁)은 빼 줘"   # 자동 고치기에 늘 붙임 (토론 T2)
@@ -1055,12 +1089,14 @@ def check_reels(d, info):
         warn.append(f"사진이 {photos}장이에요. 최소 {need}장 필요 — 사진을 더 넣어 주세요")
     secs = round(sum(b.get("sec", 2) for b in d["blocks"]), 1)
     vid = sum(m.get("dur") or 0 for m in media if m["kind"] == "영상")
+    if area(info) in FOOD and not any(m["kind"] == "영상" for m in d["media"]):   # 강제하지 않는 안내 (평가 V02 1단계)
+        warn.append("영상이 없어요. 김이 오르는 모습·젓가락으로 드는 모습 같은 3초 영상 하나만 있어도 첫 장면이 살아나요")
     if vid >= REEL_MIN and secs < REEL_MIN:
         warn.append(f"릴스가 {secs:g}초라 짧아요. 영상이 {vid:g}초 있으니 — '영상에서 잘 나온 구간을 더 잘라 15~22초로 만들어 줘'라고 요청")
     elif secs < 12:
-        warn.append(f"릴스가 {secs:g}초라 짧아요. 맛집 릴스는 보통 15~30초라 사진·영상이 5개 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
-    elif secs > 90:
-        warn.append(f"릴스가 {secs:g}초라 너무 길어요 — '30초 안으로 장면을 줄여 줘'라고 요청")
+        warn.append(f"릴스가 {secs:g}초라 짧아요. 맛집 릴스는 보통 15~40초라 사진·영상이 5개 이상이면 좋아요 — 사진을 더 넣어 주세요")   # 장면 길이 규칙상 AI 로는 못 늘림
+    elif secs > REEL_MAX + 5:
+        warn.append(f"릴스가 {secs:g}초라 너무 길어요 — '{REEL_MAX}초 안으로 장면을 줄여 줘'라고 요청")
     if yes(info.get("영상필수")) and not any(m["kind"] == "영상" for m in media):
         warn.append("가이드에 영상이 필수예요 — 영상을 넣어 주세요")
     if not d.get("caption"):
@@ -1096,7 +1132,7 @@ def check_reels(d, info):
     return warn
 
 
-SHORT = 800   # 맛집 글 짧음 안내 기준 (가이드 기준이 없을 때만, 블로그디벨롭안_V01)
+SHORT = 1300   # 목표·짧음 안내 기준 (가이드 기준이 없을 때만). 평가 V02 1단계: 목표 1500·안내 800 으로 어긋나던 것을 하나로
 
 
 def twice(title):
@@ -1106,6 +1142,28 @@ def twice(title):
         if any(b == a or b in (a + "점", a + "역") or a in (b + "점", b + "역") for b in ws[i + 1:]):
             return a
     return ""
+
+
+POLITE = re.compile(r"(?:습니다|습니까|입니다)[.!?]?(?=\s|$)")
+YO = re.compile(r"요[.!?~]*(?=\s|$)")
+
+
+def blog_style(draft, info):
+    """평가 V02 2단계: 대표 사진이 첫 사진인지 · ✅/📝 문단 나눔 · '~습니다'와 '~요' 섞임 · 제목에 가게·제품 이름."""
+    out, blocks = [], draft["blocks"]
+    first = next((b["media"] for b in blocks if b["media"]), None)
+    if (best := draft.get("best")) and first and first != best:
+        out.append(f"첫 사진(네이버 목록 썸네일)이 대표 사진이 아니에요 — '{best}번 사진을 첫 사진으로 옮겨 줘'라고 요청")
+    if any(("✅" in b["text"] and "📝" in b["text"]) or (b["media"] and b["text"].lstrip().startswith("✅")) for b in blocks):
+        out.append("한눈에 정리가 다른 문단과 붙어 있어요 — '✅ 한눈에 정리와 📝 솔직 한줄평을 사진 없는 문단으로 따로 나눠 줘'라고 요청")
+    body = " ".join(b["text"] for b in blocks)
+    a, y = len(POLITE.findall(body)), len(YO.findall(body))
+    if not (info.get("내글말투") or info.get("말투")) and min(a, y) >= 2 and min(a, y) / (a + y) >= .2:
+        out.append(f"'~{'습니다' if a < y else '요'}' 말끝이 섞여 있어요 — '말끝을 모두 ~{'요' if a < y else '습니다'}로 맞춰 줘'라고 요청")
+    name = max((w for w in re.split(r"\s+", info.get("대상") or "") if len(w) >= 2), key=len, default="")
+    if name and not diary_of(info) and name.replace(" ", "") not in draft["title"].replace(" ", ""):
+        out.append(f"제목에 '{name}' 이 없어요 (검색할 때 가게·제품 이름으로 찾아요) — '제목에 {name} 넣어 줘'라고 요청")
+    return out
 
 
 def check(draft, info):
@@ -1122,6 +1180,8 @@ def check(draft, info):
     need = num(info.get("최소글자수"))
     if chars < need:
         warn.append(f"본문이 공백 제외 {chars}자예요. 최소 {need}자 필요 — 느낀 점 아래 질문에 더 답하거나 '더 길게 써 줘'라고 요청")
+    for w in blog_style(draft, info):
+        warn.append(w)
     times = num(info.get("키워드횟수"))
     for kw in split_list(info.get("필수키워드")):
         c = text.count(kw)
@@ -1149,8 +1209,10 @@ def check(draft, info):
         warn.append(f"같은 말 반복: '{x}' {n}번 — '{x} 언급은 본문 한 곳과 한눈에 정리에만 남겨 줘'라고 요청")
     if i := head_off(draft["blocks"]):
         warn.append(f"문단 {i} 소제목이 본문 내용과 맞지 않아요 — '문단 {i} 소제목을 그 문단 내용에 맞게 고쳐 줘'라고 요청")
-    if not need and area(info) in FOOD and chars < SHORT:
-        warn.append(f"맛집 글이 공백 제외 {chars}자로 짧은 편이에요 (보통 {SHORT}자 이상). 지어내지 않고 늘리려면 느낀 점 아래 질문에 더 답해 주세요")
+    if not need and area(info) != "육아 일상" and chars < SHORT:   # 일기는 짧아도 됨
+        warn.append(f"글이 공백 제외 {chars}자로 짧은 편이에요 (보통 {SHORT}자 이상). 지어내지 않고 늘리려면 느낀 점 아래 질문에 더 답해 주세요")
+    if (n := (info.get("사용기간") or "").strip()) and info.get("유형") == "쿠팡" and re.sub(r"\s", "", n) not in re.sub(r"\s", "", draft["title"] + text):
+        warn.append(f"써 본 기간 '{n}' 이 글에 없어요 — '제목과 한눈에 정리에 {n} 사용을 넣어 줘'라고 요청")
     if EMOJI.search(draft["title"]):
         warn.append("제목에 이모지가 있어요 (검색 제목은 깔끔하게) — '제목에서 이모지를 빼 줘'라고 요청")
     body = sum(len(EMOJI.findall(line)) for b in draft["blocks"] for line in b["text"].split("\n")

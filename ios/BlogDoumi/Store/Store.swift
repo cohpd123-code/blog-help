@@ -35,6 +35,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var reelProgress: Double? = nil
     @Published var playKey = 0
     @Published var musicFocus = 0   // 바뀌면 릴스 초안이 '배경 음악' 카드로 스크롤 (촬영용)
+    @Published var hookFocus = 0    // 바뀌면 릴스 초안이 '훅 고르기' 카드로 스크롤 (촬영용)
+    @Published var shipFocus = 0    // 바뀌면 올리기 창이 '필수 첨부' 단계로 스크롤 (촬영용)
     @Published var feelFocus = 0
     @Published var qaFocus = 0   // 바뀌면 정보 탭이 인터뷰 질문으로 스크롤
     @Published var settingsFocus = 0   // 바뀌면 정보 탭이 '올릴 곳·글 종류·세부 칸'으로 스크롤 (P1-1 [고치기])
@@ -65,6 +67,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var igMsg: String? = nil
     var igVideo: URL? = nil        // 확인 창에 띄울 영상 (초안이 그대로면 다시 열 때 재사용)
     var igDraft: Draft? = nil
+    var igMusic: String? = nil     // 그 영상에 넣은 배경 음악 파일 (다른 기기에서 곡을 바꿔도 옛 영상을 다시 쓰지 않게, 웹 reelKey)
     var pendingOpen: String? = nil                     // twin 이 만든 글, 시트가 닫힌 뒤 openPending() 이 연다
     // 앱 업데이트·서명 만료·연결·알림 (Store+App.swift)
     @Published var update: AppUpdate? = nil            // 목록 맨 위 '새 버전' 카드 (SideStore 설치본만)
@@ -214,7 +217,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         mSel = nil
         tab = target?.draft != nil ? .draft : .info
         if let p = target { fetchMedia(p.id) }   // 다른 기기에서 넣은 사진은 글을 열 때 받는다 (Store+Sync.swift)
-        if let p = target, p.draft != nil, p.dirty {
+        if let p = target, p.draft != nil, p.dirty, !shooting {   // 촬영 땐 서버에 묻지 않음 (로그인 오류 카드가 찍히지 않게)
             Task { _ = await self.recheck(p.id); self.saveNow(p.id) }
         }
     }
@@ -492,7 +495,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         guard let p = cur, p.draft != nil else { return }
         stepFail = [:]
         pieceOpen = false   // 열 때는 늘 전체 단계부터 (조각 진행은 [한 조각씩 붙이기 (k/N부터)]로 이어짐)
-        if !p.dirty { shipOpen = true; return }
+        if !p.dirty || shooting { shipOpen = true; return }   // 촬영 땐 서버 검사 없이 바로 (로그인 오류로 창이 안 뜨지 않게)
         let id = p.id
         Task {   // dirty 면 먼저 다시 검사, 실패하면 오류 상자만
             let ok = await self.recheck(id)
@@ -667,6 +670,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func reelSave() {
         if blocked() { return }
         guard reelProgress == nil, let p = cur, let d = p.draft else { return }
+        if reelMissing(p) { show(Store.noSrc, 8000); return }
         let id = p.id
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }   // d.media 순서 (기기에 없는 사진은 썸네일로)
         let music: URL? = Music.url(Music.of(p))
@@ -683,6 +687,32 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
     }
 
+    /// 다른 기기에서 고른 사진·영상은 이 폰에 작은 미리보기만 있어 크게 늘리면 깨지고 영상은 멈춘다 → 릴스를 만들지 않고 안내 (안드로이드 Reel.NO_SRC)
+    static let noSrc = "이 릴스의 영상·사진 원본이 이 폰에 없어요 (다른 기기에서 고른 것). 원본이 있는 기기에서 만들거나, 정보 탭에서 이 폰의 사진·영상으로 다시 골라 주세요"
+    func reelMissing(_ p: Post) -> Bool {
+        guard let d = p.draft else { return false }
+        return d.blocks.contains { b in
+            guard let n = b.media, n >= 1, n <= d.media.count, let m = p.media.first(where: { $0.id == d.media[n - 1].file }) else { return false }
+            return m.file.isEmpty || !FileManager.default.fileExists(atPath: Disk.url(m.file).path)
+        }
+    }
+
+    /// 동기화로 받은 글은 사진 정보만 오고 기기 파일(file)이 비어 있다. 같은 사진 id 를 이 폰의 다른 글([인스타 글 하나 더] 등)이
+    /// 파일로 갖고 있으면 그 파일을 같이 쓴다 (안드로이드 Store.heal 과 같게). 바뀐 게 없으면 nil
+    func heal(_ p: Post, among all: [Post]) -> Post? {
+        guard p.media.contains(where: { $0.file.isEmpty }) else { return nil }
+        var have: [String: MediaItem] = [:]
+        for q in all where q.id != p.id { for m in q.media where !m.file.isEmpty { have[m.id] = m } }
+        var out = p, changed = false
+        for (i, m) in p.media.enumerated() where m.file.isEmpty {
+            guard let h = have[m.id] else { continue }
+            out.media[i].file = h.file
+            if out.media[i].thumb == nil { out.media[i].thumb = h.thumb }
+            changed = true
+        }
+        return changed ? out : nil
+    }
+
     private func makeReel(_ id: String, _ d: Draft, sources: [MediaItem?], music: URL?, name: String) async {
         let url: URL
         do {
@@ -696,6 +726,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         // 만든 영상을 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel). Saver 는 파일을 복사해 넣어 원본이 남는다
         igVideo = url
         igDraft = d
+        igMusic = music?.path ?? ""
         guard await Saver.canSave() else {
             failStep("reel", "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요")
             return
@@ -713,7 +744,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func backup() {
         guard !posts.isEmpty else { return }
         do {
-            let data = try Backup.make(posts)
+            let data = try Backup.make(posts, monthly: monthAll)
             let url = Disk.tempURL(Backup.fileName(Date()))
             try data.write(to: url, options: .atomic)
             share = ShareItem(urls: [url])
@@ -730,6 +761,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         guard let data = try? Data(contentsOf: url), let r = try? Backup.merge(data, into: posts) else {
             show("블로그도우미 백업 파일이 아니에요", 5000)
             return
+        }
+        if let m = Backup.mergeMonthly(data, mine: monthAll), let d = try? JSONEncoder().encode(m) {   // 직접 적은 달별 숫자도 (없던 달만)
+            UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "monthly")
         }
         var failed = false
         for p in r.changed {   // 바뀐 글만 파일로 (updated 는 파일 값 그대로)

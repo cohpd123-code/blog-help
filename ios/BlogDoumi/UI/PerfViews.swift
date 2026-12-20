@@ -100,7 +100,7 @@ struct Perf: Decodable {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             tile("발행", "\(m.n)편", kind == "all" ? "블로그 \(m.blog) · 릴스 \(m.reels)" : "지난달 \(r.months[r.months.count - 2].n)편")
                             tile("조회수", won(m.views), m.noViews > 0 ? "안 적은 \(name) \(m.noViews)편" : "발행한 달 기준")
-                            tile("체험단 선정", "\(m.picked)건", kind == "all" ? m.rate.map { "선정률 \($0)%" } ?? "자동으로 셈" : "자동으로 셈")
+                            tile("체험단 진행", "\(m.picked)건", kind == "all" ? m.rate.map { "선정률 \($0)%" } ?? "자동으로 셈" : "자동으로 셈")
                             if kind == "all" { tile("수익", won(m.income) + "원", "쿠팡 \(won(m.coupang)) · 애드포스트 \(won(m.adpost))") }
                             else if kind == "blog" { tile("글당 조회수", won(m.avg) + "회", "조회수 적은 \(m.counted)편 평균") }
                             else { tile("저장 · 보내기", "\(won(m.saved)) · \(won(m.shares))", "도달 \(won(m.reach))") }
@@ -115,7 +115,7 @@ struct Perf: Decodable {
                     bars("조회수", r.months, "회") { $0.views }
                     bars("글당 조회수", r.months, "회") { $0.avg }
                     if kind == "all" { bars("수익 (원)", r.months, "원") { $0.income } }
-                    else if kind == "blog" { bars("체험단 선정", r.months, "건") { $0.picked } }
+                    else if kind == "blog" { bars("체험단 진행", r.months, "건") { $0.picked } }
                     else { bars("저장", r.months, "회") { $0.saved } }
                     Section("분야별 글당 조회수 (6개월)") {
                         if r.areas.isEmpty { Text("발행한 글이 아직 없어요.").foregroundStyle(.secondary) }
@@ -146,7 +146,7 @@ struct Perf: Decodable {
                 } header: {
                     Text(verbatim: "\(mo(ym)) 숫자 적기")
                 } footer: {
-                    Text("쿠팡 수익: 쿠팡 파트너스 → 위쪽 [리포트] → 그달 합계\n애드포스트 수익: 네이버 애드포스트 → [수입 현황]\n체험단 신청 수: 체험단 사이트 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역\n발행·조회수·체험단 선정은 앱이 자동으로 세요. 선정은 그달에 만든 체험단·제품리뷰 글 수예요.")
+                    Text("쿠팡 수익: 쿠팡 파트너스 → 위쪽 [리포트] → 그달 합계\n애드포스트 수익: 네이버 애드포스트 → [수입 현황]\n체험단 신청 수: 체험단 사이트 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역\n발행·조회수·체험단 진행은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).")
                 }
                 Section {
                     Button { store.copyPortfolio() } label: { Label("포트폴리오 복사", systemImage: "doc.on.doc") }

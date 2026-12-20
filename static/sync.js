@@ -155,6 +155,7 @@ async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정
   const local = posts.find(p => p.id === row.id) || trash.find(p => p.id === row.id), r = syncMerge(local || null, row);
   if (r.op === 'put') {
     const p = local ? replaceIn(local, r.post) : r.post;
+    heal(p);   // 원본 없이 받은 글도 이 기기의 같은 사진·영상을 쓰게 (app.js)
     await putLocal(p); curHit ||= p === cur;
     posts = posts.filter(x => x !== p); trash = trash.filter(x => x !== p);   // 휴지통 글(trashed)은 휴지통으로
     (p.trashed ? trash : posts).push(p);
@@ -315,7 +316,7 @@ function acctView(mode) {   // #login 덮개 하나에 로그인·가입·승인
     : `<form data-form="in">${fld('inEmail', '이메일', 'email', 'autocomplete="username" required')}${fld('inPw', '비밀번호', 'password', 'autocomplete="current-password" required')}
         <button class="btn primary wide">로그인</button></form>
         <p class="hint">처음이면 <button type="button" class="btn text" data-act="acctMode" data-v="up">가입하기</button> · 비밀번호를 잊었으면 관리자에게 임시 비밀번호를 받으세요.</p>${loginForced ? pwBox : ''}`;
-  el.innerHTML = `<div class="sheet acct"><div class="band t-exp">${!SB ? '블로그도우미' : { up: '가입하기', wait: '승인 기다리는 중', me: '내 계정' }[mode] || '블로그도우미 로그인'}</div>
+  el.innerHTML = `<div class="sheet acct"><div class="band t-exp">${!SB ? '먹놀키 헬퍼' : { up: '가입하기', wait: '승인 기다리는 중', me: '내 계정' }[mode] || '먹놀키 헬퍼 로그인'}</div>
     <div class="in">${body}<p class="hint" id="loginErr" role="alert" style="color:var(--warn)"></p>${close ? `<div style="text-align:right">${close}</div>` : ''}</div></div>`;
   el.hidden = false; el.dataset.mode = mode || 'in';
   el.querySelector('input')?.focus();
@@ -411,7 +412,7 @@ async function adminAct(act, el) {
     toast(`${name}님을 ${v === 'approved' ? '승인' : v === 'suspended' ? '정지' : '거절'}했어요`); return adminLoad();
   }
   if (act === 'admMake') { const c = await rpc('admin_make_invite', { p_days: 7 }); await adminLoad(); toast(`초대 코드 ${codeOf(c)} 를 만들었어요 · [안내 문구 복사]로 보내세요`, 6000); return; }
-  if (act === 'admCopy') return toast(await copy(`블로그도우미 초대 코드: ${codeOf(el.dataset.v)}\n${location.origin} 에서 [☁️ 로그인·가입] → [가입하기] → '초대 코드' 칸에 넣어 주세요. (7일 안에, 한 번만 쓸 수 있어요)`) ? '안내 문구를 복사했어요 · 카톡에 붙여넣으세요' : '복사가 막혔어요', 5000);
+  if (act === 'admCopy') return toast(await copy(`먹놀키 헬퍼 초대 코드: ${codeOf(el.dataset.v)}\n${location.origin} 에서 [☁️ 로그인·가입] → [가입하기] → '초대 코드' 칸에 넣어 주세요. (7일 안에, 한 번만 쓸 수 있어요)`) ? '안내 문구를 복사했어요 · 카톡에 붙여넣으세요' : '복사가 막혔어요', 5000);
   if (act === 'admTemp') {
     const abc = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint8Array(10)), pw = [...r].map(x => abc[x % abc.length]).join('');
     if (!confirm(`${el.dataset.name}님 비밀번호를 임시 비밀번호로 바꿀까요? 지금 비밀번호로는 더 이상 로그인할 수 없어요.`)) return;

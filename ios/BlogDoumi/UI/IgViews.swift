@@ -81,7 +81,7 @@ import UIKit
                             .frame(maxWidth: .infinity)
                     }
                     if let p = store.cur, let d = p.draft {
-                        Text(verbatim: "@\(store.igUser) · 약 \(Rules.secs(d))초 · 음악 없음 · 피드에도 보임")
+                        Text(verbatim: "@\(store.igUser) · 약 \(Rules.secs(d))초 · 음악 \(Music.list.first { $0.id == Music.of(p) }?.name ?? "없음") · 피드에도 보임")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                         Text("캡션").font(.headline)
                         Text(verbatim: Rules.exportCaption(d, me: store.igUser)).font(.body).textSelection(.enabled)
@@ -128,8 +128,7 @@ import UIKit
         .interactiveDismissDisabled(store.igMsg != nil)
         .onAppear {
             guard let u = store.igVideo else { return }
-            let pl = AVPlayer(url: u)
-            pl.isMuted = true
+            let pl = AVPlayer(url: u)   // 소리 켠 채로 (음악·현장음을 확인할 수 있게, 웹 확인 창과 같게)
             pl.play()
             player = pl
         }

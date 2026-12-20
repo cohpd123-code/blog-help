@@ -1,0 +1,22 @@
+# 서버·글 엔진 자동 점검 (평가 V02 1단계). main·review 에 올릴 때마다 두 점검을 돌린다.
+# 실제 AI·키는 쓰지 않는다 (가짜 답만). 실패하면 빨갛게 끝나 GitHub 가 메일로 알린다.
+name: 서버 점검
+on:
+  push:
+    branches: [main, review]
+    paths: ["server.py", "blog_draft.py", "requirements.txt", "test_*.py", ".github/workflows/checks.yml"]
+  workflow_dispatch:
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements.txt
+      - run: python test_blog_draft.py
+        env: { PYTHONIOENCODING: utf-8 }
+      - run: python test_server.py
+        env: { PYTHONIOENCODING: utf-8 }

@@ -400,7 +400,7 @@ extension Store {
             guard ok, cloud.auth?.user.id == id else { await signOut(); return false }
             let keep: [Post] = posts + bin.map { (b: Post) -> Post in var q = b; q.trashed = nil; return q }   // 휴지통 글도 백업에 (불러오면 보통 글로)
             do {
-                try Disk.autoBackup(try Backup.make(keep), name: Backup.fileName(Date()))
+                try Disk.autoBackup(try Backup.make(keep, monthly: monthAll), name: Backup.fileName(Date()))
             } catch {
                 show("백업 파일을 만들지 못해 글을 비우지 않았어요. 폰 저장 공간을 확인해 주세요", 6000)
                 await signOut()
@@ -540,7 +540,8 @@ extension Store {
     }
 
     /// 받은 글·동기화 표시만 바뀐 글을 그대로 저장 (updated 를 바꾸지 않음 — 웹 putLocal). 휴지통 글(trashed)은 휴지통으로
-    func putLocal(_ p: Post) {
+    func putLocal(_ q: Post) {
+        let p: Post = heal(q, among: posts + bin) ?? q   // 원본 없이 받은 글도 이 폰의 같은 사진·영상 파일을 쓰게
         if p.trashed == nil {
             if let i = posts.firstIndex(where: { $0.id == p.id }) {
                 posts[i] = p

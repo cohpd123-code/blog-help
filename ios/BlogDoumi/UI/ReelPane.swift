@@ -11,7 +11,7 @@ import SwiftUI
             DraftNotes(post: post, draft: draft)
             WarnBox(post: post, draft: draft).coach("warns")
             ReelStage(post: post, draft: draft)
-            if !(draft.hooks ?? []).isEmpty { HookCard(draft: draft) }
+            if !(draft.hooks ?? []).isEmpty { HookCard(draft: draft).id("hooks") }
             MusicCard(post: post).id("music")
             ScenesCard(post: post, draft: draft)
             if !draft.notice.isEmpty {

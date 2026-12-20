@@ -57,6 +57,9 @@ extension Store {
         posts = r.posts.filter { $0.trashed == nil }
         bin = r.posts.filter { $0.trashed != nil }.sorted { ($0.trashed ?? 0) > ($1.trashed ?? 0) }
         purgeOld()   // 2일 지난 휴지통 글 지우기 (못 읽은 글이 있으면 사진은 남김 — Disk.removeMedia 규칙)
+        for (i, q) in posts.enumerated() {   // 예전에 원본 없이 받은 글 고치기 (같은 사진·영상을 가진 다른 글의 파일)
+            if let h = heal(q, among: posts + bin) { posts[i] = h; try? Disk.write(h) }
+        }
         if !UserDefaults.standard.bool(forKey: "fieldsV2") {   // 3.5: 예전 판이 접어 둔 세부 칸을 기본(펼침)으로 (한 번만)
             var ok = true
             for id in Rules.openFieldsDefault(&posts) {
@@ -103,6 +106,7 @@ extension Store {
             }
             if env["SHOT_HOOKS"] != nil {   // 첫 장면 훅 후보 (R-01)
                 edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
+                Task { try? await Task.sleep(nanoseconds: 800_000_000); self.hookFocus += 1 }   // 훅 카드까지 내려야 05 와 다른 화면
             }
             if let m = env["SHOT_MUSIC"] {   // 릴스 배경 음악 카드: 그 곡을 고른 상태로 그 카드까지 스크롤 (소리는 안 냄)
                 edit(id) { $0.music = m }
@@ -111,6 +115,9 @@ extension Store {
         }
         if env["SHOT_TAB"] == "info" { tab = .info }
         if env["SHOT_SHIP"] != nil { ship() }
+        if env["SHOT_SHIP"] != nil, env["SHOT_ATTACH"] != nil {   // 필수 첨부 단계까지 내려야 06 과 다른 화면
+            Task { try? await Task.sleep(nanoseconds: 1_200_000_000); self.shipFocus += 1 }
+        }
         if let k = env["SHOT_PIECE"], let id = curID {   // 올리기 창 [한 조각씩 붙이기] 화면, 값 = 조각 번호(0부터)
             edit(id) { $0.piece = Int(k) ?? 0 }
             shipOpen = true
@@ -187,6 +194,7 @@ extension Store {
             myStyleOpen = true
         }
         shotSync(env)   // 로그인·가입·승인 대기·내 계정·동기화 줄·다른 기기 사진 (Store+Sync.swift)
+        if env["SHOT_LIST"] != nil { open(nil) }   // 글에 견본 값을 넣은 뒤 목록으로 (목록 카드·리듬 보드 촬영)
         return true
     }
     #endif

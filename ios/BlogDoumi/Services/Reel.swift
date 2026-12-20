@@ -623,7 +623,8 @@ enum Reel {
 // ---------- 배경 음악 (웹 MUSIC·musicOf·musicPlay). 곡은 Resources/music/*.m4a (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음) ----------
 // 글마다 Post.music, 새 글은 마지막에 고른 곡 (UserDefaults "music"), 처음은 '' = 없음
 @MainActor enum Music {
-    static let list: [(id: String, name: String)] = [("", "없음"), ("lofi", "잔잔한 로파이"), ("acoustic", "경쾌한 기타"), ("beat", "신나는 비트"), ("piano", "따뜻한 피아노")]
+    static let list: [(id: String, name: String)] = [("", "없음"), ("lofi", "잔잔한 로파이"), ("acoustic", "경쾌한 기타"), ("beat", "신나는 비트"), ("piano", "따뜻한 피아노"),
+                                                        ("cafe", "카페 보사노바"), ("kids", "귀여운 우쿨렐레"), ("summer", "여름 트로피컬"), ("cinema", "감성 시네마틱")]
 
     static func of(_ p: Post) -> String { p.music ?? UserDefaults.standard.string(forKey: "music") ?? "" }
 

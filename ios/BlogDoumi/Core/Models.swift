@@ -1,5 +1,6 @@
 // 글·사진·초안 모델. JSON 키 = 웹 키(한글 포함) 그대로. 설계 문서 §5.1·§5.2.
-// 읽기: 키 없음·null·형이 다름 → 기본값. 모르는 키는 버린다.
+// 읽기: 키 없음·null·형이 다름 → 기본값. 모르는 키는 Post·Draft·Block 의 extra 에 그대로 보관했다가 다시 쓴다
+// (웹·서버가 새 칸을 더해도 아이폰에서 고쳐 저장할 때 지우지 않게, 평가보고서 V02 1단계. 안드로이드 extra 와 같음).
 // 쓰기: Block 은 media·text 를 늘 쓴다(서버가 b["media"] 로 읽음). Draft·Post 는 합성 인코딩(nil 이면 키 없음).
 import Foundation
 
@@ -78,8 +79,9 @@ struct Block: Codable, Equatable {
     var start: Double?        // 릴스 영상 장면을 몇 초부터 쓸지 (R-03, 0 이면 키 없음)
     var whole: Bool?          // 릴스 메뉴판처럼 글씨를 끝까지 보여야 하는 장면 → 꽉 채워 훑기 (서버가 true 일 때만 키를 씀)
     var x: Double?            // 릴스: AI 가 본 그 장면 주인공 가로 위치 0~1 (화면이 그 ±0.08 안에서 따라감, 2026-12-20)
+    var extra: [String: JSONAny] = [:]   // 모르는 칸 (그대로 다시 씀)
 
-    enum CodingKeys: String, CodingKey { case media, text, sec, cap, start, whole, x }
+    enum CodingKeys: String, CodingKey, CaseIterable { case media, text, sec, cap, start, whole, x }
 }
 
 struct Draft: Codable, Equatable {
@@ -104,9 +106,10 @@ struct Draft: Codable, Equatable {
     var made: String?
     var revision = 0
     var auto = 0
+    var extra: [String: JSONAny] = [:]   // 모르는 칸 (서버가 새로 더한 see 등, 그대로 다시 씀)
     var isReels: Bool { kind == "reels" }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, best, hooks, hashtags, media, made, revision, auto
     }
 }
@@ -140,8 +143,9 @@ struct Post: Codable, Equatable, Identifiable {
     var syncRev: Int? = nil       // 서버 판 번호 (0·nil = 아직 안 올림)
     var syncDirty: Bool? = nil    // 안 보낸 수정이 있음
     var syncSig: String? = nil    // 마지막으로 맞춘 내용 (rules.js syncSig)
+    var extra: [String: JSONAny] = [:]   // 모르는 칸 (웹이 새로 더한 칸, 그대로 다시 씀)
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
         case attached, stats, after, igPosted, music, igJob, trashed
@@ -165,6 +169,51 @@ struct Stats: Codable, Equatable {
     var watch: Double?        // 평균 시청 초
 
     enum CodingKeys: String, CodingKey { case views, at, reach, saved, shares, watch }
+}
+
+/// 아무 JSON 값 (모르는 칸을 형 그대로 보관). 정수는 Double 로 (2^53 넘는 값은 정밀도가 줄어듦 — ms 시각까지는 그대로)
+indirect enum JSONAny: Codable, Equatable {
+    case null, bool(Bool), num(Double), str(String), arr([JSONAny]), obj([String: JSONAny])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }   // JSON true/false 만 (숫자 1 은 Bool 로 안 읽힘)
+        else if let n = try? c.decode(Double.self) { self = .num(n) }
+        else if let t = try? c.decode(String.self) { self = .str(t) }
+        else if let a = try? c.decode([JSONAny].self) { self = .arr(a) }
+        else { self = .obj(try c.decode([String: JSONAny].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .num(let n): try c.encode(n)
+        case .str(let t): try c.encode(t)
+        case .arr(let a): try c.encode(a)
+        case .obj(let o): try c.encode(o)
+        }
+    }
+}
+
+/// 모델에 없는 키만 모은다 (같은 decoder 에서 이름 컨테이너를 한 번 더 연다)
+fileprivate func unknownKeys<K: CodingKey & CaseIterable>(_ decoder: Decoder, _ known: K.Type) -> [String: JSONAny] {
+    guard let c = try? decoder.container(keyedBy: Info.DynamicKey.self) else { return [:] }
+    let names = Set(K.allCases.map { $0.stringValue })
+    var out: [String: JSONAny] = [:]
+    for k in c.allKeys where !names.contains(k.stringValue) {
+        if let v = try? c.decode(JSONAny.self, forKey: k) { out[k.stringValue] = v }
+    }
+    return out
+}
+
+/// 보관한 모르는 키를 같은 객체에 다시 쓴다
+fileprivate func writeUnknown(_ extra: [String: JSONAny], _ encoder: Encoder) throws {
+    guard !extra.isEmpty else { return }
+    var c = encoder.container(keyedBy: Info.DynamicKey.self)
+    for (k, v) in extra { try c.encode(v, forKey: Info.DynamicKey(k)) }
 }
 
 // ---------- 너그러운 읽기 도우미 (형이 다르거나 null 이면 nil) ----------
@@ -257,6 +306,7 @@ extension Block {
         start = c.soft(Double.self, .start)
         whole = c.soft(Bool.self, .whole)
         x = c.soft(Double.self, .x)
+        extra = unknownKeys(decoder, CodingKeys.self)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -272,6 +322,7 @@ extension Block {
         try c.encodeIfPresent(start, forKey: .start)
         try c.encodeIfPresent(whole, forKey: .whole)
         try c.encodeIfPresent(x, forKey: .x)
+        try writeUnknown(extra, encoder)
     }
 }
 
@@ -300,6 +351,34 @@ extension Draft {
         made = c.soft(String.self, .made)
         revision = c.softInt(.revision) ?? 0
         auto = c.softInt(.auto) ?? 0
+        extra = unknownKeys(decoder, CodingKeys.self)
+    }
+
+    // 예전 합성 인코딩과 같게: 값 있는 칸은 encode, nil 이면 키 없음 + 모르는 칸
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encode(title, forKey: .title)
+        try c.encode(notice, forKey: .notice)
+        try c.encodeIfPresent(ad, forKey: .ad)
+        try c.encode(blocks, forKey: .blocks)
+        try c.encodeIfPresent(caption, forKey: .caption)
+        try c.encodeIfPresent(account, forKey: .account)
+        try c.encodeIfPresent(link, forKey: .link)
+        try c.encodeIfPresent(place, forKey: .place)
+        try c.encodeIfPresent(map, forKey: .map)
+        try c.encodeIfPresent(mapName, forKey: .mapName)
+        try c.encodeIfPresent(pin, forKey: .pin)
+        try c.encodeIfPresent(card, forKey: .card)
+        try c.encodeIfPresent(cardHead, forKey: .cardHead)
+        try c.encodeIfPresent(best, forKey: .best)
+        try c.encodeIfPresent(hooks, forKey: .hooks)
+        try c.encode(hashtags, forKey: .hashtags)
+        try c.encode(media, forKey: .media)
+        try c.encodeIfPresent(made, forKey: .made)
+        try c.encode(revision, forKey: .revision)
+        try c.encode(auto, forKey: .auto)
+        try writeUnknown(extra, encoder)
     }
 }
 
@@ -341,6 +420,44 @@ extension Post {
         syncRev = c.softInt(.syncRev)
         syncDirty = c.soft(Bool.self, .syncDirty)
         syncSig = c.soft(String.self, .syncSig)
+        extra = unknownKeys(decoder, CodingKeys.self)
+    }
+
+    // 예전 합성 인코딩과 같게: 값 있는 칸은 encode, nil 이면 키 없음 + 모르는 칸
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(created, forKey: .created)
+        try c.encode(updated, forKey: .updated)
+        try c.encode(media, forKey: .media)
+        try c.encode(info, forKey: .info)
+        try c.encodeIfPresent(draft, forKey: .draft)
+        try c.encodeIfPresent(prevDraft, forKey: .prevDraft)
+        try c.encode(undone, forKey: .undone)
+        try c.encode(warns, forKey: .warns)
+        try c.encodeIfPresent(job, forKey: .job)
+        try c.encode(error, forKey: .error)
+        try c.encode(url, forKey: .url)
+        try c.encodeIfPresent(doneAt, forKey: .doneAt)
+        try c.encode(copied, forKey: .copied)
+        try c.encode(copiedText, forKey: .copiedText)
+        try c.encode(savedPhotos, forKey: .savedPhotos)
+        try c.encode(titleCopied, forKey: .titleCopied)
+        try c.encode(dirty, forKey: .dirty)
+        try c.encode(mediaChanged, forKey: .mediaChanged)
+        try c.encodeIfPresent(openFields, forKey: .openFields)
+        try c.encodeIfPresent(piece, forKey: .piece)
+        try c.encodeIfPresent(attached, forKey: .attached)
+        try c.encodeIfPresent(stats, forKey: .stats)
+        try c.encodeIfPresent(after, forKey: .after)
+        try c.encodeIfPresent(igPosted, forKey: .igPosted)
+        try c.encodeIfPresent(music, forKey: .music)
+        try c.encodeIfPresent(igJob, forKey: .igJob)
+        try c.encodeIfPresent(trashed, forKey: .trashed)
+        try c.encodeIfPresent(syncRev, forKey: .syncRev)
+        try c.encodeIfPresent(syncDirty, forKey: .syncDirty)
+        try c.encodeIfPresent(syncSig, forKey: .syncSig)
+        try writeUnknown(extra, encoder)
     }
 }
 

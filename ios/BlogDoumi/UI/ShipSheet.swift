@@ -48,6 +48,7 @@ import UIKit
 
     @ViewBuilder private var content: some View {
         if let p = store.cur, let d = p.draft {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     ShipWarnLines(post: p)
@@ -59,6 +60,8 @@ import UIKit
                     }
                 }
                 .padding(16)
+            }
+            .onChange(of: store.shipFocus) { withAnimation { proxy.scrollTo("attach", anchor: .top) } }   // 촬영용: 필수 첨부 단계로
             }
             .background(Theme.bg.ignoresSafeArea())
         } else {
@@ -73,7 +76,7 @@ import UIKit
                 ShipCaptionStep(post: p)
                 ShipIgStep(post: p)
                 ShipInstaStep(post: p, draft: d)
-                ShipAttachStep(post: p, n: 5)
+                ShipAttachStep(post: p, n: 5).id("attach")
                 ShipURLStep(post: p, reels: true)
             }
         } else {
@@ -81,7 +84,7 @@ import UIKit
                 ShipPhotoStep(post: p, draft: d)
                 ShipTitleStep(post: p, draft: d)
                 ShipBodyStep(post: p)
-                ShipAttachStep(post: p, n: 4)
+                ShipAttachStep(post: p, n: 4).id("attach")
                 ShipURLStep(post: p, reels: false)
             }
         }

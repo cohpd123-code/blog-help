@@ -50,9 +50,10 @@ extension Store {
     /// [확인하고 바로 올리기]: 영상을 만들어(초안이 그대로면 만든 것 재사용) 확인 창을 연다
     func igReview() {
         guard reelProgress == nil, igMsg == nil, let p = cur, let d = p.draft else { return }
-        if let v = igVideo, igDraft == d, FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
+        if reelMissing(p) { show(Store.noSrc, 8000); return }
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }
         let music: URL? = Music.url(Music.of(p))
+        if let v = igVideo, igDraft == d, igMusic == (music?.path ?? ""), FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         reelProgress = 0
         stepFail["ig"] = nil
@@ -65,6 +66,7 @@ extension Store {
                 })
                 self.igVideo = url
                 self.igDraft = d
+                self.igMusic = music?.path ?? ""
                 self.igReviewOpen = true
                 self.show("영상을 만들었어요 · 확인해 주세요")
             } catch {
@@ -144,7 +146,10 @@ extension Store {
                 let thumb: Int = Int(((before + Reel.secOf(bi < d.blocks.count ? d.blocks[bi] : Block()) / 2) * 1000).rounded())
                 let fields = ["token": token, "caption": Rules.exportCaption(d, me: self.igUser),
                               "ad": d.notice.contains { $0.hasPrefix("[광고]") } ? "1" : "0", "thumb": String(thumb)]
-                let r = try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")
+                // 보내는 중 다른 앱으로 바꿔도 끊기지 않게 iOS 에 시간을 더 달라고 한다 (보통 30초 안팎, 평가보고서 V02 1단계)
+                let r = try await self.keepAlive("igUpload") {
+                    try await API.upload("/api/ig/reel", fields: fields, file: f, field: "video", mime: "video/mp4")
+                }
                 let jid = r["job"] as? String ?? ""
                 if jid.isEmpty { throw API.Fail(status: 200, message: API.statusMessage(200)) }
                 let now = self.nowMs
@@ -159,6 +164,14 @@ extension Store {
                 self.igMsg = nil
             }
         }
+    }
+
+    /// 앱이 뒤로 가도 work 가 끝날 때까지 iOS 에 시간을 달라고 한다 (시간이 다 되면 iOS 가 알려 주고 그때 놓아 준다)
+    func keepAlive<T>(_ name: String, _ work: () async throws -> T) async rethrows -> T {
+        let box = BgTask()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: name) { box.end() }
+        defer { box.end() }
+        return try await work()
     }
 
     /// 올리기 작업이 끝날 때까지 뒤에서 확인 (앱을 다시 켜도 igJob 이 있으면 pollAll 이 이어서). 웹 igWatch
@@ -214,5 +227,15 @@ extension Store {
             }
             return
         }
+    }
+}
+
+/// 뒤에서 하는 일 표 (keepAlive). 시간이 다 됐을 때와 일이 끝났을 때 두 번 불려도 한 번만 놓는다
+@MainActor final class BgTask {
+    var id: UIBackgroundTaskIdentifier = .invalid
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

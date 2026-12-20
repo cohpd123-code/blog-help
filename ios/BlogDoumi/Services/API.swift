@@ -69,17 +69,28 @@ enum API {
         return ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
     }
 
-    /// 파일 하나 + 글자 칸을 multipart 로 POST (/api/ig/reel). 오류 처리는 send 와 같다
+    /// 파일 하나 + 글자 칸을 multipart 로 POST (/api/ig/reel). 오류 처리는 send 와 같다.
+    /// 영상을 통째로 메모리에 올리지 않고 임시 파일에 1MB 씩 이어 붙여 그 파일에서 바로 보낸다 (평가보고서 V02 1단계)
     static func upload(_ path: String, fields: [String: String], file: URL, field: String, mime: String) async throws -> [String: Any] {
         let b = "----mukno\(UUID().uuidString)"
-        var body = Data()
-        func w(_ s: String) { body.append(s.data(using: .utf8)!) }
-        for (k, v) in fields { w("--\(b)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n") }
-        w("--\(b)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"reel.mp4\"\r\nContent-Type: \(mime)\r\n\r\n")
-        guard let bytes = try? Data(contentsOf: file) else { throw Fail(status: 0, message: "영상 파일을 읽지 못했어요. 다시 눌러 주세요.") }
-        body.append(bytes)
-        w("\r\n--\(b)--\r\n")
-        let data = try await send(path, body: body, type: "multipart/form-data; boundary=\(b)")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let readFail = Fail(status: 0, message: "영상 파일을 읽지 못했어요. 다시 눌러 주세요.")
+        do {
+            guard FileManager.default.createFile(atPath: tmp.path, contents: nil) else { throw readFail }
+            let out = try FileHandle(forWritingTo: tmp)
+            defer { try? out.close() }
+            func w(_ s: String) throws { try out.write(contentsOf: Data(s.utf8)) }
+            for (k, v) in fields { try w("--\(b)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n") }
+            try w("--\(b)\r\nContent-Disposition: form-data; name=\"\(field)\"; filename=\"reel.mp4\"\r\nContent-Type: \(mime)\r\n\r\n")
+            let inp = try FileHandle(forReadingFrom: file)
+            defer { try? inp.close() }
+            while let chunk = try inp.read(upToCount: 1 << 20), !chunk.isEmpty { try out.write(contentsOf: chunk) }
+            try w("\r\n--\(b)--\r\n")
+        } catch {
+            throw readFail
+        }
+        let data = try await send(path, body: nil, type: "multipart/form-data; boundary=\(b)", file: tmp)
         return ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
     }
 
@@ -92,13 +103,15 @@ enum API {
     }
 
     // 서버명세 1.1: 연결 실패 → 0 / 401+login → 401 / 비2xx → error 또는 기본 문구
-    private static func send(_ path: String, body: Data?, type: String = "application/json; charset=utf-8") async throws -> Data {
+    private static func send(_ path: String, body: Data?, type: String = "application/json; charset=utf-8", file: URL? = nil) async throws -> Data {
         guard let url = URL(string: baseString + path) else { throw Fail(status: 0, message: offline) }
         var req = URLRequest(url: url)
         req.timeoutInterval = 90
-        if let body = body {
+        if body != nil || file != nil {
             req.httpMethod = "POST"
             req.setValue(type, forHTTPHeaderField: "Content-Type")
+        }
+        if let body = body {
             req.httpBody = body
         }
         if let cookie = Keychain.read("session"), !cookie.isEmpty {
@@ -110,7 +123,11 @@ enum API {
         }
         let pair: (Data, URLResponse)
         do {
-            pair = try await session.data(for: req)
+            if let file = file {
+                pair = try await session.upload(for: req, fromFile: file)   // 파일에서 바로 (메모리에 통째로 올리지 않음)
+            } else {
+                pair = try await session.data(for: req)
+            }
         } catch {
             throw Fail(status: 0, message: offline)
         }

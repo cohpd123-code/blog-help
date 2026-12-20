@@ -58,7 +58,7 @@ function rhythm(list, now) {   // G-02 발행 리듬: 이번 주(월요일부터
   const latest = pub.reduce((m, p) => Math.max(m, p.doneAt), 0), gap = latest ? today - day(latest) : null;
   return { week: pub.filter(p => day(p.doneAt) >= monday).length, last: Object.fromEntries(Object.entries(last).map(([a, t]) => [a, kst(t)])), gap, warn: gap !== null && gap >= 14 };
 }
-function monthly(list, extra, ym) {   // G-05 월간 돌아보기: 그달 발행 글의 분야별 편수·조회수, 직접 적은 쿠팡 수익·체험단 선정률, 다음 달 집중 분야
+function monthly(list, extra, ym) {   // G-05 월간 돌아보기: 그달 발행 글의 분야별 편수·조회수, 직접 적은 쿠팡 수익·체험단 선정률(진행 ÷ 신청), 다음 달 집중 분야
   const rows = {}, e = extra || {};
   for (const p of list) if (p.url && p.doneAt && kst(p.doneAt).slice(0, 7) === ym) {
     const r = rows[areaOf(p.info) || '기타'] ||= { n: 0, views: 0 }; r.n++; r.views += +(p.stats?.views) || 0;
@@ -73,7 +73,7 @@ const won = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const kindOf = p => (p.draft && p.draft.kind === 'reels') || (!p.draft && p.info.채널 === '인스타') ? 'reels' : 'blog';
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 function perf(list, extra, ym, span, kind) {   // 성과 페이지 (네이버 블로그 통계·인스타 인사이트·유튜브 스튜디오 참고). ym 까지 span(기본 6)개월, kind = all·blog·reels
-  // 발행·조회수는 발행한 달, 선정은 체험단·제품리뷰 글을 만든 달로 자동(블로그+릴스 짝 글은 한 번만). 수익·신청은 직접 적은 값(채널 공통)
+  // 발행·조회수는 발행한 달, 체험단 진행은 체험단·제품리뷰 글을 만든 달로 자동(블로그+릴스 짝 글은 한 번만). 수익·신청은 직접 적은 값(채널 공통)
   span = span || 6; kind = kind || 'all';
   const yms = [...Array(span)].map((_, k) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - span + k, 1)).toISOString().slice(0, 7));
   const ex = extra || {}, months = yms.map(m => { const e = ex[m] || {}; return { ym: m, n: 0, blog: 0, reels: 0, views: 0, counted: 0, noViews: 0, picked: 0,
@@ -125,8 +125,8 @@ function perf(list, extra, ym, span, kind) {   // 성과 페이지 (네이버 �
   const rs = posts.filter(x => x.kind === 'reels' && x.reach !== null);
   if (kind !== 'blog' && rs.length) tips.push(`릴스 1편당 저장 ${won(rs.reduce((t, x) => t + (x.saved || 0), 0) / rs.length)} · 보내기 ${won(rs.reduce((t, x) => t + (x.shares || 0), 0) / rs.length)}. 저장·보내기가 많을수록 추천에 더 잘 떠요`);
   const ap = months.filter(r => r.apply), apN = ap.reduce((t, r) => t + r.apply, 0), apP = ap.reduce((t, r) => t + r.picked, 0);   // 신청 수를 적은 달만
-  if (kind === 'all' && apN) tips.push(`체험단 선정률 ${Math.round(Math.min(apP, apN) / apN * 100)}% (신청 수를 적은 ${ap.length}개월: 신청 ${apN} · 선정 ${apP})${apP / apN < .3 ? '. [포트폴리오 복사]로 신청서에 최근 리뷰를 붙여 보세요' : ''}`);
-  else if (kind === 'all' && sum('picked')) tips.push(`체험단 신청 수를 적으면 선정률을 계산해 드려요 (선정 ${sum('picked')}건은 자동으로 셌어요)`);
+  if (kind === 'all' && apN) tips.push(`체험단 선정률 ${Math.round(Math.min(apP, apN) / apN * 100)}% (신청 수를 적은 ${ap.length}개월: 신청 ${apN} · 진행 ${apP})${apP / apN < .3 ? '. [포트폴리오 복사]로 신청서에 최근 리뷰를 붙여 보세요' : ''}`);
+  else if (kind === 'all' && sum('picked')) tips.push(`체험단 신청 수를 적으면 선정률을 계산해 드려요 (진행한 글 ${sum('picked')}건은 자동으로 셌어요)`);
   if (kind === 'all' && sum('income')) { const b = months.reduce((b, r) => r.income > b.income ? r : b); tips.push(`${span}개월 수익 ${won(sum('income'))}원 · 가장 많이 번 달 ${+b.ym.slice(5)}월 ${won(b.income)}원`); }
   if (sum('noViews')) tips.push(`조회수를 안 적은 ${name}${ga} ${sum('noViews')}편 있어요. 발행 7일 뒤 적어 두면 분석이 정확해져요`);
   return { kind, months, areas: byArea, posts, typical: vs.length >= 3 ? mid : 0, tips };

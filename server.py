@@ -27,7 +27,7 @@ import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import timedelta
 
-from flask import redirect, Flask, jsonify, request, send_from_directory, session
+from flask import abort, redirect, Flask, jsonify, request, send_from_directory, session
 
 import blog_draft as bd
 
@@ -67,7 +67,8 @@ def _names(p, default):
 OR_FREE = ["google/gemma-4-31b-it:free", "openrouter/free"]   # 사진 읽는 무료 모델 (2026-12-20 /api/v1/models 확인)
 MODELS += _names("mistral", ["mistral-medium-latest"]) + _names("openrouter", OR_FREE)
 TEXT_MODELS += _names("groq", ["openai/gpt-oss-120b"]) + _names("mistral", ["mistral-small-latest", "mistral-medium-latest"]) + _names("openrouter", OR_FREE)
-models_for = lambda kind: TEXT_MODELS if kind == "reels" else MODELS
+BLOG = [m for m in MODELS if m not in LITE]   # 블로그는 글 잘 쓰는 모델만 (가벼운 모델은 짧게 써서, 평가 V02 1단계). 예비 AI 는 뒤에 그대로
+models_for = lambda kind: TEXT_MODELS if kind == "reels" else BLOG
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
 MIN_APP = {"android": 10, "ios": 3}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (3.5 = 안드로이드 10·아이폰 3)
 PASSWORD = os.environ.get("APP_PASSWORD", "")
@@ -146,8 +147,20 @@ def call_model(m, parts, timeout):
     p, _, name = m.partition(":")   # 제미나이 이름엔 ':' 가 없다 (OpenRouter 는 'openrouter:google/…:free')
     if p in EXTRA:
         base, key = EXTRA[p]
-        return bd.call_chat(base, key, name, parts, timeout=timeout, deny_training=p == "openrouter")
-    return bd.call_gemini(KEY, m, parts, wait=0, tries=1, timeout=timeout, think="low")
+        ai = bd.call_chat(base, key, name, parts, timeout=timeout, deny_training=p == "openrouter")
+    else:
+        ai = bd.call_gemini(KEY, m, parts, wait=0, tries=1, timeout=timeout, think="low")
+    ai["_m"] = m
+    return ai
+
+
+def tag(draft, ai, warns=None):
+    """초안에 쓴 모델 이름을 남긴다 (고른 이름 → 실제로 답한 이름이 다르면 함께). 가벼운·예비 모델이 쓴 블로그 글이면 알린다."""
+    m, v = ai.get("_m", ""), ai.get("_v", "")
+    draft["model"] = m if not v or v in m else f"{m} → {v}"
+    if warns is not None and draft.get("kind") != "reels" and (":" in m or m in LITE):   # 예비 AI(곳:모델)나 가벼운 모델
+        warns.append("지금 글 잘 쓰는 제미나이가 쉬고 있어 예비 AI 로 썼어요. 짧거나 덜 자세할 수 있어요 (무료 한도가 풀리는 오후 5시 뒤 새로 만들면 더 나아요)")
+    return draft
 
 
 def ask_ai(parts, models=MODELS, timeout=60, budget=170, hedge=25):
@@ -263,11 +276,13 @@ def do_draft(info, media):
     print(f"사진·영상 {len(media)}개를 보고 {'릴스를 구성하는' if reel else '글을 쓰는'} 중이에요")
     t0 = time.time()
     vids = reel and any(m.get("dur") for m in meta)   # 영상 장면 모음은 글 잘 쓰는 모델이 더 잘 읽는다 (릴스 회의 2026-12-20)
-    draft = bd.assemble(ask_ai(parts, MODELS if vids or not reel else TEXT_MODELS), info, meta)
+    ai = ask_ai(parts, MODELS if vids else TEXT_MODELS if reel else BLOG)
+    draft = bd.assemble(ai, info, meta)
     warns = bd.check(draft, info)
     took = time.time() - t0
     fixed = auto_fix(info, draft, warns) if took < AUTO_FIX_WITHIN else None
-    print(f"걸린 시간: 초안 {took:.0f}초 + 자동 고치기 {time.time() - t0 - took:.0f}초", file=sys.__stdout__, flush=True)   # 서버 기록에만 (화면 진행 안내는 그대로)
+    tag(draft, ai, warns)
+    print(f"걸린 시간: 초안 {took:.0f}초 + 자동 고치기 {time.time() - t0 - took:.0f}초 · 모델 {draft['model']}{' / ' + fixed[0]['model'] if fixed else ''}", file=sys.__stdout__, flush=True)   # 서버 기록에만 (화면 진행 안내는 그대로)
     if fixed:   # 첫 초안은 [되돌리기]로 볼 수 있게 같이 보낸다
         return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2], **({"filled": filled} if filled else {})}
     return {"draft": draft, "warns": warns, **({"filled": filled} if filled else {})}
@@ -298,7 +313,7 @@ def auto_fix(info, draft, warns):
     except Exception as e:   # 고치기가 안 되면 첫 초안을 그대로 보여 준다
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
-    new = bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")
+    new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
     new_w = bd.check(new, info)
     return (new, new_w, len(warns) - len(new_w)) if len(new_w) < len(warns) else None
 
@@ -307,7 +322,7 @@ def do_revise(info, draft, req):
     need_key()
     print("고칠 곳을 반영하는 중이에요")
     ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, req)}], models_for(draft.get("kind")), budget=120)
-    new = bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog")   # 블로그·릴스는 처음 만든 대로
+    new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)   # 블로그·릴스는 처음 만든 대로
     return {"draft": new, "warns": bd.check(new, info)}
 
 
@@ -599,6 +614,40 @@ def safe_headers(r):   # 다른 사이트 안에 끼워 넣기·형식 바꿔치
     return r
 
 
+def body(*need):
+    """요청 JSON 을 dict 로. 모양이 틀리면 400 (예전엔 500 이 났음, 평가 V02 1단계). need 는 꼭 있어야 하는 초안 칸."""
+    j = request.get_json(silent=True)
+    ok = isinstance(j, dict) and isinstance(j.get("info", {}), dict)
+    if ok and "draft" in need:
+        d = j.get("draft")
+        ok = isinstance(d, dict) and isinstance(d.get("blocks"), list) and isinstance(d.get("media"), list)
+    if ok and "media" in need:
+        ok = isinstance(j.get("media", []), list) and all(isinstance(m, dict) for m in j.get("media", []))
+    if not ok:
+        abort(400)
+    return j
+
+
+@app.errorhandler(400)
+@app.errorhandler(415)
+def bad_request(_):
+    return jsonify(error="요청 모양이 맞지 않아요. 앱(화면)을 새로고침하거나 최신 버전으로 업데이트해 주세요."), 400
+
+
+@app.errorhandler(500)
+def server_error(_):
+    return jsonify(error="서버에서 오류가 났어요. 잠시 뒤 다시 눌러 주세요."), 500
+
+
+def running():
+    return sum(j.get("status") == "run" for j in list(jobs.values()))
+
+
+@app.get("/health")
+def health():   # 배포 직전에 확인: 진행 중 작업이 0일 때만 올린다 (로그인 없이 숫자만)
+    return jsonify(ok=True, running=running())
+
+
 @app.errorhandler(413)
 def too_big(_):
     return jsonify(error="보내는 파일이 너무 커요. 사진은 30장 이하, 릴스는 60초 이하로 줄여 주세요."), 413
@@ -643,21 +692,32 @@ def assetlinks():
                                 "sha256_cert_fingerprints": [ANDROID_SHA256]}}])
 
 
-fails = []  # 틀린 시각. 10분에 10번 틀리면 모두 잠근다 (이미 들어온 기기는 쿠키로 계속 쓸 수 있음)
+fails = {}  # 접속 주소 → 틀린 시각들. 그 주소만 10분에 10번 틀리면 잠근다 (예전엔 모두가 잠겼음, 평가 V02 2단계)
+FAIL_ALL = 100   # 여러 주소에서 한꺼번에 틀리면(무작위 대입) 모두 잠근다
+
+
+def client_ip():
+    # 앞단(클라우드플레어·Render)이 적은 값만 믿는다. X-Forwarded-For 맨 앞은 보내는 쪽이 꾸밀 수 있어 맨 뒤(프록시가 붙인 것)를 쓴다.
+    # 꾸며도 FAIL_ALL 이 전체를 막는다. 내 PC 서버는 remote_addr.
+    h = request.headers
+    return (h.get("CF-Connecting-IP") or (h.get("X-Forwarded-For") or "").split(",")[-1] or request.remote_addr or "").strip()
 
 
 @app.post("/api/login")
 def login():
-    now = time.time()
-    fails[:] = [t for t in fails if now - t < 600]
-    if len(fails) >= 10:
+    now, ip = time.time(), client_ip()
+    for k in list(fails):
+        fails[k] = [t for t in fails[k] if now - t < 600]
+        if not fails[k]:
+            del fails[k]
+    if len(fails.get(ip, [])) >= 10 or sum(map(len, fails.values())) >= FAIL_ALL:
         return jsonify(error="비밀번호를 여러 번 틀렸어요. 10분 뒤 다시 해 주세요."), 429
     pw = str((request.get_json(silent=True) or {}).get("password", ""))
     if not PASSWORD or hmac.compare_digest(pw.encode(), PASSWORD.encode()):
         session.permanent = True
         session["ok"] = TAG
         return jsonify(ok=True)
-    fails.append(now)
+    fails.setdefault(ip, []).append(now)
     return jsonify(error="비밀번호가 맞지 않아요"), 401
 
 
@@ -666,18 +726,18 @@ def me():
     # minApp: 이 서버와 맞는 가장 낮은 앱 버전 (안드로이드 versionCode·아이폰 build). 낮으면 앱이 업데이트 카드를 띄운다 (PRD F-02)
     # ai: 지금 쓸 수 있는 모델 수 / 전체 (한도가 찬 모델은 풀릴 때까지 빠짐)
     return jsonify(ok=True, key=bool(KEY), naver=bool(NAVER_ID and NAVER_SECRET), minApp=MIN_APP,
-                   ai={"live": len(live_models()), "total": len(MODELS)}, sync=SYNC)
+                   ai={"live": len(live_models()), "total": len(MODELS)}, sync=SYNC, running=running())
 
 
 @app.post("/api/draft")
 def api_draft():
-    j = request.get_json()
+    j = body("media")
     return start(do_draft, j.get("info") or {}, j.get("media") or [])
 
 
 @app.post("/api/revise")
 def api_revise():
-    j = request.get_json()
+    j = body("draft")
     req = str(j.get("request", "")).strip()
     if not req or not j.get("draft"):
         return jsonify(error="고칠 점을 적어 주세요"), 400
@@ -686,7 +746,7 @@ def api_revise():
 
 @app.post("/api/guide")
 def api_guide():
-    text = str((request.get_json() or {}).get("text", "")).strip()
+    text = str(body().get("text", "")).strip()
     if len(text) < 10:
         return jsonify(error="가이드 글을 붙여넣어 주세요"), 400
     return start(do_guide, text)
@@ -707,7 +767,7 @@ def do_mystyle(text):
 
 @app.post("/api/mystyle")
 def api_mystyle():
-    text = str((request.get_json() or {}).get("text", "")).strip()
+    text = str(body().get("text", "")).strip()
     if len(text) < 300:
         return jsonify(error="예전 글을 300자 넘게 붙여넣어 주세요 (글 2~3개면 더 정확해요)"), 400
     try:
@@ -720,9 +780,11 @@ def api_mystyle():
 @app.post("/api/check")
 def api_check():
     """정보를 고쳤거나 문단·사진을 직접 뺐을 때: 표시 문구·링크·해시태그를 다시 맞추고 다시 검사 (AI 안 씀)."""
-    j = request.get_json()
+    j = body("draft")
     info, d = j.get("info") or {}, j["draft"]
     new = bd.assemble(d, info, d["media"], fill_missing=False, kind=d.get("kind") or "blog")   # 초안을 만든 채널 그대로
+    if d.get("model"):
+        new["model"] = d["model"]
     return jsonify(draft=new, warns=bd.check(new, info))
 
 
