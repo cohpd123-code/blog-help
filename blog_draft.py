@@ -427,8 +427,9 @@ def reels_rules(info):
 - best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 썸네일(커버)이 된다. 첫 장면은 위 '영상 우선'을 따른다.
 - 메뉴판·영수증·안내문처럼 글씨를 끝까지 읽어야 하는 사진 장면에는 "whole": true 를 붙인다 (화면이 잘리지 않게 훑어 보여 준다).
 - pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 둘째 장면 자막에 같은 말이 있으면 "". 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
-- card: 영상 마지막 {CARD_SEC:g}초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내. 자막에서 이미 말한 것(같은 숫자·같은 낱말)은 카드에 다시 쓰지 말고, 자막에 없는 정보만 (자막을 그대로 되풀이하면 촌스러워요).
-  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 쓸 사실이 2개보다 적으면 [].
+- card: 영상 마지막 {CARD_SEC:g}초 '저장해 두세요' 정보 카드 (저장·보내기 권유는 서버가 넣는다). [이름, 값] 줄 0~4개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내. 자막에서 이미 말한 것(같은 숫자·같은 낱말)은 카드에 다시 쓰지 말고, 자막에 없는 정보만 (자막을 그대로 되풀이하면 촌스러워요).
+  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 아는 것만 0~4줄 (모르면 []).
+  작성자가 '누구에게 추천할지' 질문에 답했으면 맨 앞에 ["이런 분께", 그 답의 대상을 줄인 말] 한 줄 (예: 답 '데이트로 또 갈래요' → "데이트할 때"). 답에 없는 대상은 쓰지 않는다.
 
 [캡션]
 - 첫 줄은 핵심 한 줄(30자 이내). '더 보기' 전에 보이는 부분이다. 영상은 감각, 캡션은 정보.
@@ -840,10 +841,39 @@ def cut_fit(dur, start, sec):
     return round(max(0, start), 1), round(sec, 1)
 
 
-def card_head(info):
-    """정보 카드 머리말 = 권유 하나 (마케팅 회의 2026-12-20): 내돈내산 맛집·여행은 같이 갈 사람에게 보내기, 그 밖(체험단·정보형)은 저장."""
-    go = area(info) in ("맛집", "카페·디저트", "아기랑 맛집", "아이랑 갈 곳", "다이빙", "골프")
-    return "같이 갈 사람에게 보내 두세요" if self_paid(info) and go else "가기 전에 저장해 두세요" if go else "저장해 두고 꺼내 보세요"
+# 끝 카드 권유 (2026-12-20 사용자 "본 사람들이 저장이나 공유 꼭 하게" → 11명 회의): 위 노란 띠 = 저장(언제 꺼내 볼지),
+# 아래 흰 알약 = 보내기(누구에게). 인스타 순위 신호에서 저장·보내기는 서로 다른 동작이라 둘 다, 압박·참여 미끼 말은 쓰지 않는다.
+CARD_SAVE = {"맛집": "주문할 때 꺼내 보게 저장", "카페·디저트": "카페 가기 전에 저장", "아기랑 맛집": "아기랑 외식 전에 저장",
+             "아이랑 갈 곳": "주말 나들이 전에 저장", "육아템": "살 때 비교하게 저장", "육아 일상": "공감되면 저장해 두세요",
+             "제품": "살 때 비교하게 저장", "뷰티": "살 때 비교하게 저장", "다이빙": "다이빙 가기 전에 저장", "골프": "부킹 전에 저장해 두세요"}
+# (내돈내산, 체험단). 체험단은 '같이 가자'는 말을 빼고 정보가 필요한 사람으로 (광고 표시는 [광고]가 영상 내내)
+CARD_SHARE = {"맛집": ("같이 갈 사람에게 보내기", "맛집 찾는 친구에게 보내기"), "카페·디저트": ("카페 메이트에게 보내기",) * 2,
+              "아기랑 맛집": ("육아 동지에게 보내기",) * 2, "아이랑 갈 곳": ("육아 동지에게 보내기",) * 2, "육아템": ("육아 동지에게 보내기",) * 2,
+              "육아 일상": ("육아 동지에게 보내기",) * 2, "제품": ("고민하던 친구에게 보내기", "고민 중인 분께 보내기"),
+              "뷰티": ("피부 고민 친구에게 보내기", "고민 중인 분께 보내기"), "다이빙": ("같이 갈 버디에게 보내기", "다이빙 친구에게 보내기"),
+              "골프": ("같이 칠 동반자에게 보내기", "골프 친구에게 보내기")}
+
+
+def card_head(info, pin=""):
+    """끝 카드 노란 띠 = 저장 권유. 장소 글에 짧은 위치 칩이 있으면 '세부 가기 전에 저장'처럼 그곳 이름으로."""
+    p = re.sub(r"\s*근처$", "", str(pin or "")).strip()
+    if area(info) in PLACES and p and len(p) <= 6:
+        return f"{p} 가기 전에 저장"
+    return CARD_SAVE.get(area(info), "나중에 꺼내 보게 저장")
+
+
+def card_share(info):
+    """끝 카드 흰 알약 = 보내기 권유 (내돈내산이면 같이 갈 사람, 체험단이면 정보가 필요한 사람)."""
+    two = CARD_SHARE.get(area(info), ("필요한 친구에게 보내기",) * 2)
+    return two[0] if self_paid(info) else two[1]
+
+
+def card_cta(caption, info):
+    """캡션 마지막 줄에 저장·보내기 권유가 없으면 한 줄 붙인다 (AI 가 빠뜨려도 권유가 남게, 이미 있으면 그대로)."""
+    c = str(caption or "").rstrip()
+    if not c or re.search(r"저장|보내|꺼내", "\n".join(c.splitlines()[-2:])):
+        return c
+    return c + "\n" + ("같이 갈 사람에게 보내 두세요" if self_paid(info) and area(info) in PLACES else "나중에 꺼내 보게 저장해 두세요")
 
 
 def stretch(blocks, media):
@@ -910,12 +940,49 @@ def said(row, subs):
     return any((w if w[0].isdigit() else w[:2]) in subs for w in words if w not in CARD_PLAIN)
 
 
-def card_rows(v, subs=""):
-    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 자막에서 이미 한 말은 빼고, 2줄보다 적으면 카드를 그리지 않는다."""
+WHO = "이런 분께"
+
+
+def who_row(rows, info):
+    """'추천하는 것처럼' 줄 (11명 회의, 공정위 추천·보증 지침): 작성자가 '누구에게 추천할지' 질문에 답했을 때만, 그 답에 있는 낱말로만.
+    이름은 광고 글에서도 안전한 '이런 분께' 하나. 값에 '추천·강추'가 있거나 답에 없는 낱말이면 버린다."""
+    ans = re.search(r"추천할지\s*:\s*(.+)", str((info or {}).get("한줄평") or ""))
+    if not ans:
+        return None
+    for name, val in rows:
+        if name.replace(" ", "") in ("이런분께", "추천", "추천대상") and not re.search(r"추천|강추", val):
+            words = re.findall(r"[0-9][0-9~·\-]*[^\s]*|[가-힣A-Za-z]{2,}", val)
+            if words and all((w if w[0].isdigit() else w[:2]) in ans[1] for w in words):
+                return [WHO, val]
+    return None
+
+
+def fill_rows(info, pin):
+    """카드 줄이 2개보다 적을 때 서버가 아는 사실로: 위치(장소 글만, 동네까지·번지 없음) → 이름. 저장의 목적이 '어디·무엇'을 보관하는 것이라 자막과 겹쳐도 넣는다."""
+    out, a = [], area(info)
+    if a in PLACES:
+        p = str(pin or "").strip()
+        if not p:
+            p = next((t for t in reversed(address(info).split()) if re.fullmatch(r"[가-힣]+(동|구|읍|면|역)", t)), "")
+        if p:
+            out.append(["위치", p[:18]])
+    name = (info.get("대상") or "").strip()
+    if name and a != "육아 일상":   # 육아 일상의 '대상'은 아이·가족일 수 있어 넣지 않는다
+        out.append(["이름" if a in PLACES else "제품", name[:18]])
+    return out
+
+
+def card_rows(v, subs="", info=None, pin=""):
+    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 자막에서 이미 한 말은 뺀다.
+    맨 앞은 근거 있는 '이런 분께' 줄, 2줄보다 적으면 info 의 위치·이름으로 채운다 (2026-12-20: 카드가 빠져 권유 없이 끝나던 것 고침)."""
     rows = [[str(r[0]).strip()[:5], str(r[1]).strip()[:18]] for r in (v if isinstance(v, list) else [])
             if isinstance(r, (list, tuple)) and len(r) == 2 and str(r[0]).strip() and str(r[1]).strip()]
-    rows = [r for r in rows if not said(r, subs)][:5]
-    return rows if len(rows) >= 2 else []
+    who = who_row(rows, info) if info is not None else None
+    rows = [r for r in rows if r[0].replace(" ", "") not in ("이런분께", "추천", "추천대상") and not said(r, subs)]
+    if info is not None and len(rows) < 2:
+        names = {r[0] for r in rows}
+        rows += [r for r in fill_rows(info, pin) if r[0] not in names][:2 - len(rows)]
+    return ([who] if who else []) + rows[:5 - bool(who)]
 
 
 def carry(ai, draft):
@@ -1006,11 +1073,12 @@ def assemble_reels(ai, info, media, fill_missing):
         "pin": str(ai.get("pin") or "").strip()[:16],
         **({"best": ai["best"]} if isinstance(ai.get("best"), int) else {}),
         "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip()][:3] if isinstance(ai.get("hooks"), list) else [],
-        "card": card_rows(ai.get("card"), " ".join(str(b.get("text", "")) for b in blocks)),
+        "card": card_rows(ai.get("card"), " ".join(str(b.get("text", "")) for b in blocks), info, ai.get("pin")),
         **({"outro": outro} if outro else {}),
         **({"see": [str(x)[:120] for x in ai["see"][:30]]} if isinstance(ai.get("see"), list) else {}),   # 고치기 때 AI 가 사진을 다시 못 보니 영상 구간 설명을 남겨 둔다
-        "cardHead": card_head(info),
-        "caption": str(ai.get("caption", "")).strip(),
+        "cardHead": card_head(info, ai.get("pin")),
+        "cardShare": card_share(info),
+        "caption": card_cta(ai.get("caption", ""), info),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
         "place": address(info),

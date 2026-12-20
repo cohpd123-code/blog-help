@@ -278,7 +278,7 @@ assert "대표 메뉴" in b.signature(pi) and "되풀이하지 않는다" in b.s
 
 # 릴스 위치 칩·정보 카드 (릴스디벨롭안_V01)
 assert b.card_rows([["메뉴", "라멘"], ["가격", "980엔"], ["x"], "bad", ["", "y"]]) == [["메뉴", "라멘"], ["가격", "980엔"]]
-assert b.card_rows([["메뉴", "라멘"]]) == [] and b.card_rows(None) == []
+assert b.card_rows([["메뉴", "라멘"]]) == [["메뉴", "라멘"]] and b.card_rows(None) == []
 assert len(b.card_rows([["a", "b"]] * 9)) == 5
 assert b.carry({"title": "새"}, {"pin": "성수동", "card": [["a", "b"]]})["pin"] == "성수동"
 assert b.carry({"pin": ""}, {"pin": "성수동"})["pin"] == ""
@@ -367,7 +367,8 @@ assert _vd["blocks"][0]["media"] == 3, "영상으로 연 훅은 대표 사진으
 assert "겹침" not in [x["text"] for x in _vd["blocks"]], "같은 영상 겹친 구간은 뺌"
 assert all(s + c <= 21.5 - b.CUT_TAIL + 1e-6 for m, s, c in _cuts if m == 2), _cuts
 assert _vd["blocks"][-1]["text"] == "시야 하나로 충분" and _vd["outro"] == "시야 하나로 충분"
-assert _vd["cardHead"] == "같이 갈 사람에게 보내 두세요" and b.card_head({"유형": "체험단", "분야": "맛집"}) == "가기 전에 저장해 두세요"
+assert _vd["cardHead"] == "다이빙 가기 전에 저장" and _vd["cardShare"] == "같이 갈 버디에게 보내기"
+assert b.card_head({"유형": "체험단", "분야": "맛집"}) == "주문할 때 꺼내 보게 저장" and b.card_share({"유형": "체험단", "분야": "맛집"}) == "맛집 찾는 친구에게 보내기"
 assert sum(x["sec"] for x in _vd["blocks"]) >= 12, "영상 재료가 있으면 영상 컷을 늘려 20초 쪽으로"
 _many = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": t, "sec": 1.5, "text": str(t)} for t in (1, 4, 7, 10, 13)]}, {}, _vm, False)
 assert sum(x["media"] == 2 for x in _many["blocks"]) == 4, "한 영상 최대 4컷"
@@ -419,7 +420,24 @@ _subs = "세부 바다에서 만난 니모 최대 시야 15m 맑은 바다 물�
 assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋음)"], ["수온", "따뜻함"], ["장비", "상태 좋음"]], _subs) == []
 assert b.card_rows([["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"], ["웨이팅", "20분"]], "20분 기다릴 만함") == [["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"]]
 assert "최대 40초" in b.build_reels_prompt({"분야": "맛집"}, [{"kind": "사진"}] * 3)
-print("끝 카드 중복·40초 점검 통과")
+# 2026-12-20 끝 카드 저장·공유 (11명 회의): 카드가 빠져 권유 없이 끝나지 않게, 추천 줄은 작성자 답이 있을 때만
+_dv = {"유형": "내돈내산", "분야": "다이빙", "대상": "세부 스노쿨링"}
+assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋음)"]], _subs, _dv, "세부") == [["위치", "세부"], ["이름", "세부 스노쿨링"]], "줄이 모자라면 위치·이름으로"
+assert b.card_head(_dv, "세부") == "세부 가기 전에 저장" and b.card_head(_dv, "판교역 근처") == "판교역 가기 전에 저장" and b.card_head(_dv, "서울 성동구 성수동") == "다이빙 가기 전에 저장"
+assert b.card_rows([], "", {"분야": "맛집", "지도": "경기 성남시 분당구 판교역로 1"}) == [["위치", "분당구"]], "주소는 구·동까지, 번지 없음"
+assert b.card_rows([], "", {"분야": "육아 일상", "대상": "우리 아들", "지도": "서울 강남구 역삼동 1"}) == [], "육아 일상은 이름·주소를 넣지 않음"
+_ad = {"유형": "체험단", "분야": "맛집", "한줄평": "다시 갈지, 누구에게 추천할지: 데이트로 또 갈래요"}
+assert b.card_rows([["추천", "데이트 강추"], ["메뉴", "파스타"], ["가격", "1.8만원"]], "", _ad) == [["메뉴", "파스타"], ["가격", "1.8만원"]], "추천·강추 낱말은 버림"
+assert b.card_rows([["이런 분께", "데이트할 때"], ["메뉴", "파스타"]], "", _ad)[0] == ["이런 분께", "데이트할 때"]
+assert b.card_rows([["이런 분께", "아이랑 가는 분"], ["메뉴", "파스타"]], "", _ad)[0] == ["메뉴", "파스타"], "답에 없는 대상은 버림"
+assert not any(r[0] == "이런 분께" for r in b.card_rows([["이런 분께", "데이트할 때"]], "", {"분야": "맛집"})), "답이 없으면 추천 줄 없음"
+assert b.card_rows([["이런 분께", "3~6세"], ["놀거리", "모래놀이"]], "", {"분야": "아이랑 갈 곳", "한줄평": "몇 살에게 추천할지: 3~6세"})[0] == ["이런 분께", "3~6세"]
+assert b.card_cta("좋았어요", _dv).endswith("같이 갈 사람에게 보내 두세요") and b.card_cta("좋았어요\n세부 갈 때 꺼내 보게 저장해 두세요", _dv).count("저장") == 1
+assert b.card_cta(b.card_cta("[광고]\n좋았어요", _ad), _ad).startswith("[광고]") and b.card_cta(b.card_cta("x", _ad), _ad).count("저장") == 1
+_vd2 = b.assemble_reels({**_va, "card": [], "pin": "세부"}, _dv, _vm, True)
+assert _vd2["card"] and _vd2["cardHead"] == "세부 가기 전에 저장" and _vd2["cardShare"], "다이빙 릴스도 끝 카드와 권유가 나옴"
+assert "이런 분께" in b.reels_rules({})
+print("끝 카드 중복·40초·저장·공유 점검 통과")
 # 평가 V02 3단계: 같은 길이 사진 장면은 짧게·길게 번갈아 (합은 그대로, 첫 장면·영상은 그대로)
 _vm = [{"file": f"{i}.jpg", "kind": "사진"} for i in range(1, 6)] + [{"file": "v.mp4", "kind": "영상", "dur": 10}]
 _vb = [{"media": 1, "sec": 2.5}, {"media": 2, "sec": 2.5}, {"media": 3, "sec": 2.5}, {"media": 4, "sec": 2.5}, {"media": 6, "sec": 2.0}, {"media": 5, "sec": 2.5}]

@@ -532,7 +532,8 @@ function musicPlay(id, sec) {   // 미리 듣기·미리보기 재생 (스피커
   musicEl = new Audio(`/static/music/${id}.m4a`); musicEl.volume = 0.5; musicEl.loop = true; musicEl.play().catch(() => {});
   if (sec) { const me = musicEl; setTimeout(() => me === musicEl && musicPlay(''), sec * 1000); }
 }
-const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0) + (d.card?.length ? CARD_SEC : 0));
+const hasCard = d => !!(d.card?.length || d.cardShare);   // 끝 카드: 줄이 있거나 보내기 권유가 있으면 (2026-12-20 회의: 줄이 없어도 권유는 남게)
+const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0) + (hasCard(d) ? CARD_SEC : 0));
 function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 오른쪽 칸에 둘 고칠 것 목록 (미리보기도 오른쪽으로)
   queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
   const scenes = d.blocks.map((b, i) => {
@@ -560,7 +561,7 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
     <p class="meta">${d.revision ? `${h(d.revision)}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${h(d.auto)}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
     ${scenes}
     ${d.notice.length ? `<div class="notice" style="margin-top:18px"><span class="cap">캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
-    ${d.pin || d.card?.length ? `<div class="caption"><span class="lbl">영상에 들어가는 정보</span>${d.pin ? `📍 위치 칩 (둘째 장면): ${h(d.pin)}` : ''}${d.card?.length ? `${d.pin ? '<br>' : ''}마지막 정보 카드 (${CARD_SEC}초): ${d.card.map(([k, v]) => `${h(k)} ${h(v)}`).join(' · ')}` : ''}</div>` : ''}
+    ${d.pin || hasCard(d) ? `<div class="caption"><span class="lbl">영상에 들어가는 정보</span>${d.pin ? `📍 위치 칩 (둘째 장면): ${h(d.pin)}` : ''}${hasCard(d) ? `${d.pin ? '<br>' : ''}마지막 카드 (${CARD_SEC}초): 「${h(d.cardHead || '가기 전에 저장해 두세요')}」${(d.card || []).map(([k, v]) => ` · ${h(k)} ${h(v)}`).join('')}${d.cardShare ? ` · 「${h(d.cardShare)}」` : ''}` : ''}</div>` : ''}
     <div class="caption"><span class="lbl">캡션</span>${h(d.caption).replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</div>
     ${d.account ? `<p class="extra">계정 태그: ${h(d.account)}</p>` : ''}
     ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
@@ -691,24 +692,33 @@ function reelCard(ctx, d, src, t) {
   }
   ctx.fillStyle = `rgba(12,13,15,${.62 * a})`; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.globalAlpha = a; ctx.textBaseline = 'middle';
-  const top = H * .17, head = d.cardHead || (d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요');   // 권유 하나 (서버가 글 종류·분야로 정함)
-  ctx.font = `900 ${16 * u}px ${REEL_FONT}`; ctx.textAlign = 'center';
-  const hw = ctx.measureText(head).width + 28 * u;
-  ctx.fillStyle = '#FFE38A'; ctx.beginPath(); ctx.roundRect((W - hw) / 2, top - 15 * u, hw, 30 * u, 3 * u); ctx.fill();
-  ctx.fillStyle = '#16181B'; ctx.fillText(head, W / 2, top + u);
-  const rows = d.card || [], gap = Math.min(44 * u, (H * .62 - H * .25) / Math.max(1, rows.length - 1));
+  // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare, 0.6초 뒤 떠오르고 1.4초에 한 번 톡). 2026-12-20 11명 회의
+  const none = !(d.card || []).length, top = H * (none ? .34 : .21), head = d.cardHead || (d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요'), rise = (1 - a) * 12 * u;
+  ctx.textAlign = 'center';
+  let fs = 18;
+  for (; fs > 15; fs--) { ctx.font = `900 ${fs * u}px ${REEL_FONT}`; if (ctx.measureText(head).width + 28 * u <= W - 48 * u) break; }
+  ctx.font = `900 ${fs * u}px ${REEL_FONT}`;
+  const hw = Math.min(W - 48 * u, ctx.measureText(head).width + 28 * u);
+  ctx.fillStyle = '#FFE38A'; ctx.beginPath(); ctx.roundRect((W - hw) / 2, top - 17 * u + rise, hw, 34 * u, 3 * u); ctx.fill();
+  ctx.fillStyle = '#16181B'; ctx.fillText(head, W / 2, top + u + rise, hw - 20 * u);
+  const rows = (d.card || []).slice(0, 5), y0 = H * .30, gap = Math.min(40 * u, (H * .52 - y0) / Math.max(1, rows.length - 1));
   ctx.font = `700 ${15 * u}px ${REEL_FONT}`;
   const vx = Math.max(100 * u, 50 * u + Math.max(0, ...rows.map(([k]) => ctx.measureText(k).width)));   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
   rows.forEach(([k, v], j) => {
-    const y = H * .25 + j * gap;
+    const y = y0 + j * gap;
     ctx.textAlign = 'left'; ctx.font = `700 ${15 * u}px ${REEL_FONT}`; ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.fillText(k, 36 * u, y);
     ctx.font = `900 ${19 * u}px ${REEL_FONT}`;
     let x = vx;
     const R = W - 36 * u - SIDE(ctx, y, u);
     for (const [part, hi] of numParts(v)) { ctx.fillStyle = hi ? '#FFE14D' : '#fff'; ctx.fillText(part, x, y, R - x); x += ctx.measureText(part).width; }
-    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(36 * u, y + 22 * u, R - 36 * u, Math.max(1, u / 2));
+    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(36 * u, y + Math.min(22 * u, gap / 2), R - 36 * u, Math.max(1, u / 2));
   });
   ctx.restore();
+  if (d.cardShare && t > .6) {
+    const k = Math.min(1, (t - .6) / .25), y = H * (none ? .44 : .60) + (1 - k) * 10 * u, pop = t > 1.4 && t < 1.8 ? 1 + .06 * Math.sin(Math.PI * (t - 1.4) / .4) : 1;
+    const cx = (W - SIDE(ctx, y, u)) / 2;   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
+    ctx.save(); ctx.translate(cx, y); ctx.scale(pop, pop); ctx.translate(-cx, -y); pill(ctx, d.cardShare, y, u, k); ctx.restore();
+  }
   adMark(ctx, d, u);
 }
 // 자막 자리 (릴스고도화안_V02): 음식은 보통 사진 가운데라 가운데는 피하고, 위(26%)·아래(60%) 띠 중 덜 복잡한 쪽.
@@ -800,7 +810,7 @@ async function runReel(p, cv, pre) {
     if (vid) src.pause();
     if (me !== reelRun) return false;
   }
-  if (d.card?.length) {   // 마지막 정보 카드 (마지막 장면 사진 위)
+  if (hasCard(d)) {   // 마지막 정보 카드 (마지막 장면 사진 위)
     const src = srcs[srcs.length - 1];
     await reelScene(me, t => reelFrame(ctx, d, d.blocks.length, src, t, CARD_SEC), CARD_SEC);
     if (me !== reelRun) return false;
@@ -1176,7 +1186,7 @@ async function igSave(el) {
   } catch (e) { toast(e.message, 6000); el.disabled = false; }
 }
 // 만든 영상을 다시 써도 되는지: 초안·음악이 같아야 (음악을 바꾸고 올리면 예전 곡이 나가던 것, 평가 V02 1단계)
-const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.draft.outro, p.draft.cardHead, p.media.length, musicOf(p)]);
+const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.draft.outro, p.draft.cardHead, p.draft.cardShare, p.media.length, musicOf(p)]);
 async function igReview(p, el) {
   const d = p.draft;
   const key = reelKey(p);
