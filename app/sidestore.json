@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.7",
-     "buildVersion": "15",
-     "date": "2026-12-20T17:23:55+09:00",
-     "localizedDescription": "릴스 초안을 만들 때 앱이 꺼지던 문제를 고쳤어요 (영상 장면을 적은 메모리로 뽑기)\n릴스 장면 모음이 더 빨라졌어요\n사진 고르기 뒤 사진이 빠지던 문제 고침, 만드는 동안 알림 표시, 꺼짐 기록 보강",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.7/BlogDoumi.ipa",
-     "size": 7392361,
+     "version": "4.8",
+     "buildVersion": "16",
+     "date": "2026-12-20T19:56:25+09:00",
+     "localizedDescription": "HDR·4K 영상으로 릴스를 만들 때 앱이 꺼지던 문제 고침\n무거운 영상 작업을 하나씩 처리해 멈춤·꺼짐 줄임\n릴스 끝에 저장·공유 권유 카드가 늘 나와요\n음악을 안 고르면 분야에 맞는 기본곡이 들어가요\n질문 답을 바꾸면 알려 주고 [바뀐 내용 반영하기]\n달별 숫자가 다른 기기 숫자를 덮지 않게\n아이폰 만료 안내를 LocalDevVPN·SideStore 순서로\n(급한 고침: 평가 V03 P0 꺼짐 고침)",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.8/BlogDoumi.ipa",
+     "size": 7421321,
      "minOSVersion": "17.0"
     }
    ],
