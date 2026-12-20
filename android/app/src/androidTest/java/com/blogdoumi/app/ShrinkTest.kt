@@ -26,6 +26,10 @@ class ShrinkTest {
             InstrumentationRegistry.getInstrumentation().context.assets.open("clip_av.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
         }
         check(sample, true)
+        for (a in listOf("hdr_pq.mp4", "hdr_t10.mp4")) {   // S23+ 처럼 10비트·HDR 영상도 줄여져야 (2026-12-20 실기 실패)
+            val f = File(ctx.cacheDir, a).also { f -> InstrumentationRegistry.getInstrumentation().context.assets.open(a).use { i -> f.outputStream().use { i.copyTo(it) } } }
+            check(f, false)
+        }
         val user = File(ctx.filesDir, "reelsrc/diving/2_영상.mp4")
         if (user.isFile) check(user, false)
     }

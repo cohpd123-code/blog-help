@@ -113,6 +113,8 @@ jobs:
           # 골라 지우기·휴지통은 맨 끝에 (SHOT_BIN 은 마지막 글 2개를 정말 휴지통으로 옮겨서, 뒤에 찍으면 그 글을 못 연다)
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_PICK=1;         snap 38_골라지우기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_BIN=1;          snap 39_휴지통
+          # 영상 칸 채우기는 견본 글을 바꿔 저장하므로 맨 끝에 (앞에 두면 06c 가 같아짐). 끝 카드 정보 부족 안내는 05_릴스초안에 이미 보임
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_VMETA=1; snap 47_영상칸채우기
           ls -la shots
 
       - name: 같은 화면이 두 번 찍혔는지 검사

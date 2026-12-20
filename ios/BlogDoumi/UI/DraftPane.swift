@@ -38,6 +38,11 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
         } else if let was = post.draftFeel, Rules.feeling(post) != was {   // 웹 feelBox (사진도 바뀌었으면 위 안내 하나만)
             NoteCard(icon: "text.bubble", text: "질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.",
                      button: "바뀐 내용 반영하기") { store.feelFix() }
+        } else if draft.isReels, (draft.card ?? []).allSatisfy({ ["위치", "이름", "제품", "이런 분께"].contains($0.first ?? "") }),
+                  Rules.answers(post).count < Rules.questions(post).count {
+            // 웹 cardBox: 끝 카드가 위치·이름뿐이면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스)
+            NoteCard(icon: "rectangle.and.text.magnifyingglass", text: "끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.",
+                     button: "질문에 답하러 가기") { store.goQa() }
         }
     }
 }

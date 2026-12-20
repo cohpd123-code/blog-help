@@ -42,34 +42,40 @@ object Shrink {
         } finally { r.release() }
         val sec = minOf(MAX_SEC, dur - from)
         if (sec <= 0.1 || size.first <= 0 || size.second <= 0) throw IllegalStateException("영상을 읽지 못함")
-        val (fw, fh) = Clip.fit(size.first, size.second, 1280)
-        val (w, h) = (if (rot % 180 != 0) fh to fw else fw to fh).let { (a, b) -> maxOf(2, a and 1.inv()) to maxOf(2, b and 1.inv()) }   // 인코더는 짝수 크기
         val n = (sec * FPS).roundToInt()
         val sound = runCatching {
             Sound.mix(listOf(Sound.Part(path, (from * 1_000_000).toLong(), 0, (n.toLong() * Sound.RATE / FPS).toInt())), (n.toLong() * Sound.RATE / FPS).toInt())?.let { Sound.aac(it) }
         }.getOrNull()
-        // 빨리 그리면 HWUI 가 프레임을 버린다 (Reel 과 같음) → 많이 버렸으면 천천히 한 번 더
-        for (safe in listOf(false, true)) {
+        // 빨리 그리면 HWUI 가 프레임을 버린다 (Reel 과 같음) → 많이 버렸으면 천천히 한 번 더.
+        // 그래도 안 되면(실기 S23+ 2026-12-20: 같은 영상이 한 번 실패 후 다시 안 올라감) 960·1.5Mbps 로 한 번 더. 실패 이유는 모아서 던진다 (Sync 가 기록 창에 남김)
+        val why = mutableListOf<String>()
+        for ((side, rate, safe) in listOf(Triple(1280, 2_500_000, false), Triple(1280, 2_500_000, true), Triple(960, 1_500_000, true))) {
+            val (fw, fh) = Clip.fit(size.first, size.second, side)
+            val (w, h) = (if (rot % 180 != 0) fh to fw else fw to fh).let { (a, b) -> maxOf(2, a and 1.inv()) to maxOf(2, b and 1.inv()) }   // 인코더는 짝수 크기
             out.delete()
             try {
-                val got = encode(path, from, rot, w, h, n, sound, out, safe)
-                if (abs(got - n) > 6) continue
-                if (out.length() > MAX_BYTES) throw IllegalStateException("사본이 25MB 넘음")
-                return@withContext
-            } catch (e: Exception) {
+                val got = encode(path, from, rot, w, h, n, sound, out, safe, side, rate)
+                when {
+                    abs(got - n) > 6 -> why += "${side}: 프레임 $got/$n"
+                    out.length() > MAX_BYTES -> why += "${side}: ${out.length() / 1_048_576}MB"
+                    else -> return@withContext
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
                 out.delete(); throw e
+            } catch (e: Exception) {
+                why += "${side}${if (safe) "s" else ""}: ${e.javaClass.simpleName} ${e.message ?: ""}"
             }
         }
         out.delete()
-        throw IllegalStateException("프레임을 많이 잃음")
+        throw IllegalStateException("영상 줄이기 실패 (${size.first}×${size.second} 회전$rot ${"%.1f".format(dur)}초) — ${why.joinToString(" / ")}")
     }
 
     /** 돌려줌 = 먹서에 쓴 프레임 수 */
-    private suspend fun encode(path: String, from: Double, rot: Int, w: Int, h: Int, n: Int, sound: Pair<MediaFormat, List<Sound.Sample>>?, out: File, safe: Boolean): Int {
+    private suspend fun encode(path: String, from: Double, rot: Int, w: Int, h: Int, n: Int, sound: Pair<MediaFormat, List<Sound.Sample>>?, out: File, safe: Boolean, side: Int, rate: Int): Int {
         val enc = MediaCodec.createEncoderByType(MIME)
         val fmt = MediaFormat.createVideoFormat(MIME, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 2_500_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, rate)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
         }
@@ -120,7 +126,7 @@ object Shrink {
         var f = 0
         var posted = 0L
         try {
-            Clip.decode(path, n, rot, (from * 1_000_000).toLong(), 1.0, 1280) { b ->
+            Clip.decode(path, n, rot, (from * 1_000_000).toLong(), 1.0, side) { b ->
                 currentCoroutineContext().ensureActive()
                 val c = surface.lockHardwareCanvas()
                 try { if (b != null && !b.isRecycled) c.drawBitmap(b, null, dst, paint) }

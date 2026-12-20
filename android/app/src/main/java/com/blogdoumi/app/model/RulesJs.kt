@@ -122,6 +122,10 @@ object RulesJs {
     suspend fun exportCaption(d: Draft, me: String = ""): String = via("exportCaption", Json.draftToJson(d), me, parse = ::str) { Rules.exportCaption(d) }
     suspend fun categoryOf(info: Map<String, String>): String = via("categoryOf", JSONObject(info), parse = ::str) { Rules.categoryOf(info) }
     suspend fun pieces(d: Draft): List<Piece> = via("pieces", Json.draftToJson(d), parse = ::parsePieces) { Rules.pieces(d).map { it.copy(name = Rules.pieceName(it)) } }
+    /** 네이버 영상 올리기 창 칸: (제목, 정보, 태그) */
+    suspend fun videoMeta(d: Draft, cap: String): Triple<String, String, String> = via("videoMeta", Json.draftToJson(d), cap, parse = { s ->
+        JSONObject(s).let { o -> Triple(o.getString("title"), o.getString("info"), o.getString("tags")) }
+    }) { Rules.videoMeta(d, cap) }
     suspend fun resultReport(p: Post): String = via("resultReport", Json.postToJson(p, backup = true), parse = ::str) { Rules.resultReport(p) }
     /** ch = {neighbors, visitors, followers} 채널 숫자 (평가 V02 3단계, 없으면 빈 칸) */
     suspend fun portfolio(list: List<Post>, ch: JSONObject = JSONObject()): String = via("portfolio", posts(list), ch, parse = ::str) { Rules.portfolio(list) }

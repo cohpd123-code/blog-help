@@ -369,6 +369,13 @@ object Rules {
     }
 
     /** 조각 이름: '제목' / '사진 03~04 + 문단' / '위치·해시태그' */
+    /** 네이버 영상 올리기 창 칸 (웹 rules.js videoMeta, 2026-12-20): 제목 40자 · 정보 = 그 영상 사진 설명(없으면 제목) 200자 ·
+     *  태그 = 해시태그에서 #·특수문자를 뺀 것 10개까지 쉼표로 (네이버가 '특수문자는 태그로 등록할 수 없습니다'로 막음). rules.js 실패 때 대체용 */
+    fun videoMeta(d: Draft, cap: String): Triple<String, String, String> {
+        val tags = d.hashtags.map { it.replace(Regex("[^0-9A-Za-z가-힣]"), "") }.filter { it.isNotEmpty() }.distinct().take(10)
+        return Triple(d.title.take(40), cap.ifEmpty { d.title }.take(200), tags.joinToString(", "))
+    }
+
     fun pieceName(c: Piece): String = if (c.title) "제목" else
         (if (c.photos.isNotEmpty()) "사진 ${pad(c.photos[0].first)}${if (c.photos.size > 1) "~" + pad(c.photos.last().first) else ""} + " else "") +
             (if (c.end) "위치·해시태그" else "문단")

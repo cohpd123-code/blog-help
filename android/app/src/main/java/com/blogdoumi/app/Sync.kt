@@ -850,6 +850,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
                         vidFails[m.id] = n
                         Log.w("Sync", "영상 줄이기 실패 ${n}번째: ${e.javaClass.simpleName}")
                         if (n >= 3) {   // 세 번 실패해야 '못 보냄'으로 (한 번은 잠깐 메모리·디코더가 모자란 것일 수 있음)
+                            Crash.note(s.app, e, "영상 사본 줄이기 실패 (앱은 계속, 다음에 켤 때 기록 창)")   // 실기에서만 나는 실패라 이유를 [기록 복사]로 받는다
                             setMedia(p.id, m.id) { it.copy(noUpV = true) }
                             s.toast("이 영상은 줄이지 못해 다른 기기로 보내지 못했어요. 이 폰에서는 그대로 쓸 수 있어요", 7000)
                         }

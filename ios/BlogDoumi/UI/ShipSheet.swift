@@ -609,6 +609,29 @@ private struct ShipCheck: View {
 // ---------- 한 조각씩 붙이기 (P1-4, 웹 shipPieces) ----------
 // 제목 → (사진 번호 + ▲설명) + 문단 … → 위치·해시태그. [복사하고 다음으로]를 누르면 복사 후 네이버 블로그 앱으로 넘어간다.
 // 진행(post.piece)은 글에 저장돼 네이버에 다녀와도, 창을 닫았다 열어도 이어진다.
+/// 네이버 영상 올리기 창 칸 채우기 (웹 shipPieces 의 pc-vid): 제목·정보·태그 줄마다 [복사]
+@MainActor private struct VideoMetaBox: View {
+    @EnvironmentObject var store: Store
+    let vm: Rules.VideoMeta
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "영상 올리기 창 칸 채우기").font(.subheadline.weight(.bold))
+            ForEach([("제목", vm.title), ("정보", vm.info), ("태그", vm.tags)].filter { !$0.1.isEmpty }, id: \.0) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: row.0).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 30, alignment: .leading)
+                    Text(verbatim: row.1).font(.subheadline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("복사") { store.copyMeta(row.1) }.buttonStyle(.bordered).controlSize(.small)
+                }
+            }
+            Text(verbatim: "태그는 # 없이 쉼표로 넣어요 (최대 10개). 내가 찍은 영상이면 'AI 활용'은 꺼 두면 돼요.").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill))
+    }
+}
+
 @MainActor private struct PieceCard: View {
     @EnvironmentObject var store: Store
     let post: Post
@@ -647,6 +670,10 @@ private struct ShipCheck: View {
                     }
                 }
                 ShipNote(text: "**① 사진 \(nums)번 넣기** — 네이버 사진 버튼 → 저장한 사진 \(nums)번" + (c.cap.isEmpty ? "" : "\n사진 설명 칸: ▲ \(c.cap)"))
+                let dm: [DraftMedia] = Rules.usedMedia(draft)
+                if c.photos.contains(where: { $0 >= 1 && $0 <= dm.count && dm[$0 - 1].kind == "영상" }) {
+                    VideoMetaBox(vm: Rules.videoMeta(draft, cap: c.cap))
+                }
             }
             ShipNote(text: (c.photos.isEmpty ? "" : "② ") + (c.title ? "네이버 **제목 칸**에 붙여넣기" : "이 문단 붙여넣기"))
             Text(verbatim: c.text)

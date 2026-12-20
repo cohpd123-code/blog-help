@@ -102,6 +102,14 @@ class RulesJsTest {
         assertTrue(str(call("exportCaption", d)).contains("@Mukno_Test"))
     }
 
+    @Test fun videoMetaSameAsKotlin() {   // 네이버 영상 창 칸: rules.js 와 대체 Kotlin 이 같은 결과
+        val d = Draft(title = "세부 스노쿨링 솔직후기", hashtags = listOf("#세부", "#스노쿨링!", "#a_b", "#세부"))
+        for (cap in listOf("", "거북이 만난 순간")) {
+            val o = org.json.JSONObject(call("videoMeta", Json.draftToJson(d), cap))
+            assertEquals(com.blogdoumi.app.model.Rules.videoMeta(d, cap), Triple(o.getString("title"), o.getString("info"), o.getString("tags")))
+        }
+    }
+
     @Test fun categoryOf() {
         val infos = inputs.getJSONArray("infos")
         val exp = expected.getJSONObject("categoryOf")

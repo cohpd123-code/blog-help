@@ -78,6 +78,9 @@ internal fun DraftPane(store: Store, p: Post) {
         else Notice("사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.", "바뀐 사진으로 다시 쓰기") { store.redraft() }
     } else if (p.draftFeel != null && Rules.feeling(p) != p.draftFeel) {   // 웹 feelBox: 초안 뒤 질문 답·느낀 점을 바꾸면 (사진도 바뀌었으면 위 안내 하나만)
         Notice("질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.", "바뀐 내용 반영하기") { store.feelFix() }
+    } else if (reel && d.card.orEmpty().all { it.firstOrNull() in listOf("위치", "이름", "제품", "이런 분께") } && Rules.answers(p).size < Rules.questions(p).size) {
+        // 웹 cardBox: 끝 카드가 위치·이름뿐이면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스)
+        Notice("끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.", "질문에 답하러 가기") { store.goQa() }
     }
     Checks(store, p, d)
     if (reel) ReelPaper(store, p, d) else BlogPaper(store, p, d)

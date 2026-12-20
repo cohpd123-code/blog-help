@@ -565,7 +565,8 @@ class Store(val app: Application) {
         saveSoon(p.id)
     }
 
-    fun goQa() { setTab("info"); qaFocus++ }
+    /** 질문 칸으로: 탭을 바꾸면 정보 화면이 새로 그려져 그때의 qaFocus 를 '본 값'으로 잡으므로, 화면이 뜬 뒤에 올린다 (아니면 안 내려감) */
+    fun goQa() { val far = tab != "info"; setTab("info"); if (far) scope.launch { delay(350); qaFocus++ } else qaFocus++ }
 
     /** '올릴 곳·글 종류·세부 칸' 접는 칸 열고 닫기 (기억, 웹 toggle → openFields) */
     fun setOpenFields(v: Boolean) {
@@ -980,6 +981,9 @@ class Store(val app: Application) {
     }
 
     /** 서식 포함 복사 (웹 copyRich): 글자 + HTML(첫 소제목 굵게). 안 되면 글자만 */
+    /** 영상 창 칸 하나 복사 (웹 copyMeta) */
+    fun copyMeta(v: String) { if (copy(v)) toast("복사했어요 · 네이버 영상 창의 칸에 붙여넣으세요", 2500) }
+
     private fun copyRich(text: String): Boolean = try {
         val cm = clipboard ?: throw IllegalStateException()
         cm.setPrimaryClip(ClipData.newHtmlText("블로그도우미", text, Rules.richHtml(text)))
@@ -1029,7 +1033,9 @@ class Store(val app: Application) {
 
     // ---------- 3.7 웹 규칙(rules.js) 결과 (웹규칙공유_설계_V01 3장): 올리기 창은 열기 전에 계산해 둔 값만 읽는다 ----------
     /** 올리기 창·인스타 확인 창이 쓰는 카테고리·조각·본문·캡션. draft·info 가 같을 때만 그대로 쓴다 */
-    class ShipRules(val id: String, val draft: Draft, val info: Map<String, String>, val category: String, val pieces: List<Piece>, val text: String, val caption: String, val me: String = "")
+    class ShipRules(val id: String, val draft: Draft, val info: Map<String, String>, val category: String, val pieces: List<Piece>, val text: String, val caption: String, val me: String = "",
+                    /** 조각마다 영상이 있으면 네이버 영상 창 칸 (제목, 정보, 태그), 없으면 null (웹 shipPieces 의 pc-vid) */
+                    val vmeta: List<Triple<String, String, String>?> = emptyList())
     var shipRules: ShipRules? by mutableStateOf(null)
         private set
     /** 창이 읽는 값: 이 글의 마지막 계산 (draft 가 바뀐 직후면 다시 계산될 때까지 앞의 값) */
@@ -1040,8 +1046,10 @@ class Store(val app: Application) {
         val me = igUser   // 캡션은 내 인스타 아이디에 따라 달라진다 (내 계정 태그는 뺌) → 연결을 바꾸면 다시 계산
         shipRules?.takeIf { it.id == p.id && it.draft == d && it.info == p.info && it.me == me }?.let { return it }
         val t = System.nanoTime()
-        val r = ShipRules(p.id, d, p.info, RulesJs.categoryOf(p.info), if (d.reels) emptyList() else RulesJs.pieces(d),
-            if (d.reels) "" else RulesJs.exportText(d), if (d.reels) RulesJs.exportCaption(d, me) else "", me)
+        val pcs = if (d.reels) emptyList() else RulesJs.pieces(d)
+        val r = ShipRules(p.id, d, p.info, RulesJs.categoryOf(p.info), pcs,
+            if (d.reels) "" else RulesJs.exportText(d), if (d.reels) RulesJs.exportCaption(d, me) else "", me,
+            pcs.map { c -> if (c.photos.any { it.second == "영상" }) RulesJs.videoMeta(d, c.cap) else null })
         android.util.Log.i("RulesJs", "올리기 창 규칙 계산 ${(System.nanoTime() - t) / 1_000_000}ms")
         shipRules = r
         return r

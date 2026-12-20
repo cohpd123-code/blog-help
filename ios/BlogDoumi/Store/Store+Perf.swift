@@ -41,6 +41,12 @@ extension Store {
         show(v.isEmpty ? "조회수를 지웠어요" : "조회수를 적었어요")
     }
 
+    /// 영상 창 칸 하나 복사 (웹 copyMeta)
+    func copyMeta(_ v: String) {
+        UIPasteboard.general.string = v
+        show("복사했어요 · 네이버 영상 창의 칸에 붙여넣으세요", 2500)
+    }
+
     func copyReport() {
         guard let p = cur else { return }
         UIPasteboard.general.string = Rules.resultReport(p)
