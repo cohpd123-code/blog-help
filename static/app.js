@@ -1202,9 +1202,10 @@ async function igPost(p, el) {
   fd.append('thumb', Math.round((d.blocks.slice(0, bi).reduce((a, b) => a + (b.sec || 2), 0) + (d.blocks[bi]?.sec || 2) / 2) * 1000));
   el.disabled = true; msg('영상을 서버로 보내는 중이에요…');
   try {
-    let r = await fetch('/api/ig/reel', { method: 'POST', body: fd }).catch(() => { throw new Error('인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.'); });
+    const hd = auth ? { Authorization: 'Bearer ' + await sbTok() } : {};   // 회원 로그인만 한 사람도 통과 (api() 와 같게, 2026-12-20 앱 세션 지적)
+    let r = await fetch('/api/ig/reel', { method: 'POST', headers: hd, body: fd }).catch(() => { throw new Error('인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요.'); });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401) { showLogin(); throw new Error('비밀번호를 넣어 주세요'); }
+    if (r.status === 401) { if (j.sync) SB = j.sync; showLogin(j.reason === 'pending' ? 'wait' : null); throw new Error(j.reason === 'pending' ? '관리자가 가입을 승인하면 쓸 수 있어요' : '로그인해 주세요'); }
     if (!r.ok) throw new Error(j.error || `서버 오류(${r.status})예요`);
     p.igJob = { id: j.job, at: Date.now() }; await save(p);   // 영상은 서버에 있으니 나머지(1~3분)는 뒤에서 기다린다
     $('#ig').close(); renderSide();
