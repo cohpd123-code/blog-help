@@ -867,6 +867,7 @@ async function recordReel(p, cv, tries = 0) {
   rec.ondataavailable = e => e.data.size && parts.push(e.data);
   const stopped = new Promise(ok => { rec.onstop = ok; });
   reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);
+  const poster = cv.toDataURL('image/jpeg', .7);   // 아이폰은 재생 전 미리보기가 검게 보여서 첫 장면 그림을 따로 둔다 (가상 아이폰 시험 2026-12-23)
   rec.start(250);
   if (bed) { const t = ac.currentTime, g = bed.g.gain; g.setValueAtTime(0, t); g.linearRampToValueAtTime(bed.vol, t + 0.2); g.setValueAtTime(bed.vol, t + Math.max(0.3, bed.len - 1.2)); g.linearRampToValueAtTime(0, t + bed.len); bed.start(); }
   // 창이 가려지면 브라우저가 그리기를 멈추는데 녹화는 그 시간을 그대로 남긴다(쉬기를 눌러도 크롬은 빈 시간이 남음, 2026-12-20 시험).
@@ -888,7 +889,7 @@ async function recordReel(p, cv, tries = 0) {
   ac?.suspend();
   if (!ok || !parts.length) throw new Error('stopped');
   const ext = type.includes('mp4') ? 'mp4' : 'webm';
-  return new File([new Blob(parts, { type: type.split(';')[0] })], `릴스_${(p.info.대상 || 'reel').replace(/[\\/:*?"<>|\s]+/g, '_')}.${ext}`, { type: type.split(';')[0] });
+  return Object.assign(new File([new Blob(parts, { type: type.split(';')[0] })], `릴스_${(p.info.대상 || 'reel').replace(/[\\/:*?"<>|\s]+/g, '_')}.${ext}`, { type: type.split(';')[0] }), { poster });
 }
 async function saveFiles(files) {
   if (ios && navigator.canShare?.({ files })) {
@@ -901,9 +902,9 @@ async function saveFiles(files) {
 function tapSave(files) {   // 저장 창을 닫기만 하면 AbortError (저장됨으로 표시하지 않음)
   const d = $('#save'), vid = files.length === 1 && files[0].type.startsWith('video/'), url = vid ? URL.createObjectURL(files[0]) : '';
   d.innerHTML = `<div class="band t-ig">${vid ? '영상을 다 만들었어요' : `사진 ${files.length}개 준비가 끝났어요`}</div><div class="ig-body">
-    ${vid ? `<video src="${url}" controls playsinline></video>` : ''}
-    <p>아래 버튼을 누르고, 열리는 창에서 <b>[${vid ? '비디오 저장' : '이미지 저장'}]</b>을 고르면 <b>사진 앱</b>에 저장돼요.</p></div>
-    <div class="dlg-foot"><button type="button" class="btn ghost">닫기</button><button type="button" class="btn primary">${ic('down')}${vid ? '영상' : '사진'} 저장</button></div>`;
+    ${vid ? `<video src="${url}" poster="${files[0].poster || ''}" controls playsinline></video>` : ''}
+    <p>아래 버튼을 누르고, 열리는 창에서 <b>[${vid ? '비디오 저장' : files.length > 1 ? `${files.length}개의 이미지 저장` : '이미지 저장'}]</b>을 고르면 <b>사진 앱</b>에 저장돼요.</p></div>
+    <div class="dlg-foot"><button type="button" class="btn ghost">닫기</button><button type="button" class="btn primary" autofocus>${ic('down')}${vid ? '영상' : '사진'} 저장</button></div>`;
   $('#toast').classList.remove('on');
   return new Promise((ok, no) => {
     d.onclose = () => { if (url) URL.revokeObjectURL(url); d.innerHTML = ''; no(new DOMException('', 'AbortError')); };
@@ -1251,7 +1252,7 @@ async function igReview(p, el) {
   }
   const paid = d.notice.length && p.info.유형 !== '쿠팡';
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">올리기 전에 확인</div><div class="ig-body">
-    <video src="${reelUrl(p._reel)}" controls playsinline></video>
+    <video src="${reelUrl(p._reel)}" poster="${p._reel.poster || ''}" controls playsinline></video>
     <p class="meta" style="text-align:center"><b>@${h(localStorage.igUser)}</b> · 약 ${secs(d)}초 · 음악 ${h(MUSIC.find(([id]) => id === musicOf(p))?.[1] || '없음')} · 피드에도 보임</p>
     <div class="caption"><span class="lbl">캡션</span>${h(exportCaption(d, localStorage.igUser))}</div>
     ${paid ? `<p class="dlg-warn" style="margin:0">올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → <b>유료 파트너십 레이블 추가</b>를 켜 주세요. 이 표시는 자동으로 못 켜요.</p>` : ''}
