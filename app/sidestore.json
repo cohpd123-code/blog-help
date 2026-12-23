@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.9",
-     "buildVersion": "17",
-     "date": "2026-12-21T00:51:18+09:00",
-     "localizedDescription": "네이버 블로그 영상 올리기 창의 제목·정보·태그를 [복사]로 채워요 (태그는 # 없이 쉼표)\n릴스 끝 카드에 위치·이름뿐이면 질문에 더 답하라고 알려 줘요\n영상 사본을 못 보내면 화질을 낮춰 한 번 더 보내요\n(급한 고침: 4.8 직후 네이버 영상 칸 채우기 요청 반영)",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.9/BlogDoumi.ipa",
-     "size": 7431781,
+     "version": "4.10",
+     "buildVersion": "18",
+     "date": "2026-12-23T17:54:10+09:00",
+     "localizedDescription": "릴스를 만드는 동안 다른 글을 열어도 영상과 글이 섞이지 않아요\n성과 보기에서 앱이 꺼지던 문제를 고쳤어요\n달별 숫자는 고친 칸만 저장해서 다른 기기에서 적은 숫자가 지워지지 않아요\n팔로워 수를 주별로 볼 수 있어요\n열리지 않는 영상이 있어도 릴스를 끝까지 만들어요\n'서버를 깨우는 중' 안내가 괜히 뜨던 것을 줄였어요\n(급한 고침: 꺼짐: 성과 보기에서 앱이 꺼지던 것과 달별 숫자가 지워지던 것 고침)",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.10/BlogDoumi.ipa",
+     "size": 7445562,
      "minOSVersion": "17.0"
     }
    ],
