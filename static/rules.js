@@ -330,6 +330,18 @@ function monthlyMerge(base, over) {
   for (const [ym, v] of Object.entries(monthlyClean(over))) out[ym] = { ...out[ym], ...v };
   return out;
 }
-const RULES = { exportText, videoMeta, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
+// 인스타 팔로워 날짜별 기록 (평가 V04): 달별 숫자 안에 날마다 한 칸. 계정 저장소(push_kv)가 영문 소문자 칸 이름만 받아서 1일 = followersa … 26일 = followersz, 27일 = followersza … 31일 = followersze
+const followKey = day => 'followers' + (day > 26 ? 'z' : '') + String.fromCharCode(96 + (day > 26 ? day - 26 : day));
+function followWeeks(all, today, n) {   // 토~금 한 주(인스타 12주 챌린지 표와 같은 기간)마다 마지막으로 적힌 팔로워 수와 늘어난 수. 새 주부터, 적힌 주만
+  const out = [], iso = t => new Date(t).toISOString().slice(0, 10), t0 = Date.parse(today + 'T00:00:00Z'), day = 864e5;
+  const sat = t0 - (new Date(t0).getUTCDay() + 1) % 7 * day, m = monthlyClean(all);
+  for (let w = (n || 12); w >= 0; w--) {   // 하나 더 앞 주는 늘어난 수 계산에만
+    const from = sat - w * 7 * day; let v = 0;
+    for (let d = 0; d < 7; d++) { const s = iso(from + d * day); v = +(m[s.slice(0, 7)] || {})[followKey(+s.slice(8))] || v; }
+    if (v) out.push({ from: iso(from), to: iso(from + 6 * day), followers: v, diff: out.length ? v - out.at(-1).followers : null });
+  }
+  return out.reverse().slice(0, n || 12);
+}
+const RULES = { followKey, followWeeks, exportText, videoMeta, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }

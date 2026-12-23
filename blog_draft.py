@@ -810,12 +810,23 @@ def when(info):
 
 def tidy(text, info=None):
     """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며). info 가 있으면 AI 가 틀리게 쓴 'YYYY년 (M월) (방문) 기준'을 방문일로 바꾼다
-    (평가 V03 P0-6: 국밥 글에 '2024년 방문 기준 가격')."""
+    (평가 V03 P0-6: 국밥 글에 '2024년 방문 기준 가격'). '방문 기준'이거나 가격 바로 옆일 때만, 작성자·가이드가 적은 말이면 그대로
+    (평가 V04 P0-2: '2023년 기준 누적 판매 100만 대' 같은 맞는 연도를 바꾸던 것)."""
     if info is not None:
-        text = WHEN_RE.sub(when(info), text)
+        flat = lambda s: re.sub(r"\s", "", s)
+        said = flat(f"{info.get('소개') or ''} {info.get('한줄평') or ''}")
+
+        def fix(m):
+            cut = r"[!?\n]|\.(?!\d)"   # 3.5만원의 점에서는 끊지 않는다
+            after = re.split(cut, text[m.end():])[0][:25]
+            near = re.split(cut, text[:m.start()])[-1][-15:] + "|" + after
+            return when(info) if flat(m[0]) not in said and ("방문" in m[0] or PRICE.search(near) and not STAT.search(after)) else m[0]
+        text = WHEN_RE.sub(fix, text)
     return re.sub(r"(\d원) (이며|이고|이에요|이었어요|이었고|이라|이니|인데|으로|입니다)", r"\1\2", text)
 
 
+PRICE = re.compile(r"\d\s?[만천]?\s?원|가격|요금|입장료")
+STAT = re.compile(r"누적|판매량|매장\s?수|\d\s?개\s?매장|1위|만족도|순위|점유율|수상")   # 가격이 아니라 그 해의 통계
 WHEN_RE = re.compile(r"(?:19|20)\d\d년\s?(?:\d{1,2}월\s?)?(?:방문\s?)?기준")
 
 
@@ -1029,7 +1040,7 @@ def assemble_reels(ai, info, media, fill_missing):
             x = round(min(1.0, max(0.0, float(b["x"]))), 2) if b.get("x") is not None else None
         except (TypeError, ValueError):
             x = None
-        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text", "")).strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
+        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text") or "").strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
                        **({"whole": True} if b.get("whole") is True else {})})
     best = ai.get("best")
     if isinstance(best, int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" and blocks and blocks[0]["media"] != best \
@@ -1062,7 +1073,7 @@ def assemble_reels(ai, info, media, fill_missing):
         blocks[-1]["text"] = outro   # 마무리 한마디는 마지막 장면 자막으로
     stretch(blocks, media)
     vary(blocks, media)
-    tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
+    tags = hashtag_list(info.get("필수해시태그"), *(ai.get("hashtags") or []))
     notice = insta_notice(info)
     return {
         "kind": "reels",
@@ -1099,6 +1110,22 @@ def insta_of(info):
 LEAK = re.compile(r"^\s*\[?(나만의 스타일|글 스타일|솔직 단골노트)[^\n]*$", re.M)
 
 
+HEAD_MAX = 45   # 소제목 한 줄 길이 한도
+
+
+def split_head(text):
+    """AI 가 소제목과 본문을 한 줄로 붙여 주면 나눈다. 안 나누면 화면·두 앱이 문단 전체를 소제목으로 보고 사진 위로 올린다 (평가 V04).
+    '☕ 소금빵 가격. 소금빵은 3,500원이고…' → 소제목 줄 + 본문. 나눌 곳이 없으면 앞 이모지를 떼어 본문으로 둔다."""
+    first, nl, rest = text.partition("\n")
+    if len(first) <= HEAD_MAX or not EMOJI.match(first) or first.startswith(("✔", INSTA_LINE)):
+        return text
+    m = re.match(r"((?:✅ 한눈에 정리|📝 솔직 한줄평))\s*[-–—:·.]?\s*(\S.*)$", first)   # 우리 틀의 소제목 (쿠팡 링크 자리를 ✅ 로 찾는다)
+    m = m or re.match(r"([^가-힣]*[가-힣].{0,%d}?(?<=[가-힣0-9)\]]))[.!?:]\s+(\S.*)$" % HEAD_MAX, first)   # '1.'·'vs.' 에서는 나누지 않는다
+    if m and len(m[1]) <= HEAD_MAX and not re.search(r"[요다]$", m[1]):
+        return f"{m[1]}\n{m[2]}{nl}{rest}"
+    return re.sub(r"^(?:%s|[\uFE0F\u200D\s])+" % EMOJI.pattern, "", first) + nl + rest   # 이모지만 뗀다 ('[확인 필요' 괄호·따옴표는 그대로)
+
+
 def assemble(ai, info, media, fill_missing=True, kind=None):
     if (kind or ai.get("kind") or ("reels" if reels(info) else "blog")) == "reels":
         return assemble_reels(ai, info, media, fill_missing)
@@ -1109,7 +1136,7 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
     for b in ai.get("blocks", []):
         m = b.get("media")
         m = m if isinstance(m, int) and 1 <= m <= n and m not in used else None
-        text = LEAK.sub("", str(b.get("text", ""))).strip()
+        text = split_head(LEAK.sub("", str(b.get("text") or "")).strip())
         if not (m or text):
             continue
         if m:
@@ -1119,7 +1146,7 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
     if fill_missing:   # AI 가 빠뜨린 사진은 마지막 사진 다음에 (한줄평 뒤로 밀리지 않게)
         at = max((i + 1 for i, b in enumerate(blocks) if b["media"]), default=len(blocks))
         blocks[at:at] = [{"media": m, "text": ""} for m in range(1, n + 1) if m not in used]
-    tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
+    tags = hashtag_list(info.get("필수해시태그"), *(ai.get("hashtags") or []))
     for b in blocks:
         b["text"] = tidy(b["text"], info)
     blocks = [b for b in blocks if not (b["media"] is None and b["text"].startswith(INSTA_LINE))]   # 다시 조립할 때 겹치지 않게
@@ -1152,14 +1179,17 @@ UNTOLD = {"웨이팅": WAIT, "재방문": AGAIN, "또 갈": AGAIN, "또 올": AG
           "속이 풀": "속이|해장|풀리", "속이 확": "속이|해장|풀리", "입맛에": "입맛"}   # 지어낸 맛 평가 (내 말투를 넣으면 잘 생겨서 2026-12-19 추가)
 # 지어낸 감각(맛·냄새·식감)과 단정(주차·친절·가성비 등): 작성자 말에 그 낱말 줄기가 없으면 걸린다 (평가 V02 1단계, 실제 초안의 '고소한 냄새'·'주차 공간 넉넉' 등)
 UNTOLD.update({w: w for w in ("고소", "바삭", "쫄깃", "촉촉", "담백", "짭짤", "달달", "매콤", "얼큰", "꾸덕", "탱글", "육즙", "냄새",
-                              "주차", "넉넉", "친절", "깨끗", "가성비", "기대 이상", "평소보다")})
+                              "주차", "넉넉", "친절", "깨끗", "가성비", "기대 이상", "평소보다",
+                              "아삭", "깊은 맛", "훌륭", "든든", "적당한 양", "챙겨주", "눈치", "개방감", "그립감", "서비스")})   # 둘째 줄: 평가 V04 (체험단 글에서 못 잡던 말)
+UNTOLD.update({"신선": "신선|싱싱", "풍미": "풍미|향", "매콤": "매콤|맵|매운|매웠", "평일": "평일|[월화수목금]요일"})
+LABEL = re.compile(r"^\s*✔[^:：\n]{1,14}[:：]", re.M)   # '✔ 주차·웨이팅:' 줄 이름은 우리 틀이 쓰라고 한 말
 
 
 def untold(text, info):
     """작성자가 말하지 않았는데 글에 들어간 경험(웨이팅·재방문 의사·지어낸 맛 평가). 모두 모아 '·'로 (자동 고치기가 한 번에 빼게)."""
-    said = (info.get("한줄평") or "") + (info.get("소개") or "")
-    flat = re.sub(r"\s", "", text)
-    return "·".join([w for w, ok in UNTOLD.items() if w.replace(" ", "") in flat and not re.search(ok.replace(" ", r"\s?"), said)][:4])   # 한 번에 4개까지
+    said = " ".join(str(info.get(k) or "") for k in ("한줄평", "소개", "대상", "제공받은것", "필수키워드", "제목키워드"))   # 가이드가 넣으라는 말도 지어낸 말이 아니다
+    text = re.sub(r"제\s?입맛에는|\d\s?주\s?차", "", LABEL.sub("", text))   # '생후 3주차'는 주차장이 아니다
+    return "·".join(w for w, ok in UNTOLD.items() if re.search(w.replace(" ", r"\s?"), text) and not re.search(ok.replace(" ", r"\s?"), said))   # 띄어쓰기를 다 지우면 '주신 선물'이 '신선'이 된다
 
 
 NO_MADEUP = "작성자의 느낀 점·질문 답·소개·사진에 근거가 없는 문장(지어낸 맛·경험·팁)은 빼 줘"   # 자동 고치기에 늘 붙임 (토론 T2)

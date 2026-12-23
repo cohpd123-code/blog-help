@@ -7,6 +7,7 @@ os.environ["GEMINI_API_KEY"] = "fake"
 import server  # noqa: E402
 
 calls = []
+REVISED = [{"media": 1, "text": "크림파스타가 진했어요"}, {"media": 2, "text": ""}, {"media": None, "text": "총평"}]   # 자동 고치기 답 (비우면 사진 빠진 답)
 
 
 def fake_gemini(key, model, parts, wait=60, tries=5, **_):
@@ -16,7 +17,7 @@ def fake_gemini(key, model, parts, wait=60, tries=5, **_):
         return {"플랫폼": "레뷰", "분야": "맛집", "대상": "OO파스타", "필수키워드": "판교맛집", "최소사진수": "10",
                 "마감일": "12월 31일까지", "키워드횟수": "3", "영상필수": "예", "소개": "수제 크림파스타가 대표 메뉴"}
     if "[수정 요청]" in text:
-        return {"title": "판교맛집 OO파스타 후기", "blocks": [{"media": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
+        return {"title": "판교맛집 OO파스타 후기", "blocks": REVISED or [{"media": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
     print("제미나이가 붐벼서 60초 기다렸다가 다시 시도해요 (1/4)")
     return {"title": "OO파스타 후기", "blocks": [{"media": 1, "text": "크림파스타가 진했어요"}, {"media": None, "text": "총평"}],
             "hashtags": ["#파스타"]}
@@ -76,7 +77,59 @@ assert c.post("/share-target").headers["Location"].endswith("/?share=nosw"), "�
 assert c.get("/sw.js").status_code == 200
 assert r["msg"].startswith("고칠 것"), "마지막 진행 안내(자동 고치기)가 화면 진행 메시지로"
 
+# 평가 V04 P0-3: 고친 글이 더 나쁘면 받지 않는다
+_i6 = {**info, "최소글자수": "0"}
+_d6 = server.bd.assemble({"title": "판교맛집 OO파스타 후기", "blocks": [{"media": i, "text": f"사진 {i} 설명이 있는 문단이에요 고소"} for i in range(1, 7)], "hashtags": []}, _i6, [{"kind": "사진", "file": str(i)} for i in range(6)])
+_w6 = server.bd.check(_d6, _i6)
+def _try(blocks, title="판교맛집 OO파스타 후기", i=_i6):
+    old = server.ask_ai
+    server.ask_ai = lambda *a, **k: {"title": title, "blocks": blocks, "hashtags": []}
+    try:
+        return server.auto_fix(i, _d6, _w6)
+    finally:
+        server.ask_ai = old
+_ok = [{"media": i, "text": f"사진 {i} 설명이 있는 문단이에요"} for i in range(1, 7)]
+assert _try(_ok), "지어낸 말만 빠진 글은 받음"
+assert _try([]) is False, "빈 글"
+assert _try(_ok[:3]) is False, "사진이 빠진 글"
+assert _try([{**x, "text": "짧아요"} for x in _ok]) is False, "글이 많이 줄어든 글"
+assert _try(_ok, title="OO파스타 후기") is False, "필수 키워드가 사라진 글"
+assert _try([{**x, "text": x["text"] + (" 🍝 맛" if x["media"] == 1 else "")} for x in _ok]), "지어낸 말이 줄었으면 이모지 경고 하나 늘어도 받음"
+for _bad in (None, "글", [1, "a"]):   # 고치기 답 모양이 틀려도 첫 초안은 남는다
+    assert not _try(_bad), _bad
+# 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 줄었다고 버리지 않는다
+_i7 = {**info, "채널": "인스타"}
+_cut = lambda n, t: [{"media": i % 6 + 1, "sec": 4, "text": t} for i in range(n)]
+_m7 = [{"kind": "사진", "file": str(i)} for i in range(6)]
+_d7 = server.bd.assemble({"title": "커버", "blocks": _cut(6, "자막이 너무 길어서 화면을 다 가려 버리는 긴 줄이에요"), "hashtags": [], "caption": "캡션"}, _i7, _m7)
+_w7 = server.bd.check(_d7, _i7)
+assert any(server.ASK.search(w) for w in _w7), _w7
+_ask, server.ask_ai = server.ask_ai, lambda *a, **k: {"title": "커버", "blocks": _cut(5, "짧은 자막"), "hashtags": [], "caption": "캡션"}
+_r7 = server.auto_fix(_i7, _d7, _w7)
+server.ask_ai = _ask
+assert _r7 and len(_r7[1]) < len(_w7), "릴스 줄이기 고침은 받음 (검수에서 나옴)"
+# 한도: 예비 AI 는 세지 않고, 체험단 글은 한도가 적어도 점검한다. 점검을 못 하면 화면에 알린다
+_live = server.live_models
+server.live_models = lambda models=None: ["gemini-a", "mistral:b", "openrouter:c", "openrouter:d"]
+assert _try(_ok, i={**_i6, "유형": "내돈내산"}) is None and _try(_ok), "내돈내산은 건너뛰고 체험단은 점검"
+server.live_models = lambda models=None: []
+assert _try(_ok) is None
+_r6 = server.do_draft(dict(info), [dict(m) for m in media])
+assert server.NOT_CHECKED in _r6["warns"] and server.ASK.search(server.NOT_CHECKED), "점검을 못 했다는 안내와 버튼"
+server.live_models = _live
+# 새 작업이 없어도 요청이 오면 1시간 지난 결과를 지운다 (깨우기 /static/sw.js 포함)
+server.jobs["old"] = {"status": "done", "t": time.time() - 3700}
+os.makedirs(server.SHRINK_DIR, exist_ok=True)
+_f, _wait, _old = (os.path.join(server.SHRINK_DIR, x) for x in ("test.mp4", "in_wait.mp4", "in_old.mp4"))
+for _p, _t in ((_f, 700), (_wait, 700), (_old, 3700)):
+    open(_p, "wb").close(); os.utime(_p, (time.time() - _t,) * 2)
+server._swept = 0
+assert server.app.test_client().get("/static/sw.js").status_code == 200 and "old" not in server.jobs and not os.path.exists(_f), "1시간 뒤 삭제"
+assert os.path.exists(_wait) and not os.path.exists(_old), "줄이기 차례를 기다리는 원본은 1시간까지 둔다 (검수에서 나옴)"
+os.remove(_wait)
+
 # 수정
+REVISED = None
 r = wait(c.post("/api/revise", json={"info": info, "draft": d, "request": "판교맛집 넣어 줘"}).get_json()["job"])
 new = r["result"]["draft"]
 assert new["title"] == "판교맛집 OO파스타 후기" and len(new["blocks"]) == 1, "수정 때는 뺀 사진을 다시 붙이지 않음"

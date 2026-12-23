@@ -95,8 +95,10 @@ const wide = matchMedia('(min-width:1440px)');   // 넓은 PC 화면이면 글 �
 wide.addEventListener('change', () => cur && renderMain());
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function toast(msg, ms = 2600) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms);
+  const t = $('#toast'); t.textContent = msg;
+  if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); }   // 다시 띄워야 열려 있는 창(올리기·인스타)보다 앞에 보인다 (평가 V04: 창 뒤에 가려졌음)
+  t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.remove('on'); toast.t = setTimeout(() => t.hidePopover?.(), 400); }, ms);
 }
 // 예상 못 한 화면 오류: 조용히 멈춘 것처럼 보이지 않게 알린다 (한 번만, 평가 V02 2단계). 글은 기기에 저장돼 있어 새로고침해도 남는다.
 let oops = false;
@@ -808,7 +810,7 @@ async function runReel(p, cv, pre) {
   const d = p.draft, ctx = cv.getContext('2d'), srcs = pre || await reelSources(p), me = ++reelRun;
   for (const [i, b] of d.blocks.entries()) {
     const src = srcs[i], sec = b.sec || 2, vid = src instanceof HTMLVideoElement;
-    if (vid) { await seekTo(src, src._at ?? clipStart(src, b, sec)); src.playbackRate = i === d.blocks.length - 1 ? SLOW : 1; await src.play().catch(() => {});}   // 장면마다 고른 시작 지점부터 (R-03), 마지막 컷은 느리게
+    if (vid) { await seekTo(src, src._at ?? clipStart(src, b, sec)); src.playbackRate = i === d.blocks.length - 1 ? SLOW : 1; await src.play().catch(() => { src.muted = true; return src.play(); }).catch(() => {}); }   // 소리 있는 재생을 막는 아이폰은 소리만 끄고 움직이게 · 장면마다 고른 시작 지점부터 (R-03), 마지막 컷은 느리게
     await reelScene(me, t => reelFrame(ctx, d, i, src, t, sec), sec);
     if (vid) src.pause();
     if (me !== reelRun) return false;
@@ -830,25 +832,31 @@ function heal(p, all = [...posts, ...trash]) {   // 받은 글에 없는 원본�
   return n > 0;
 }
 const reelErr = (err, alt) => err.message === 'nosrc' ? NO_SRC : err.message === 'fetching' ? '다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요' : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
+let reelAc = null;   // 녹화용 소리 장치 하나를 계속 씀 (아이폰은 여러 개를 못 엶)
 async function recordReel(p, cv, tries = 0) {
   if (reelMissing(p)) throw new Error(p.media.some(m => !m.blob && m.vr && !m.gone) ? 'fetching' : 'nosrc');   // 다른 기기 영상 사본을 아직 받는 중
   if (!window.MediaRecorder || !cv.captureStream) throw new Error('nosupport');
   Object.assign(reelHold, { stalls: 0, hid: false });
+  // 소리 장치는 버튼을 누른 순간 바로 켠다: 사진을 불러온 뒤에 켜면 아이폰이 막는다
+  let ac = null;
+  if (window.AudioContext && (musicOf(p) || p.media.some(m => m.kind === '영상'))) { ac = reelAc ||= new AudioContext(); ac.resume().catch(() => {}); }
   // PC 는 인스타 권장 1080×1920. 폰은 넉넉한 폰(메모리 4GB·코어 6개 이상)만 첫 시도를 1080, 멈칫해서 다시 만들 땐 720 (2026-12-20 화질 회의, 예전 점검보고 5번)
   const phone = matchMedia('(pointer: coarse)').matches, strong = navigator.deviceMemory >= 4 && navigator.hardwareConcurrency >= 6;
   const hd = !phone || strong && tries === 0;
   cv.width = hd ? 1080 : 720; cv.height = hd ? 1920 : 1280;
   const srcs = await reelSources(p);   // 먼저 다 불러 둔다: 녹화를 먼저 켜면 첫 0.x초가 검게 찍혀 표지가 검어진다 (B-01)
   const stream = cv.captureStream(30), vids = srcs.filter(x => x instanceof HTMLVideoElement), music = musicOf(p);
-  let ac = null, bed = null;
-  if ((vids.length || music) && window.AudioContext) {   // 현장음 (R-02) + 배경 음악. 녹화 선으로만 보내 스피커로는 안 나감
-    ac = new AudioContext(); const dst = ac.createMediaStreamDestination();
+  let bed = null;
+  if (ac && ac.state !== 'running') await timeout(ac.resume(), 1500).catch(() => {});
+  if (ac && ac.state !== 'running') ac = null;   // 소리가 막힌 채 녹화하면 빈 영상이 될 수 있어 소리 없이 만든다
+  if (ac) {   // 현장음 (R-02) + 배경 음악. 녹화 선으로만 보내 스피커로는 안 나감
+    const dst = ac.createMediaStreamDestination();
     for (const v of vids) { v.muted = false; ac.createMediaElementSource(v).connect(dst); }
     if (music) try {
       const buf = await ac.decodeAudioData(await (await fetch(`/static/music/${music}.m4a`)).arrayBuffer());
       const g = ac.createGain(), len = secs(p.draft), vol = vids.length ? 0.25 : 0.8;   // 현장음이 있으면 그 아래로 작게
       bed = ac.createBufferSource(); bed.buffer = buf; bed.loop = true; bed.connect(g).connect(dst);
-      g.gain.setValueAtTime(0, 0); bed.g = g; bed.vol = vol; bed.len = len;
+      g.gain.setValueAtTime(0, ac.currentTime); bed.g = g; bed.vol = vol; bed.len = len;
     } catch { bed = null; }   // 음악을 못 불러와도 영상은 만든다
     dst.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   }
@@ -860,28 +868,55 @@ async function recordReel(p, cv, tries = 0) {
   const stopped = new Promise(ok => { rec.onstop = ok; });
   reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, p.draft.blocks[0]?.sec || 2);
   rec.start(250);
-  if (bed) { const t = ac.currentTime, g = bed.g.gain; g.linearRampToValueAtTime(bed.vol, t + 0.2); g.setValueAtTime(bed.vol, t + Math.max(0.3, bed.len - 1.2)); g.linearRampToValueAtTime(0, t + bed.len); bed.start(); }
+  if (bed) { const t = ac.currentTime, g = bed.g.gain; g.setValueAtTime(0, t); g.linearRampToValueAtTime(bed.vol, t + 0.2); g.setValueAtTime(bed.vol, t + Math.max(0.3, bed.len - 1.2)); g.linearRampToValueAtTime(0, t + bed.len); bed.start(); }
   // 창이 가려지면 브라우저가 그리기를 멈추는데 녹화는 그 시간을 그대로 남긴다(쉬기를 눌러도 크롬은 빈 시간이 남음, 2026-12-20 시험).
   // 그래서 이번 녹화는 버리고, 창이 다시 보이면 처음부터 새로 만든다. 1초 넘게 멈칫한 적이 있어도 한 번 더.
   const hide = () => { if (document.hidden) { reelHold.off = reelHold.hid = true; reelRun++; } };
   document.addEventListener('visibilitychange', hide);
   const ok = await runReel(p, cv, srcs).finally(() => document.removeEventListener('visibilitychange', hide));
-  rec.stop(); await stopped; ac?.close();
+  rec.stop(); await timeout(stopped, 10000).catch(() => {});   // 끝났다는 신호가 안 오는 기기도 받은 만큼으로 만든다
+  bed?.stop();
   srcs.forEach(v => v instanceof HTMLVideoElement && v.pause());
   if (reelHold.hid || reelHold.stalls) {
-    if (tries >= 2) { if (reelHold.hid) throw new Error('stopped'); }   // 세 번째에도 멈칫하면(느린 PC) 그대로 쓴다
+    if (tries >= 2) { if (reelHold.hid) { ac?.suspend(); throw new Error('stopped'); } }   // 세 번째에도 멈칫하면(느린 PC) 그대로 쓴다
     else {
       if (document.hidden) await new Promise(ok => document.addEventListener('visibilitychange', function back() { if (!document.hidden) { document.removeEventListener('visibilitychange', back); ok(); } }));
       toast('만드는 중에 창이 가려져서 처음부터 다시 만들어요 · 다 될 때까지 이 창을 띄워 두세요', 8000);
       return recordReel(p, cv, tries + 1);
     }
   }
-  if (!ok) throw new Error('stopped');
+  ac?.suspend();
+  if (!ok || !parts.length) throw new Error('stopped');
   const ext = type.includes('mp4') ? 'mp4' : 'webm';
   return new File([new Blob(parts, { type: type.split(';')[0] })], `릴스_${(p.info.대상 || 'reel').replace(/[\\/:*?"<>|\s]+/g, '_')}.${ext}`, { type: type.split(';')[0] });
 }
 async function saveFiles(files) {
-  if (ios && navigator.canShare?.({ files })) return navigator.share({ files });
+  if (ios && navigator.canShare?.({ files })) {
+    // 사파리는 버튼을 누른 직후에만 저장 창을 띄워 준다. 영상을 만드는 20~40초 사이에 그 시간이 지나므로 다시 한 번 누르게 한다 (2026-12-23)
+    try { return await navigator.share({ files }); } catch (e) { if (e.name !== 'NotAllowedError') throw e; }
+    return tapSave(files);
+  }
+  return download(files);
+}
+function tapSave(files) {   // 저장 창을 닫기만 하면 AbortError (저장됨으로 표시하지 않음)
+  const d = $('#save'), vid = files.length === 1 && files[0].type.startsWith('video/'), url = vid ? URL.createObjectURL(files[0]) : '';
+  d.innerHTML = `<div class="band t-ig">${vid ? '영상을 다 만들었어요' : `사진 ${files.length}개 준비가 끝났어요`}</div><div class="ig-body">
+    ${vid ? `<video src="${url}" controls playsinline></video>` : ''}
+    <p>아래 버튼을 누르고, 열리는 창에서 <b>[${vid ? '비디오 저장' : '이미지 저장'}]</b>을 고르면 <b>사진 앱</b>에 저장돼요.</p></div>
+    <div class="dlg-foot"><button type="button" class="btn ghost">닫기</button><button type="button" class="btn primary">${ic('down')}${vid ? '영상' : '사진'} 저장</button></div>`;
+  $('#toast').classList.remove('on');
+  return new Promise((ok, no) => {
+    d.onclose = () => { if (url) URL.revokeObjectURL(url); d.innerHTML = ''; no(new DOMException('', 'AbortError')); };
+    $('.btn.ghost', d).onclick = () => d.close();
+    $('.btn.primary', d).onclick = async () => {
+      try { await navigator.share({ files }); }
+      catch (e) { if (e.name === 'AbortError' || e.name === 'InvalidStateError') return; await download(files); }   // 창만 닫았으면 다시 누를 수 있게 둔다. 공유가 아예 안 되면 내려받기로
+      ok(); d.close();
+    };
+    d.showModal();
+  });
+}
+async function download(files) {
   for (const f of files) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000); await sleep(350);
@@ -990,7 +1025,8 @@ function shipReels(p) {
       <li class="${p.savedPhotos ? 'did' : ''}"><b>릴스 영상 만들기 (약 ${secs(d)}초)</b>
         <p>자막${d.ad ? '과 [광고] 표시' : ''}를 넣은 세로 영상을 저장해요. <b>영상 길이만큼 걸리니 화면을 켜 두세요.</b></p>
         <canvas id="reelRec" class="reel-cv small" width="720" height="1280" aria-label="릴스 만드는 화면"></canvas>
-        <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="reelSave">${ic('down')}영상 만들어 저장</button>
+        <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="reelSave">${ic('down')}${reelReady(p) ? '영상 저장' : '영상 만들어 저장'}</button>
+          ${reelReady(p) ? '<button type="button" class="btn" data-act="reelSave" data-v="new">다시 만들기</button>' : ''}
           <button type="button" class="btn" data-act="savePhotos">사진만 저장</button></div>
         <details><summary>자세히</summary><p>음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.</p></details></li>
       <li class="${p.copiedText ? 'did' : ''}"><b>캡션 복사</b>
@@ -1026,9 +1062,17 @@ function shipReels(p) {
 
 // ---------- 인스타 바로 올리기 (공식 API, 인스타자동등록안_V01.md) ----------
 // 토큰은 이 기기에만 둔다. 60일짜리라 7일마다 서버를 거쳐 연장한다. 올리기는 사람이 영상·캡션을 확인하고 체크해야 된다.
-async function igRefresh(force) {
-  if (!igTok || !force && Date.now() - (+localStorage.igAt || 0) < 7 * 864e5) return;
-  try { const r = await api('/api/ig/me', { token: igTok, refresh: !force }); if (r.token) { await igStore(r.token); localStorage.igAt = Date.now(); } localStorage.igUser = r.username; keepFollowers(r.followers); } catch {}
+let igAsked = '';   // 오늘 이미 물어봤으면 그날 (팔로워 권한이 없는 계정에서 화면을 켤 때마다 묻지 않게)
+async function igRefresh() {
+  const old = Date.now() - (+localStorage.igAt || 0) >= 7 * 864e5, now = kst(Date.now()), tok = igTok;
+  if (!tok || igAsked === now || (!old || tok.startsWith('EAA')) && ML.get()[now.slice(0, 7)]?.[followKey(+now.slice(8))]) return;   // 하루 한 번은 팔로워 수를 적는다 (평가 V04: 달마다 하나뿐이라 주별 변화를 못 봤음)
+  igAsked = now;
+  try {
+    const r = await api('/api/ig/me', { token: tok, refresh: old });
+    if (igTok !== tok) return;   // 기다리는 동안 연결을 끊었거나 계정을 바꿈
+    if (r.token) { await igStore(r.token); localStorage.igAt = Date.now(); }
+    localStorage.igUser = r.username; keepFollowers(r.followers);
+  } catch { igAsked = ''; }
 }
 const ML = {   // 달별 숫자 기기 저장 (sync.js syncMonthly 가 쓴다): 값 · 안 보낸 표시(dirty, 시각) · 마지막으로 맞춘 계정
   get: () => JSON.parse(localStorage.monthly || '{}'), put: o => { localStorage.monthly = JSON.stringify(o); },
@@ -1042,8 +1086,8 @@ function monthlySet(all) {   // 달별 숫자 저장 + 계정에 보낼 표시
 }
 function keepFollowers(n) {   // 평가 V02 3단계: 인스타 팔로워 수는 토큰으로 자동 → 이달 숫자(monthly.followers)에. 지난 달 숫자는 나중에 채울 수 없어서 볼 때마다 적는다
   if (!Number.isInteger(n)) return;
-  const all = JSON.parse(localStorage.monthly || '{}'), ym = kst(Date.now()).slice(0, 7);
-  all[ym] = { ...all[ym], followers: String(n) }; monthlySet(all);
+  const all = JSON.parse(localStorage.monthly || '{}'), now = kst(Date.now()), ym = now.slice(0, 7);
+  all[ym] = { ...all[ym], followers: String(n), [followKey(+now.slice(8))]: String(n) }; monthlySet(all);
 }
 const channel = () => { const all = JSON.parse(localStorage.monthly || '{}'), pick = k => Object.keys(all).sort().reverse().map(m => all[m][k]).find(v => +v) || '';   // 가장 최근에 적은 값
   return { neighbors: pick('neighbors'), visitors: pick('visitors'), followers: pick('followers') }; };
@@ -1092,6 +1136,7 @@ function perfPage() {   // 성과 보기 (네이버 블로그 통계·인스타 
   const today = kst(Date.now()).slice(0, 7), ym = perfYm ||= today, all = JSON.parse(localStorage.monthly || '{}'), e = all[ym] || {};
   const kind = localStorage.perfKind || 'all', r = perf(posts, all, ym, 6, kind), m = r.months.at(-1), mo = +ym.slice(5), maxAvg = Math.max(1, ...r.areas.map(a => a.avg || 0));
   const shift = k => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + k, 1)).toISOString().slice(0, 7);
+  const fw = kind === 'blog' ? [] : followWeeks(all, kst(Date.now())), md = s => +s.slice(5, 7) + '/' + +s.slice(8);
   const tile = (k, v, sub) => `<div class="tile"><span class="k">${k}</span><b>${v}</b><span class="sub">${sub}</span></div>`;
   const ranked = r.posts.filter(x => x.views), unrated = r.posts.filter(x => !x.views), name = kind === 'reels' ? '릴스' : kind === 'blog' ? '블로그 글' : '글';
   const fourth = kind === 'all' ? tile('수익', won(m.income) + '원', `쿠팡 ${won(m.coupang)} · 애드포스트 ${won(m.adpost)}`)
@@ -1123,6 +1168,9 @@ function perfPage() {   // 성과 보기 (네이버 블로그 통계·인스타 
     </div>
     <section class="pcard"><h3>분야별 글당 조회수 <small>6개월</small></h3>${r.areas.length ? `<div class="hbars">${r.areas.map(a => `<div class="hb"><span class="k">${h(a.area)} <small>${a.n}편</small></span>
       <span class="hbt">${a.avg ? `<i style="width:${Math.max(2, a.avg / maxAvg * 100)}%"></i>` : ''}</span><span class="v">${a.avg ? won(a.avg) + '회' : '조회수 미입력'}</span></div>`).join('')}</div>` : '<p class="hint">발행한 글이 아직 없어요.</p>'}</section>
+    ${fw.length ? `<section class="pcard"><h3>인스타 팔로워 <small>주별 · 토~금</small></h3><table class="mtable"><tr><th>기간</th><th class="n">팔로워</th><th class="n">지난 기록보다</th></tr>
+      ${fw.map(w => `<tr><td>${md(w.from)}~${md(w.to)}</td><td class="n">${won(w.followers)}명</td><td class="n">${w.diff === null ? '첫 기록' : (w.diff > 0 ? '+' : '') + won(w.diff)}</td></tr>`).join('')}</table>
+      <p class="hint">먹놀키 헬퍼를 연 날 하루 한 번 자동으로 적어요. 지난 날짜는 나중에 채울 수 없으니 한 주에 한 번은 열어 주세요.</p></section>` : ''}
     <section class="pcard"><h3>${mo}월 숫자 적기 <small>블로그·릴스 공통</small></h3>
       <div class="stats"><label for="mCoup">쿠팡 수익(원)<input id="mCoup" inputmode="numeric" value="${h(e.coupang ?? '')}"></label>
         <label for="mAd">애드포스트 수익(원)<input id="mAd" inputmode="numeric" value="${h(e.adpost ?? '')}"></label>
@@ -1136,7 +1184,7 @@ function perfPage() {   // 성과 보기 (네이버 블로그 통계·인스타 
         <p><b>애드포스트 수익</b>: 네이버 애드포스트 → [수입 현황] → 그달 수입</p>
         <p><b>체험단 신청 수</b>: 체험단 사이트 로그인 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역 개수</p>
         <p><b>이웃 수·하루 방문자</b>: 네이버 블로그 앱 → 내 블로그 → [통계] → 이웃 수, 일간 방문자(지난 7일 평균쯤). 한 달에 한 번이면 돼요. 포트폴리오에 들어가요</p>
-        <p><b>인스타 팔로워</b>: 인스타를 연결해 두면 성과 보기를 열 때 자동으로 적혀요</p>
+        <p><b>인스타 팔로워</b>: 인스타를 연결해 두면 하루 한 번 자동으로 적혀요. 위 '인스타 팔로워' 표에서 주별로 볼 수 있어요</p>
         <p><b>조회수</b>: 글마다 발행 7일 뒤 — 블로그는 네이버 블로그 앱 [통계], 릴스는 [인스타 성과 불러오기]</p>
         <p>발행·조회수·<b>체험단 진행</b>은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).</p></div></details></section>
     <details class="pcard"><summary>표로 보기</summary><table class="mtable"><tr><th>달</th><th class="n">발행</th><th class="n">조회수</th><th class="n">글당</th><th class="n">진행</th>${kind === 'all' ? '<th class="n">수익(원)</th>' : ''}</tr>
@@ -1189,11 +1237,12 @@ async function igSave(el) {
   } catch (e) { toast(e.message, 6000); el.disabled = false; }
 }
 // 만든 영상을 다시 써도 되는지: 초안·음악이 같아야 (음악을 바꾸고 올리면 예전 곡이 나가던 것, 평가 V02 1단계)
-const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.draft.outro, p.draft.cardHead, p.draft.cardShare, p.media.length, musicOf(p)]);
+const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.draft.outro, p.draft.cardHead, p.draft.cardShare, p.media.map(m => m.id), musicOf(p)]);
+const reelReady = p => !!p._reel && p._reelOf === reelKey(p);
 async function igReview(p, el) {
   const d = p.draft;
   const key = reelKey(p);
-  if (p._reelOf !== key) p._reel = null;   // 초안을 고쳤으면 영상을 다시 만든다
+  if (!reelReady(p)) p._reel = null;   // 초안을 고쳤으면 영상을 다시 만든다
   if (!p._reel) {   // 아직 안 만들었으면 이 화면에서 영상을 만든다 (영상 길이만큼 걸림)
     el.disabled = true; toast('올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
     try { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = key; }
@@ -1428,7 +1477,7 @@ function finish(p, job, res) {
 async function recheck(p, d = p.draft) {
   try {
     const r = await api('/api/check', { info: infoFor(p), draft: d });
-    p.draft = { ...r.draft, made: d.made, revision: d.revision }; p.warns = r.warns; p.dirty = false;
+    p.draft = { ...r.draft, made: d.made, revision: d.revision }; p.warns = [...r.warns, ...(p.warns || []).filter(w => /^(AI 한도나 시간이|지금 글 잘 쓰는)/.test(w))]; p.dirty = false;   // 점검을 못 했다·예비 AI 로 썼다는 안내는 AI 로 고칠 때까지 남긴다
     return true;
   } catch (e) { p.error = e.message; return false; }
 }
@@ -1558,13 +1607,13 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'myInstaOff') { localStorage.removeItem('myInsta'); $('#ig').close(); renderSide(); toast('글 끝 인스타 안내를 껐어요'); }
   else if (act === 'perf') { open(null, false); view = 'perf'; perfYm = null; history.pushState({ perf: 1 }, ''); render(); scrollTo(0, 0);
-    const ym = kst(Date.now()).slice(0, 7);
-    if (igTok && !JSON.parse(localStorage.monthly || '{}')[ym]?.followers) igRefresh(true).then(() => view === 'perf' && render()); }
+    igRefresh().then(() => view === 'perf' && !$('#mCoup')?.closest('.stats').contains(document.activeElement) && ![...document.querySelectorAll('.perf .stats input')].some(i => i.value !== i.defaultValue) && render()); }
   else if (act === 'perfYm') { perfYm = el.dataset.v; render(); }
   else if (act === 'perfKind') { localStorage.perfKind = el.dataset.v; render(); }
   else if (act === 'perfSave') {
-    const all = JSON.parse(localStorage.monthly || '{}'), n = id => $(id).value.replace(/[^\d]/g, '');
-    all[el.dataset.v] = { ...all[el.dataset.v], coupang: n('#mCoup'), adpost: n('#mAd'), apply: n('#mApply'), neighbors: n('#mNb'), visitors: n('#mVis') };
+    const all = JSON.parse(localStorage.monthly || '{}'), ym = el.dataset.v;   // 고친 칸만 저장: 화면을 열어 둔 사이 다른 기기에서 온 숫자를 예전 값·빈칸으로 덮지 않게 (평가 V04 P0-4)
+    for (const [id, k] of [['#mCoup', 'coupang'], ['#mAd', 'adpost'], ['#mApply', 'apply'], ['#mNb', 'neighbors'], ['#mVis', 'visitors']])
+      if ($(id).value !== $(id).defaultValue) all[ym] = { ...all[ym], [k]: $(id).value.replace(/[^\d]/g, '') };
     monthlySet(all); render(); toast('이달 숫자를 저장했어요');
   }
   else if (act === 'copyPortfolio') toast(await copy(portfolio(posts, channel())) ? '최근 리뷰 목록을 복사했어요 · 체험단 신청서에 붙여넣으세요' : '복사가 막혔어요', 5000);
@@ -1621,18 +1670,19 @@ document.addEventListener('click', async e => {
   else if (act === 'reelSave') {
     el.disabled = true; toast('릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
     try {
-      const f = await recordReel(p, $('#reelRec'));
-      p._reel = f; p._reelOf = reelKey(p);
+      if (el.dataset.v === 'new') p._reel = null;
+      if (!reelReady(p)) { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = reelKey(p); }   // 이미 만든 영상은 다시 만들지 않고 바로 저장
+      const f = p._reel;
       await saveFiles([f]);
       p.savedPhotos = true; save(p); shipDialog(p);
       toast(f.name.endsWith('webm') ? '영상을 저장했어요 (webm). 인스타가 못 읽으면 [사진만 저장]으로 인스타 편집기에서 만드세요' : '릴스 영상을 저장했어요', 6000);
     } catch (err) {
-      if (err.name !== 'AbortError') toast(reelErr(err, '이 브라우저는 영상 만들기를 못 해요. [사진만 저장]을 써 주세요'), 8000);
-      el.disabled = false;
+      if (reelReady(p)) { shipDialog(p); toast('영상은 만들어 뒀어요 · [영상 저장]을 누르면 바로 저장돼요', 6000); }
+      else { toast(reelErr(err, '이 브라우저는 영상 만들기를 못 해요. [사진만 저장]을 써 주세요'), 8000); el.disabled = false; }
     }
   }
   else if (act === 'piece') { shipPieces(p); }
-  else if (act === 'copyMeta') { if (await copy(el.dataset.v)) toast('복사했어요 · 네이버 영상 창의 칸에 붙여넣으세요', 2500); }
+  else if (act === 'copyMeta') { const ok = await copy(el.dataset.v); toast(ok ? '복사했어요 · 네이버 영상 창의 칸에 붙여넣으세요' : '복사가 막혔어요. 칸의 글을 길게 눌러 복사해 주세요', ok ? 2500 : 5000); }
   else if (act === 'openSet') { p.openFields = true; render(); $('#settings')?.scrollIntoView({ block: 'start' }); }
   else if (act === 'pieceGo') {
     const all = pieces(p.draft), k = Math.min(p.piece || 0, all.length - 1);
@@ -1757,10 +1807,13 @@ $('#restore').addEventListener('change', async e => {
       const rec = { ...x, media: old?.media || [], job: null, syncRev: old?.syncRev || 0, syncDirty: true };   // 이 기기에 있던 사진은 지키기, 내 계정에도 다시 보낸다
       await dbPut(rec); posts = posts.filter(q => q.id !== x.id); posts.push(rec); n++;
     }
-    let m = 0;   // 달별 숫자: 이 기기에 없는 달만 채운다 (이 기기에 적은 값이 이김)
+    let m = 0;   // 달별 숫자: 이 기기에 빈 칸만 채운다 (이 기기에 적은 값이 이김. 이달 칸은 팔로워 때문에 늘 있어 달째로 보면 못 채운다)
     if (j.monthly && typeof j.monthly === 'object' && !Array.isArray(j.monthly)) {
       const mine = JSON.parse(localStorage.monthly || '{}');
-      for (const [ym, v] of Object.entries(j.monthly)) if (/^\d{4}-\d{2}$/.test(ym) && v && typeof v === 'object' && !mine[ym]) { mine[ym] = v; m++; }
+      for (const [ym, v] of Object.entries(j.monthly)) if (/^\d{4}-\d{2}$/.test(ym) && v && typeof v === 'object' && !Array.isArray(v)) {
+        const add = Object.entries(v).filter(([k, x]) => (x || x === 0) && !mine[ym]?.[k]);
+        if (add.length) { mine[ym] = { ...mine[ym], ...Object.fromEntries(add) }; m++; }
+      }
       if (m) monthlySet(mine);
     }
     posts.sort((a, b) => b.created - a.created); render(); if (n) sync();
@@ -1785,7 +1838,7 @@ addEventListener('drop', e => {
 });
 $('#picker').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(cur, f); });
 setInterval(() => document.querySelectorAll('[data-since]').forEach(el => el.textContent = mmss((Date.now() - +el.dataset.since) / 1000)), 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) posts.forEach(poll); });   // 폰 화면을 다시 켜면 바로 확인
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { posts.forEach(poll); igRefresh(); } });   // 폰 화면을 다시 켜면 바로 확인
 
 // ---------- 따라하기 (처음 쓰는 사람에게 실제 화면 위에서 순서대로 안내) ----------
 // 사용법 가이드(capture_guide.py)의 단계와 같은 순서. 지금 화면에 보이는 첫 번째 '안 본' 단계를 밝힌다.
@@ -1881,7 +1934,7 @@ async function boot() {
   history.replaceState({ id: null }, '', '/');
   render();
   if (shared) takeShared(shared);
-  const slow = setTimeout(() => toast('서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요', 60000), 2500);
+  const slow = setTimeout(() => toast('서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요', 60000), 8000);   // 8초: 깨어 있어도 2~3초 걸릴 때 헛안내 막기 (두 앱과 같게)
   try {
     const r = await api('/api/me');
     SB = r.sync || null; syncStart();   // 수파베이스 주소·공개 키 (없으면 동기화·회원 기능 꺼짐)

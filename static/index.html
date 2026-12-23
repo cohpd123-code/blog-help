@@ -353,7 +353,7 @@ dialog .band{font-size:15px;padding:10px 16px}
 #login[hidden]{display:none}
 #login form,#login .acct{width:min(380px,100%)}
 #login .in{padding:18px 16px}
-#toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translate(-50%,-12px);opacity:0;z-index:30;max-width:calc(100% - 32px);padding:12px 18px;border-radius:var(--r);background:var(--ink);color:#fff;font-weight:600;font-size:15px;transition:opacity .25s,transform .35s var(--ease);pointer-events:none}
+#toast{position:fixed;inset:auto;margin:0;border:0;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translate(-50%,-12px);opacity:0;z-index:30;max-width:calc(100% - 32px);padding:12px 18px;border-radius:var(--r);background:var(--ink);color:#fff;font-weight:600;font-size:15px;transition:opacity .25s,transform .35s var(--ease);pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 .welcome{max-width:520px;margin:12vh auto;padding:0 24px;color:var(--kraft-ink)}
 .welcome h2{color:var(--ink);font-size:22px;margin:0 0 8px}
@@ -406,9 +406,10 @@ body.waiting>:not(#locked){display:none!important}
 
 <dialog id="ship"></dialog>
 <dialog id="ig"></dialog>
+<dialog id="save"></dialog>
 <input type="file" id="picker" multiple accept="image/*,video/*,.heic,.heif" hidden>
 <input type="file" id="restore" accept="application/json,.json" hidden>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 
 <script src="/static/rules.js"></script>
 <script src="/static/sync.js"></script>

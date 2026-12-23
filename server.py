@@ -8,6 +8,7 @@ Render 에서: render.yaml 참고 (환경변수 GEMINI_API_KEY, APP_PASSWORD, �
              SUPABASE_URL·SUPABASE_PUBLISHABLE_KEY — 없으면 동기화·회원 기능만 꺼진다)
 """
 import base64
+import glob
 import hashlib
 import hmac
 import os
@@ -118,7 +119,7 @@ class JobOut:
 sys.stdout = JobOut(sys.stdout)
 
 
-def sweep():   # 끝난 작업 결과는 1시간 뒤 지운다 (개인정보 처리방침과 같게)
+def sweep():   # 끝난 작업 결과는 1시간 뒤 지운다 (개인정보 처리방침과 같게). 새 작업이 없어도 지워지게 모든 요청에서 부른다 (tidy_up)
     now = time.time()
     for k in [k for k, j in list(jobs.items()) if now - j["t"] > 3600]:
         jobs.pop(k, None)
@@ -284,6 +285,8 @@ def do_draft(info, media):
     took = time.time() - t0
     fixed = auto_fix(info, draft, warns) if took < AUTO_FIX_WITHIN else None
     print(f"걸린 시간: 초안 {took:.0f}초 + 자동 고치기 {time.time() - t0 - took:.0f}초 · 모델 {draft['model']}{' / ' + fixed[0]['model'] if fixed else ''}", file=sys.__stdout__, flush=True)   # 서버 기록에만 (화면 진행 안내는 그대로)
+    if fixed is None and draft.get("kind") != "reels":
+        warns.append(NOT_CHECKED)
     if fixed:   # 첫 초안은 [되돌리기]로 볼 수 있게 같이 보낸다
         return {"draft": fixed[0], "warns": fixed[1], "first": draft, "firstWarns": warns, "auto": fixed[2], **({"filled": filled} if filled else {})}
     return {"draft": draft, "warns": warns, **({"filled": filled} if filled else {})}
@@ -304,21 +307,37 @@ def auto_fix(info, draft, warns):
     reqs = [m.group(1) for w in warns if (m := ASK.search(w)) and not any(x in m.group(1) for x in NO_AUTO)]
     if not reqs and draft.get("kind") == "reels":   # 블로그는 경고가 없어도 '지어내지 말기'를 한 번 돌린다 (낱말 목록 밖 지어냄, 평가 V02 약속·V03 P0-5)
         return None
-    if len(live_models(models_for(draft.get("kind")))) <= 2:   # 무료 한도가 거의 찼으면 다음 초안 몫을 남긴다 (PRD F-03)
+    live = live_models(models_for(draft.get("kind")))
+    if len([m for m in live if ":" not in m]) <= 2 and not (live and info.get("유형") == "체험단"):   # 제미나이(예비 AI 는 빼고) 한도가 거의 찼으면 다음 초안 몫을 남긴다 (PRD F-03). 대가를 받은 체험단 글은 그래도 점검한다 (평가 V04)
         print("남은 무료 한도가 적어 자동 고치기는 건너뛰었어요")
         return None
     reqs.append(bd.NO_MADEUP)   # 고치는 김에 근거 없는 문장도 뺀다 (AI 호출은 그대로 1번, 토론 T2)
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
         ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], models_for(draft.get("kind")), budget=60)
-    except Exception as e:   # 고치기가 안 되면 첫 초안을 그대로 보여 준다
+        new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
+        new_w = bd.check(new, info) + [w for w in warns if w.startswith(SPARE)]   # 예비 AI 가 쓴 글이라는 알림은 고친 뒤에도 남긴다
+    except Exception as e:   # 고치기가 안 되거나 답 모양이 틀리면 첫 초안을 그대로 보여 준다 (예전엔 모양이 틀리면 첫 초안까지 잃었음)
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
-    new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
-    new_w = bd.check(new, info) + [w for w in warns if w.startswith(SPARE)]   # 예비 AI 가 쓴 글이라는 알림은 고친 뒤에도 남긴다
-    if made(new_w) > made(warns) or (made(new_w) == made(warns) and len(rest(new_w)) > len(rest(warns))):
-        return None   # 지어낸 말이 줄었으면 받고(짧아졌다는 경고는 따지지 않음), 같으면 다른 경고가 늘지 않았을 때만
+    better = made(new_w) < made(warns)   # 지어낸 말이 줄었으면 이모지 같은 작은 경고가 하나 늘어도 받는다
+    if lost(draft, new) or made(new_w) > made(warns) or (not better and len(rest(new_w)) > len(rest(warns))) or must(new_w) - must(warns):
+        print("고친 글이 처음 글보다 나빠서 처음 글을 그대로 써요")
+        return False   # 지어낸 말·다른 경고가 늘거나, 사진·글이 빠지거나, 가이드 조건(키워드·최소 글자)이 새로 깨지면 받지 않는다 (평가 V04 P0-3)
     return new, new_w, max(0, len(warns) - len(new_w))
+
+
+def lost(old, new):
+    """고치다가 사진이 빠졌거나 글이 많이 줄었는지. 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 비었는지만 본다."""
+    if new.get("kind") == "reels":
+        return not new["blocks"] or not new["title"].strip()
+    pics = lambda d: {b["media"] for b in d["blocks"] if b["media"]}
+    size = lambda d: len(re.sub(r"\s", "", "".join(b["text"] for b in d["blocks"])))
+    return bool(pics(old) - pics(new)) or not new["title"].strip() or size(new) < size(old) * .7
+
+
+NOT_CHECKED = "AI 한도나 시간이 모자라 지어낸 내용 자동 점검을 못 했어요 — '느낀 점에 없는 맛·경험은 빼 줘'라고 요청"
+must = lambda ws: {re.sub(r"\d+", "", w) for w in ws if "필수 키워드" in w or "최소" in w or w.startswith("제목에 '")}   # 가이드 조건 경고 (숫자는 빼고 비교)
 
 
 SPARE = "지금 글 잘 쓰는 제미나이가 쉬고 있어"
@@ -619,6 +638,18 @@ def member_ok(token):
     return ok
 
 
+_swept = 0.0
+
+
+@app.before_request
+def tidy_up():   # 10분마다 오는 깨우기 요청에서도 지운다 → 아무도 새 초안을 안 만들어도 '1시간 뒤 삭제'가 지켜진다 (평가 V04)
+    global _swept
+    if time.time() - _swept > 60:
+        _swept = time.time()
+        sweep()
+        shrink_sweep()
+
+
 @app.before_request
 def gate():
     if PASSWORD and request.path.startswith("/api/") and request.path != "/api/login" and session.get("ok") != TAG:
@@ -901,14 +932,14 @@ SHRINK_MAX = 25 * 1024 * 1024   # 보관함 파일 하나 한도 (supabase_setup
 FF_LOCK = threading.Lock()   # ffmpeg 는 인스타 변환과 합쳐 한 번에 하나 (무료 서버 메모리 512MB)
 
 
-def shrink_sweep():   # 10분 넘게 안 가져간 결과·남은 입력은 지운다
-    try:
-        for n in os.listdir(SHRINK_DIR):
-            q = os.path.join(SHRINK_DIR, n)
-            if time.time() - os.path.getmtime(q) > 600:
-                os.remove(q)
-    except OSError:
-        pass
+def shrink_sweep():   # 10분 넘게 안 가져간 결과는 지운다. 줄이기 차례를 기다리는 원본(in_)과 인스타용 영상은 1시간 뒤 (올린 기록 .json 은 둠)
+    for folder, keep in ((SHRINK_DIR, 600), (IG_DIR, 3600)):
+        for q in glob.glob(os.path.join(folder, "*.mp4")) + glob.glob(os.path.join(folder, "*.webm")):
+            try:
+                if time.time() - os.path.getmtime(q) > (3600 if os.path.basename(q).startswith("in_") else keep):
+                    os.remove(q)
+            except OSError:
+                pass
 
 
 def do_shrink(src, start):

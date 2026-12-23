@@ -160,7 +160,9 @@ async function syncMonthly() {   // 기기 저장(읽기·쓰기·표시)은 app
     if (stamp || !was && Object.keys(mine).length) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
       if (!base) {   // 맞춘 적이 없는 기기(처음 로그인·4.7 이전에서 올라옴): 계정 값을 먼저 받고, 계정에 비어 있는 칸만 채운다 (묵은 값이 다른 기기 숫자를 덮지 않게, 앱 세션과 맞춤)
         const [row] = await sb(`/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.${runUid}`); alive();
-        base = monthlyClean(row?.data || {}); mine = monthlyMerge(mine, base);
+        base = monthlyClean(row?.data || {});
+        const full = Object.fromEntries(Object.entries(base).map(([ym, v]) => [ym, Object.fromEntries(Object.entries(v).filter(([, x]) => x))]));
+        mine = monthlyMerge(mine, full);   // 계정의 빈칸('')은 이 기기 숫자를 덮지 않는다 (평가 V04 P0-4)
       }
       const out = await rpc('push_kv', { p_key: 'monthly', p_data: monthlyDiff(mine, base) }); alive();
       if (ML.dirty() === stamp) { ML.put(monthlyMerge(ML.get(), out)); ML.base(out); ML.undirty(); }
