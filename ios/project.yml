@@ -30,8 +30,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.blogdoumi.app   # 바꾸지 말 것: 7일 재서명 때 같은 ID 여야 글·사진이 남는다
-        MARKETING_VERSION: "4.9"         # SideStore 는 이 값(semver)이 커져야 업데이트로 본다 → 배포마다 올릴 것
-        CURRENT_PROJECT_VERSION: "17"     # 앱 안 업데이트 확인(app/version.json 의 ios.build)과 비교
+        MARKETING_VERSION: "4.10"         # SideStore 는 이 값(semver)이 커져야 업데이트로 본다 → 배포마다 올릴 것
+        CURRENT_PROJECT_VERSION: "18"     # 앱 안 업데이트 확인(app/version.json 의 ios.build)과 비교
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal

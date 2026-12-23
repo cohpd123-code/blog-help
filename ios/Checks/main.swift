@@ -281,9 +281,11 @@ do {
     // 평가 V02 2단계: 직접 적은 달별 숫자. 이 기기에 없는 달만·YYYY-MM 만·숫자는 글자로 (웹 restore 와 같게)
     let mOut = (json(try Backup.make([], monthly: ["2026-12": ["coupang": "12500"]])) as? [String: Any])?["monthly"] as? [String: Any]
     same((mOut?["2026-12"] as? [String: Any])?["coupang"] as? String, "12500", "실패: 백업에 monthly 값이 안 들어갔어요")
-    let mInc = Data(#"{"app":"blogdoumi","posts":[],"monthly":{"2026-12":{"coupang":"1"},"2026-11":{"apply":3,"picked":"2"},"2026/10":{"apply":"9"},"2026-09":"x"}}"#.utf8)
+    let mInc = Data(#"{"app":"blogdoumi","posts":[],"monthly":{"2026-12":{"coupang":"1","neighbors":"300","visitors":""},"2026-11":{"apply":3,"picked":"2"},"2026/10":{"apply":"9"},"2026-09":"x"}}"#.utf8)
     let mMerged = Backup.mergeMonthly(mInc, mine: ["2026-12": ["coupang": "777"]]) ?? [:]
     same(mMerged["2026-12"]?["coupang"], "777", "실패: monthly 불러오기에서 이 기기 값이 져요")
+    same(mMerged["2026-12"]?["neighbors"], "300", "실패: 있는 달의 빈 칸을 못 채웠어요")
+    check(mMerged["2026-12"]?["visitors"] == nil, "실패: 백업의 빈칸을 옮겼어요")
     same(mMerged["2026-11"]?["apply"], "3", "실패: monthly 없던 달을 못 채웠어요 (숫자는 글자로)")
     same(mMerged["2026-11"]?["picked"], "2", "실패: monthly 달 안의 다른 칸을 버렸어요")
     check(mMerged["2026/10"] == nil && mMerged["2026-09"] == nil, "실패: monthly 이상한 달 키·값을 받았어요")
@@ -817,6 +819,15 @@ same(Rules.monthlyDiff(["2026-12": ["visit": "100", "follow": "7", "post": ""]],
 same(Rules.monthlyDiff(["2026-12": ["visit": ""]], base: ["2026-12": ["visit": "100"]], server: [:]), ["2026-12": ["visit": ""]], "monthlyDiff 지운 칸")
 same(Rules.monthlyDiff(["2026-11": ["visit": "9"], "2026-12": ["visit": "100", "follow": "", "post": "3"]], base: nil, server: ["2026-12": ["visit": "300"]]),
      ["2026-11": ["visit": "9"], "2026-12": ["post": "3"]], "monthlyDiff 처음엔 빈 서버 칸만")
+
+// 평가 V04: 고친 칸만 저장 (창을 열어 둔 사이 다른 기기에서 온 숫자를 덮지 않게) · 주별 팔로워
+same(Rules.monthTyped(["2026-12": ["neighbors": "500", "visitors": "7", "followers": "130"]], "2026-12", ["visitors": "9명"]),
+     ["2026-12": ["neighbors": "500", "visitors": "9", "followers": "130"]], "monthTyped 고친 칸만")
+same(Rules.monthTyped(["2026-12": ["visitors": "7"]], "2026-12", ["visitors": ""]), ["2026-12": ["visitors": ""]], "monthTyped 지운 칸")
+for d in 1...31 { same(Rules.followKey(d), RulesJS.call("followKey", [d]) ?? "", "followKey \(d)일 (웹과 같게)") }
+same(Rules.followWeeks(["2026-12": ["followersr": "100", "followersza": "110"], "2027-01": ["followersa": "130", "followersb": "128"]], today: "2027-01-03"),
+     [Rules.FollowWeek(from: "2027-01-02", to: "2027-01-08", followers: 128, diff: -2), Rules.FollowWeek(from: "2026-12-26", to: "2027-01-01", followers: 130, diff: 30),
+      Rules.FollowWeek(from: "2026-12-12", to: "2026-12-18", followers: 100, diff: nil)], "followWeeks")
 
 // 네이버 영상 창 칸 (웹 rules.js videoMeta): 태그에서 #·특수문자를 빼고 10개까지
 let vmd = Draft(title: "세부 스노쿨링 솔직후기", hashtags: ["#세부", "#스노쿨링!", "#a_b", "#세부", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"])

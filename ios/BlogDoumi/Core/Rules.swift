@@ -720,6 +720,29 @@ enum Rules {
 
     // ---------- 8.5 묶음: 필수 첨부·발행 리듬·월간 돌아보기·포트폴리오·결과 보고 (웹 app.js 와 글자까지 같게, golden 으로 검사) ----------
     /// 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이, 웹 kst)
+    /// 날(1~31) → 달별 숫자 안의 그날 팔로워 칸 이름 (웹 rules.js followKey: 1일 followersa … 26일 followersz, 27일 followersza …)
+    static func followKey(_ d: Int) -> String {
+        let n: Int = d > 26 ? d - 27 : d - 1
+        let head: String = d > 26 ? "followersz" : "followers"
+        return head + String(UnicodeScalar(UInt8(97 + n)))
+    }
+
+    struct FollowWeek: Decodable, Equatable, Identifiable {
+        let from: String, to: String, followers: Int, diff: Int?
+        var id: String { from }
+    }
+    /// 주별(토~금) 팔로워. 새 주부터, 적힌 주만 (웹 rules.js 그대로, 엔진이 꺼져 있으면 빈 목록)
+    static func followWeeks(_ all: [String: [String: String]], today: String) -> [FollowWeek] {
+        RulesJS.call("followWeeks", [all, today, 12]) ?? []
+    }
+
+    /// 성과 보기에서 고친 칸만 그달 숫자에 넣기. 다 저장하면 창을 열어 둔 사이 다른 기기에서 온 숫자를 예전 값·빈칸으로 덮는다 (평가 V04 P0-4)
+    static func monthTyped(_ all: [String: [String: String]], _ ym: String, _ typed: [String: String]) -> [String: [String: String]] {
+        var out = all
+        for (k, v) in typed { out[ym, default: [:]][k] = String(v.filter { $0.isASCII && $0.isNumber }.prefix(12)) }
+        return out
+    }
+
     static func kst(_ ms: Int) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

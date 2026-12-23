@@ -170,6 +170,8 @@ object Rules {
     // ---------- 성과·리듬 (8.5 계획, 웹 kst·attachList·rhythm·monthly·portfolio·resultReport 그대로) ----------
     private const val DAY_MS = 86_400_000L
     private const val KST = 9 * 3_600_000L
+    /** 날(1~31) → 달별 숫자 안의 그날 팔로워 칸 이름 (웹 rules.js followKey: 1일 followersa … 26일 followersz, 27일 followersza …) */
+    fun followKey(d: Int): String = "followers" + (if (d > 26) "z" else "") + ('a' + (if (d > 26) d - 27 else d - 1))
     /** 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이) */
     fun kst(t: Long): String = java.time.Instant.ofEpochMilli(t + KST).toString().substring(0, 10)
     /** 가이드 칸 값이 '예' 쪽인가 (웹 yesOf: 비었거나 아니·없·해당 없음·-·x 면 아님) */

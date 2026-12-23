@@ -105,7 +105,7 @@ fun Root(store: Store) {
                 store.monthOpen?.let { if (!store.needLogin) PerfScreen(store, it) }   // 목록 위 [성과 보기]
                 if (store.sync.open && !store.needLogin) AccountDialog(store)   // ⋮ → ☁️ 로그인·가입 / 내 계정
                 if (store.igSetupOpen && !store.needLogin) IgSetupDialog(store)   // 인스타 바로 올리기 (옮기기 창 위에 뜸)
-                store.igVideo?.let { if (!store.needLogin) IgReviewDialog(store, it) }
+                store.igVideo?.let { v -> if (!store.needLogin && store.cur?.let(store::igHere) == true) IgReviewDialog(store, v) }   // 이 글로 만든 영상일 때만
                 if (store.needLogin) {
                     LoginScreen(store)
                     ToastSnack(

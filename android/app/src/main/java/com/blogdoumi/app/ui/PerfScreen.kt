@@ -37,6 +37,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.blogdoumi.app.Store
+import com.blogdoumi.app.model.FollowWeek
 import com.blogdoumi.app.model.Perf
 import com.blogdoumi.app.model.PerfMonth
 import com.blogdoumi.app.model.PerfPost
@@ -82,7 +84,8 @@ fun PerfScreen(store: Store, ym: String) {
     var saved by remember { mutableIntStateOf(0) }
     val kind = store.perfKind
     val r: Perf? = produceState<Perf?>(null, ym, saved, store.posts, kind, store.monthRev) { value = RulesJs.perf(store.posts, store.monthAll(), ym, kind) }.value
-    LaunchedEffect(Unit) { if (store.igOn && store.monthExtra(today)["followers"].isNullOrEmpty()) store.igRefresh(true) }   // 이달 팔로워 수가 없으면 자동으로 (웹 perf)
+    LaunchedEffect(Unit) { if (store.igOn) store.igRefresh() }   // 오늘 팔로워 수가 없으면 자동으로 (웹 perf)
+    val weeks = produceState(emptyList<FollowWeek>(), store.monthRev) { value = RulesJs.followWeeks(store.monthAll(), Rules.kst(System.currentTimeMillis())) }.value
     val name = when (kind) { "reels" -> "릴스"; "blog" -> "블로그 글"; else -> "글" }
     Dialog({ store.monthOpen = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -147,7 +150,7 @@ fun PerfScreen(store: Store, ym: String) {
                         Text("분야별 글당 조회수 (6개월)", fontWeight = FontWeight.W700)
                         Spacer(Modifier.height(8.dp))
                         if (r.areas.isEmpty()) HintText("발행한 글이 아직 없어요.")
-                        val max = maxOf(1L, r.areas.maxOf { it.avg ?: 0L })
+                        val max = maxOf(1L, r.areas.maxOfOrNull { it.avg ?: 0L } ?: 0L)   // 발행한 글이 없는 분류면 빈 목록 (예전엔 여기서 앱이 꺼짐)
                         r.areas.forEach { a ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${a.area} ${a.n}편", Modifier.width(112.dp), style = MaterialTheme.typography.bodyMedium)
@@ -158,6 +161,7 @@ fun PerfScreen(store: Store, ym: String) {
                             }
                         }
                     }
+                    if (kind != "blog" && weeks.isNotEmpty()) Followers(weeks)
                     Inputs(store, ym) { saved++ }
                     Button({ store.copyPortfolio() }, Modifier.fillMaxWidth()) { Text("포트폴리오 복사") }
                     if (store.canStatsAll) OutlinedButton({ store.igStatsAll() }, Modifier.fillMaxWidth(), enabled = !store.igStatsBusy) {
@@ -249,26 +253,36 @@ private fun Bars(title: String, months: List<PerfMonth>, unit: String, v: (PerfM
     }
 }
 
+/** 인스타 팔로워 주별 (토~금, 12주 챌린지 표와 같은 기간). 하루 한 번 자동으로 적힌 것 중 그 주 마지막 값 */
+@Composable
+private fun Followers(weeks: List<FollowWeek>) = Paper(pad = 12.dp) {
+    val md = { s: String -> "${s.substring(5, 7).toInt()}/${s.substring(8).toInt()}" }
+    Text("인스타 팔로워 (주별)", fontWeight = FontWeight.W700)
+    Spacer(Modifier.height(6.dp))
+    weeks.forEach { w ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}) {
+            Text("${md(w.from)}~${md(w.to)}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text("${won(w.followers)}명", Modifier.width(96.dp), textAlign = TextAlign.End, fontWeight = FontWeight.W700, style = MaterialTheme.typography.bodyMedium)
+            Text(w.diff?.let { (if (it > 0) "+" else "") + won(it) } ?: "첫 기록", Modifier.width(76.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    HintText("앱을 연 날 하루 한 번 자동으로 적어요. 지난 날짜는 나중에 채울 수 없으니 한 주에 한 번은 열어 주세요.")
+}
+
 /** 그달 직접 적는 숫자: 쿠팡·애드포스트 수익, 체험단 신청 수 */
 @Composable
 private fun Inputs(store: Store, ym: String, onSaved: () -> Unit) = Paper(pad = 12.dp) {
-    val e = remember(ym) { store.monthExtra(ym) }
-    var coupang by remember(ym) { mutableStateOf(e["coupang"] ?: "") }
-    var adpost by remember(ym) { mutableStateOf(e["adpost"] ?: "") }
-    var apply by remember(ym) { mutableStateOf(e["apply"] ?: "") }
-    var neighbors by remember(ym) { mutableStateOf(e["neighbors"] ?: "") }
-    var visitors by remember(ym) { mutableStateOf(e["visitors"] ?: "") }
-    val followers = remember(ym, store.monthRev) { store.monthExtra(ym)["followers"]?.toLongOrNull() }
+    val stored = remember(ym, store.monthRev) { store.monthExtra(ym) }
+    val typed = remember(ym) { mutableStateMapOf<String, String>() }   // 이번에 고친 칸만 (안 고친 칸은 다른 기기에서 온 값이 바로 보임)
+    val followers = stored["followers"]?.toLongOrNull()
     val num = KeyboardOptions(keyboardType = KeyboardType.Number)
     Text("${mo(ym)} 숫자 적기", fontWeight = FontWeight.W700)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(coupang, { coupang = it }, Modifier.fillMaxWidth(), label = { Text("쿠팡 수익(원)") }, singleLine = true, keyboardOptions = num)
-        OutlinedTextField(adpost, { adpost = it }, Modifier.fillMaxWidth(), label = { Text("애드포스트 수익(원)") }, singleLine = true, keyboardOptions = num)
-        OutlinedTextField(apply, { apply = it }, Modifier.fillMaxWidth(), label = { Text("체험단 신청 수") }, singleLine = true, keyboardOptions = num)
-        OutlinedTextField(neighbors, { neighbors = it }, Modifier.fillMaxWidth(), label = { Text("블로그 이웃 수") }, singleLine = true, keyboardOptions = num)
-        OutlinedTextField(visitors, { visitors = it }, Modifier.fillMaxWidth(), label = { Text("하루 방문자") }, singleLine = true, keyboardOptions = num)
+        listOf("coupang" to "쿠팡 수익(원)", "adpost" to "애드포스트 수익(원)", "apply" to "체험단 신청 수", "neighbors" to "블로그 이웃 수", "visitors" to "하루 방문자").forEach { (k, t) ->
+            OutlinedTextField(typed[k] ?: stored[k].orEmpty(), { typed[k] = it }, Modifier.fillMaxWidth(), label = { Text(t) }, singleLine = true, keyboardOptions = num)
+        }
         if (followers != null && followers > 0) HintText("인스타 팔로워 ${won(followers)}명 (자동)")
-        Button({ store.monthSave(ym, coupang, adpost, apply, neighbors, visitors); onSaved() }) { Text("저장") }
+        Button({ store.monthSave(ym, typed.toMap()); typed.clear(); onSaved() }) { Text("저장") }
         Text("어디서 보나요?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.W700)
     }
     HowTo()
@@ -280,6 +294,6 @@ private fun HowTo() = Column(Modifier.padding(top = 4.dp), verticalArrangement =
     HintText("애드포스트 수익: 네이버 애드포스트 → [수입 현황] → 그달 수입")
     HintText("체험단 신청 수: 체험단 사이트 로그인 → 오른쪽 위 내 이름 → 마이페이지(내 캠페인) → 신청 내역 개수")
     HintText("이웃 수·하루 방문자: 네이버 블로그 앱 → 내 블로그 → [통계] → 이웃 수, 일간 방문자(지난 7일 평균쯤). 한 달에 한 번이면 돼요. 포트폴리오에 들어가요")
-    HintText("인스타 팔로워: 인스타를 연결해 두면 성과 보기를 열 때 자동으로 적혀요")
+    HintText("인스타 팔로워: 인스타를 연결해 두면 하루 한 번 자동으로 적혀요. 위 '인스타 팔로워' 표에서 주별로 볼 수 있어요")
     HintText("발행·조회수·체험단 진행은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).")
 }

@@ -261,14 +261,17 @@ object Json {
         put("monthly", monthly)
     }.toString()
 
-    /** 백업의 monthly 를 이 기기 것(mine)에 더한 새 값. 이 기기에 없는 달만, 달 키는 YYYY-MM 만 (웹 restore 와 같게). 더한 달이 없으면 null */
+    /** 백업의 monthly 를 이 기기 것(mine)에 더한 새 값. 이 기기에 빈 칸만, 달 키는 YYYY-MM 만 (웹 restore 와 같게). 더한 것이 없으면 null */
     fun mergeMonthly(text: String, mine: JSONObject): JSONObject? {
         val inc = runCatching { (JSONTokener(text).nextValue() as JSONObject).optJSONObject("monthly") }.getOrNull() ?: return null
         val out = JSONObject(mine.toString())
         var n = 0
         inc.keys().forEach { ym ->
             val v = inc.optJSONObject(ym)
-            if (v != null && !out.has(ym) && Regex("^\\d{4}-\\d{2}$").matches(ym)) { out.put(ym, v); n++ }
+            if (v == null || !Regex("^\\d{4}-\\d{2}$").matches(ym)) return@forEach
+            val m = out.optJSONObject(ym) ?: JSONObject()
+            val add = v.keys().asSequence().filter { k -> v.optString(k).isNotEmpty() && !v.isNull(k) && m.optString(k).isEmpty() }.toList()
+            if (add.isNotEmpty()) { add.forEach { m.put(it, v.get(it)) }; out.put(ym, m); n++ }
         }
         return if (n > 0) out else null
     }

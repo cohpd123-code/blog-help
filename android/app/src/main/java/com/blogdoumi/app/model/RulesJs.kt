@@ -133,6 +133,10 @@ object RulesJs {
     /** 성과 보기: rules.js perf 만 (Kotlin 대체 경로 없음 — 실패하면 null). extra = prefs "monthly" 통째 */
     suspend fun perf(list: List<Post>, extra: JSONObject, ym: String, kind: String): Perf? =
         call("perf", posts(list), extra, ym, 6, kind)?.let { runCatching { parsePerf(it) }.onFailure { e -> Log.w(TAG, "perf 결과 해석 실패: ${e.javaClass.simpleName}") }.getOrNull() }
+    /** 주별(토~금) 팔로워. 새 주부터, 적힌 주만. 실패하면 빈 목록 (표를 안 그림) */
+    suspend fun followWeeks(extra: JSONObject, today: String): List<FollowWeek> = call("followWeeks", extra, today, 12)?.let { s ->
+        runCatching { JSONArray(s).let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { FollowWeek(it.getString("from"), it.getString("to"), it.getLong("followers"), if (it.isNull("diff")) null else it.getLong("diff")) } } } }.getOrNull()
+    } ?: emptyList()
     suspend fun monthly(list: List<Post>, extra: Map<String, String>?, ym: String): Rules.Month =
         via("monthly", posts(list), extra?.let { JSONObject(it) }, ym, parse = ::parseMonth) { Rules.monthly(list, extra, ym) }
 }
@@ -163,6 +167,7 @@ fun parseRhythm(s: String): Rules.Rhythm {
         o.optInt("blog", week), o.optInt("reels", 0), if (o.has("gapBlog")) gap("gapBlog") else gap("gap"), gap("gapReels"), o.optBoolean("warnBlog", o.getBoolean("warn")))
 }
 
+data class FollowWeek(val from: String, val to: String, val followers: Long, val diff: Long?)
 data class PerfMonth(val ym: String, val n: Int, val blog: Int, val reels: Int, val views: Long, val counted: Int, val avg: Long, val noViews: Int, val picked: Long,
                      val reach: Long, val saved: Long, val shares: Long, val apply: Long, val coupang: Long, val adpost: Long, val income: Long, val rate: Long?)
 data class PerfArea(val area: String, val n: Int, val avg: Long?)

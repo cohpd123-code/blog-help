@@ -203,6 +203,7 @@ fun IgReviewDialog(store: Store, video: File) {
                         "@${store.igUser} · 약 ${Rules.secs(d)}초 · 음악 ${com.blogdoumi.app.media.Sound.MUSIC.firstOrNull { it.first == store.musicOf(p) }?.second ?: "없음"} · 피드에도 보임", Modifier.align(Alignment.CenterHorizontally),
                         style = MaterialTheme.typography.labelLarge,
                     )
+                    if (store.igNote.isNotEmpty()) HintText(store.igNote.removePrefix(" · "))   // 멈춘 그림·720 안내
                     HorizontalDivider()
                     Text("캡션", style = MaterialTheme.typography.titleSmall)
                     Text(caption ?: "", style = MaterialTheme.typography.bodyMedium)

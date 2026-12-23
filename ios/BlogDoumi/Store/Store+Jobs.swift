@@ -45,6 +45,7 @@ extension Store {
         if serverDown { reconnect() }
         refreshExpire()
         checkUpdate(manual: false)
+        igRefresh()   // 하루 한 번 팔로워 수
         if canSync { syncNow() }   // 화면으로 돌아올 때 받기 → 보내기
     }
 
@@ -227,7 +228,8 @@ extension Store {
     /// (목록 카드가 '연결하는 중…'·'서버에 연결하지 못했어요'를 이미 보여 줄 때 같은 말이 겹치지 않게)
     func checkMe(quiet: Bool = false) async {
         let slow = Task {
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            // 8초: 깨어 있는 서버도 폰 통신 + 로그인 확인이면 2~3초라 예전 2.5초는 헛안내 (2026-12-22, 웹·안드로이드와 같게)
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
             if !Task.isCancelled && !quiet { self.show("서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요", 60000) }
         }
         do {
@@ -476,7 +478,9 @@ extension Store {
                 nd.revision = d.revision
                 nd.auto = 0
                 q.draft = nd
-                q.warns = r.warns ?? []
+                // 점검을 못 했다·예비 AI 로 썼다는 안내는 AI 로 고칠 때까지 남긴다 (웹 recheck)
+                let keep: [String] = q.warns.filter { $0.hasPrefix("AI 한도나 시간이") || $0.hasPrefix("지금 글 잘 쓰는") }
+                q.warns = (r.warns ?? []) + keep
                 q.dirty = false
             }
             return true

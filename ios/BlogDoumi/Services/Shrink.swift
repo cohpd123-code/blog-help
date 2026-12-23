@@ -94,32 +94,33 @@ enum Shrink {
 
         guard reader.startReading(), writer.startWriting() else { throw bad }
         writer.startSession(atSourceTime: range.start)   // 잘라 낸 앞부분만큼 당겨 0초부터
-        async let v: Void = pump(vOut, vIn, "blogdoumi.shrink.v")   // 영상·소리를 함께 (한쪽만 먼저 끝까지 읽으면 쓰기가 멈춤)
-        if let p = aPair { await pump(p.0, p.1, "blogdoumi.shrink.a") }
+        async let v: Void = pump(vOut, vIn, writer)   // 영상·소리를 함께 (한쪽만 먼저 끝까지 읽으면 쓰기가 멈춤)
+        if let p = aPair { await pump(p.0, p.1, writer) }
         await v
-        guard reader.status == .completed else { reader.cancelReading(); writer.cancelWriting(); throw bad }
+        guard reader.status == .completed, writer.status == .writing else {
+            reader.cancelReading()
+            if writer.status == .writing { writer.cancelWriting() }
+            throw bad
+        }
         await writer.finishWriting()
         guard writer.status == .completed, let data = try? Data(contentsOf: out) else { throw bad }
         if data.count > maxBytes { throw Fail(message: "줄여도 영상이 너무 커서 계정에 올리지 못했어요. 영상은 이 기기에서만 쓸 수 있어요.") }
         return data
     }
 
-    /// 읽은 샘플을 쓰기 쪽이 받을 수 있을 때마다 넘긴다. 다 넘기거나 실패하면 끝
-    private static func pump(_ out: AVAssetReaderOutput, _ input: AVAssetWriterInput, _ name: String) async {
-        let q = DispatchQueue(label: name)
-        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
-            var done = false
-            input.requestMediaDataWhenReady(on: q) {
-                guard !done else { return }
-                while input.isReadyForMoreMediaData {
-                    guard let b = out.copyNextSampleBuffer(), input.append(b) else {
-                        done = true
-                        input.markAsFinished()
-                        k.resume()
-                        return
-                    }
-                }
+    /// 읽은 샘플을 쓰기 쪽이 받을 수 있을 때마다 넘긴다. 다 넘기거나 실패하면 끝.
+    /// 쓰기가 실패하면 requestMediaDataWhenReady 는 다시 불리지 않아 영영 기다렸고(뒤의 릴스 만들기까지 막힘), 상태를 함께 보고 30초까지만 기다린다 (평가 V04)
+    private static func pump(_ out: AVAssetReaderOutput, _ input: AVAssetWriterInput, _ writer: AVAssetWriter) async {
+        var waited = 0
+        while writer.status == .writing, waited < 6000 {
+            guard input.isReadyForMoreMediaData else {
+                waited += 1
+                try? await Task.sleep(nanoseconds: 5_000_000)
+                continue
             }
+            waited = 0
+            guard let b = out.copyNextSampleBuffer(), input.append(b) else { break }
         }
+        if writer.status == .writing { input.markAsFinished() }   // 실패한 뒤 부르면 앱이 꺼진다
     }
 }

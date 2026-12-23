@@ -1905,6 +1905,80 @@
     }
    },
    {
+    "fn": "followKey",
+    "args": [
+     1
+    ],
+    "want": "followersa"
+   },
+   {
+    "fn": "followKey",
+    "args": [
+     26
+    ],
+    "want": "followersz"
+   },
+   {
+    "fn": "followKey",
+    "args": [
+     31
+    ],
+    "want": "followersze"
+   },
+   {
+    "fn": "followWeeks",
+    "args": [
+     {
+      "2026-12": {
+       "followers": "130",
+       "followersr": "100",
+       "followersza": "110",
+       "followersze": "125"
+      },
+      "2027-01": {
+       "followersa": "130",
+       "followersb": "128",
+       "followersc": "x"
+      }
+     },
+     "2027-01-03",
+     12
+    ],
+    "want": [
+     {
+      "from": "2027-01-02",
+      "to": "2027-01-08",
+      "followers": 128,
+      "diff": -2
+     },
+     {
+      "from": "2026-12-26",
+      "to": "2027-01-01",
+      "followers": 130,
+      "diff": 30
+     },
+     {
+      "from": "2026-12-12",
+      "to": "2026-12-18",
+      "followers": 100,
+      "diff": null
+     }
+    ]
+   },
+   {
+    "fn": "followWeeks",
+    "args": [
+     {
+      "2026-12": {
+       "followers": "130"
+      }
+     },
+     "2026-12-22",
+     12
+    ],
+    "want": []
+   },
+   {
     "fn": "monthlyMerge",
     "args": [
      {
@@ -39329,5 +39403,5 @@
    }
   ]
  },
- "rulesSha": "3af9817b518728bfcd51535163a4d12c4ca0a87895eb64491c406e8199e0b61c"
+ "rulesSha": "48b9e51c3e90c0adf418fa86a567a3555a684997df6a78c6f24ae1a900ea3b38"
 }

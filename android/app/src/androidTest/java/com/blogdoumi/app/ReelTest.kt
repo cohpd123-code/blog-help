@@ -129,6 +129,31 @@ class ReelTest {
         } finally { out.delete(); f.delete() }
     }
 
+    /** 평가 V04: 영상을 못 푸는 폰에서도 앱을 끄는 옛 방식(장면마다 수십 번 뽑기)으로 돌아가지 않고, 멈춘 그림으로 끝까지 만든다.
+     *  0 = 한 장도 못 풀 때, 10 = 풀다가 끊길 때. 처음엔 다시 만들어 보고(시도 2번) 그다음에 받아들인다 */
+    @Test fun brokenVideoBecomesStill() = runBlocking {
+        val f = File(File(ctx.filesDir, "media").apply { mkdirs() }, "reeltest_broken.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("clip_av.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val p = post(Media("v1", "clip.mp4", "영상", "2026:12:19 10:00:00", "media/reeltest_broken.mp4", null), "영상")
+        try {
+            for (cut in listOf(0, 10)) {
+                var calls = 0
+                Reel.testDecode = { path, _, rot, us, rate, side, on -> calls++; if (cut > 0) com.blogdoumi.app.media.Clip.decode(path, cut, rot, us, rate, side, on); throw IllegalStateException("시험: 못 풂") }
+                val out = Reel.makeMp4(ctx, p) {}
+                val light = listOf(0L, 1_000_000L, 1_900_000L).map { brightness(out, it) }
+                Log.i("REELTEST", "broken cut=$cut calls=$calls stills=${Reel.stills} light=$light")
+                assertEquals("다시 만들어 본 횟수", 2, calls)
+                assertEquals(1, Reel.stills)
+                assertTrue(Reel.note, "멈춘 그림" in Reel.note)
+                assertTrue("검은 화면 $light", light.all { it > 10 })
+                out.delete()
+            }
+            Reel.testDecode = null
+            Reel.makeMp4(ctx, p) {}.delete()
+            assertEquals("정상 영상이면 알림도 없음", 0, Reel.stills)
+        } finally { Reel.testDecode = null; f.delete() }
+    }
+
     // 주인공 따라가기 (웹 s12 와 같은 견본 assets/diving.mp4 = 960×544 4초, 검은 사람이 왼쪽 25% → 오른쪽 75% 로 헤엄):
     // 만든 릴스에서 사람의 화면 속 가로 위치가 늘 가운데(0.5±0.12)인지. 프레임은 files/reelout/aim_*.png 로 남김 (화면 확인용)
     @Test fun horizontalVideoFollowsSwimmer() = runBlocking {

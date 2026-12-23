@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 
 // 릴스 영상 클립을 30fps 로 뽑는다 (B-06). MediaExtractor + MediaCodec 디코더로 앞에서부터 한 번만 풀고(되감기 없음),
 // 그림은 한 장(Bitmap)을 계속 덮어써서 메모리는 클립 길이와 상관없이 그림 한 장 + 원본 한 프레임만 쓴다.
-// 장면 길이(n 프레임)만큼만 풀고 멈추므로 긴 영상도 앞 몇 초만 읽는다. 실패하면 예외 → Reel 이 예전 방식(MediaMetadataRetriever)으로 이어 그린다.
+// 장면 길이(n 프레임)만큼만 풀고 멈추므로 긴 영상도 앞 몇 초만 읽는다. 실패하면 예외 → Reel 이 천천히 다시 만들고, 그래도 안 되면 멈춘 그림으로 넣는다.
 object Clip {
     /** 무거운 영상 작업(초안 사진·장면 모음, 릴스 만들기, 영상 사본 줄이기)은 앱 전체에서 하나씩 (디코더·메모리가 겹쳐 꺼지지 않게, 평가V03 P0-2) */
     val heavy = Mutex()
@@ -185,7 +185,7 @@ object Clip {
         val cr = img.cropRect
         val (sw, sh) = fit(cr.width(), cr.height(), max)
         val pl = img.planes
-        // 8비트 YUV 는 직접 푼다. 10비트 HDR(P010)은 윗바이트로, HDR10(PQ)이면 SDR 색으로 바꿔서. 그 밖은 예외 → 예전 방식으로 (줄무늬 그림 방지, 릴스구도점검_V01)
+        // 8비트 YUV 는 직접 푼다. 10비트 HDR(P010)은 윗바이트로, HDR10(PQ)이면 SDR 색으로 바꿔서. 그 밖은 예외 (줄무늬 그림 방지, 릴스구도점검_V01)
         // 2026-12-20: 예전엔 영상 만들기에서 10비트를 예외로 넘겨, 장면마다 MediaMetadataRetriever 를 수십 번 불러 HDR 4K 면 폰이 꺼질 위험이 있었음
         val wide = pl.size >= 3 && pl[0].pixelStride == 2 && (img.format == ImageFormat.YUV_420_888 || img.format == ImageFormat.YCBCR_P010)
         if (pl.size < 3 || !(img.format == ImageFormat.YUV_420_888 && pl[0].pixelStride == 1 || wide)) throw IllegalStateException("이 영상 형식은 직접 못 풀어요")
@@ -207,9 +207,10 @@ object Clip {
      * 디코더 하나로 시각마다 가장 가까운 키프레임 한 장씩, 긴 변 maxSide 이하로 푼다 (초안 장면 모음·대표 장면).
      * MediaMetadataRetriever 는 부를 때마다 미디어 서버가 원본 크기 디코더를 새로 만들어, 4K·8K HDR 영상 두 개면 폰 메모리가 바닥나
      * 앱이 꺼졌다(2026-12-20 갤럭시 S23+ LOW_MEMORY, 상태 100). 여기서는 디코더를 한 번만 만들고 그림도 작게만 만든다.
-     * 돌려주는 것: 시각마다 (실제로 뽑은 키프레임 시각 µs, 그림) 또는 null. 디코더를 못 만들거나 형식을 못 풀면 예외 → 부른 쪽이 예전 방식으로.
+     * 돌려주는 것: 시각마다 (실제로 뽑은 키프레임 시각 µs, 그림) 또는 null. 디코더를 못 만들거나 형식을 못 풀면 예외 → 부른 쪽이 정함.
+     * soft = 하드웨어 디코더가 굳었을 때 다시 해 볼 소프트웨어 디코더 (1080p 이하만, 더 크면 메모리 때문에 원래 디코더)
      */
-    fun syncFrames(path: String, timesUs: List<Long>, maxSide: Int): List<Pair<Long, Bitmap>?> {
+    fun syncFrames(path: String, timesUs: List<Long>, maxSide: Int, soft: Boolean = false): List<Pair<Long, Bitmap>?> {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         val hd = Holder()
@@ -221,7 +222,10 @@ object Clip {
             val fmt = ex.getTrackFormat(track)
             val rot = if (fmt.containsKey(MediaFormat.KEY_ROTATION)) fmt.getInteger(MediaFormat.KEY_ROTATION) else 0
             fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+            val mime = fmt.getString(MediaFormat.KEY_MIME)!!
+            val name = if (soft && android.os.Build.VERSION.SDK_INT >= 29 && max(fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT)) <= 1920)
+                android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { !it.isEncoder && it.isSoftwareOnly && mime in it.supportedTypes }?.name else null
+            val c = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(mime)
             codec = c
             c.configure(fmt, null, null, 0)
             c.start()
