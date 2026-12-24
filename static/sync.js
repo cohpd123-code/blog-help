@@ -67,6 +67,7 @@ async function setAuth(j) {
     user: { id: j.user?.id || auth?.user.id, email: j.user?.email || auth?.user.email } } : null;
   await kvSet('sbAuth', auth);
   if (!auth) { me = null; adopted = false; }
+  else if (j.user?.id) coachAcct(j.user);
 }
 
 // ---------- 가입·로그인 ----------

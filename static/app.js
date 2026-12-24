@@ -1887,7 +1887,17 @@ const TIPS = [
 ];
 const coachDone = new Set(JSON.parse(localStorage.coachDone || '[]'));
 let coachTip = null, coachRaf = 0;
-const coachOff = () => localStorage.coach === 'off';
+let coachShow = false;   // [따라하기]를 눌러 다시 보는 중. 끈 기록은 그대로라 새로 열면 다시 안 나온다
+const coachOff = () => localStorage.coach === 'off' && !coachShow;
+// 끈 것을 로그인한 계정에 기억한다 (2026-12-24 사용자 요청. 수파베이스 회원 정보의 user_metadata.coach, 두 앱도 같은 칸)
+const coachKeep = () => sb('/auth/v1/user', { method: 'PUT', body: { data: { coach: 'off' } } }).catch(() => {});   // 못 적으면 다음 로그인 연장 때 다시
+function coachAcct(user) {   // sync.js setAuth 가 로그인·연장 때마다 부른다
+  if (localStorage.coachUid && localStorage.coachUid !== user.id) { localStorage.removeItem('coach'); localStorage.removeItem('coachDone'); coachDone.clear(); coachShow = false; }   // 다른 계정
+  localStorage.coachUid = user.id;
+  if (user.user_metadata?.coach === 'off') localStorage.coach = 'off';
+  else if (localStorage.coach === 'off') coachKeep();
+  coachSoon();
+}
 const coachMark = id => { coachDone.add(id); localStorage.coachDone = JSON.stringify([...coachDone]); };
 const coachEls = () => [$('.coach-ring') || Object.assign(document.createElement('div'), { className: 'coach-ring' }),
   $('.coach') || Object.assign(document.createElement('div'), { className: 'coach', role: 'dialog', ariaLabel: '따라하기' })];
@@ -1920,9 +1930,9 @@ addEventListener('resize', coachSoon); addEventListener('scroll', coachSoon, tru
 $('#ship').addEventListener('close', coachSoon);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-coach]');
-  if (b) { if (b.dataset.coach === 'off') { localStorage.coach = 'off'; toast('따라하기를 껐어요. 목록 위 [따라하기]로 다시 볼 수 있어요', 4000); } else coachMark(coachTip.id); coach(); return; }
+  if (b) { if (b.dataset.coach === 'off') { coachShow = false; localStorage.coach = 'off'; if (auth) coachKeep(); toast('따라하기를 껐어요. 목록 위 [따라하기]로 다시 볼 수 있어요', 4000); } else coachMark(coachTip.id); coach(); return; }
   if (coachTip?.go && e.target.closest(coachTip.sel)) coachMark(coachTip.id);   // 안내한 버튼을 실제로 누르면 다음 단계로
-  if (e.target.closest('[data-act="tour"]')) { coachDone.clear(); localStorage.removeItem('coachDone'); localStorage.removeItem('coach'); if (cur) history.back(); coachSoon(); }
+  if (e.target.closest('[data-act="tour"]')) { coachDone.clear(); localStorage.removeItem('coachDone'); coachShow = true; if (cur) history.back(); coachSoon(); }
 }, true);
 
 // ---------- 로그인·시작 ----------
@@ -1957,7 +1967,7 @@ async function boot() {
   await syncBoot();
   const shared = new URLSearchParams(location.search).get('share');
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
-  if (/[?&]tour/.test(location.search)) { localStorage.removeItem('coachDone'); localStorage.removeItem('coach'); coachDone.clear(); }
+  if (/[?&]tour/.test(location.search)) { localStorage.removeItem('coachDone'); coachShow = true; coachDone.clear(); }
   history.replaceState({ id: null }, '', '/');
   render();
   if (shared) takeShared(shared);
