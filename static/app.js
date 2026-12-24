@@ -831,7 +831,7 @@ function heal(p, all = [...posts, ...trash]) {   // 받은 글에 없는 원본�
   let n = 0; for (const m of p.media) if (!m.blob && have.has(m.id)) { const s = have.get(m.id); m.blob = s.blob; if (s.cp) { m.cp = true; m.cpo = s.cpo; } n++; }   // 받은 영상 사본(cp)이면 표시도 같이
   return n > 0;
 }
-const reelErr = (err, alt) => err.message === 'nosrc' ? NO_SRC : err.message === 'fetching' ? '다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요' : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
+const reelErr = (err, alt) => err.message === 'busy' ? '다른 릴스 영상을 만드는 중이에요 · 끝난 뒤 눌러 주세요' : err.message === 'nosrc' ? NO_SRC : err.message === 'fetching' ? '다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요' : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
 let reelAc = null;   // 녹화용 소리 장치 하나를 계속 씀 (아이폰은 여러 개를 못 엶)
 async function recordReel(p, cv, tries = 0) {
   if (reelMissing(p)) throw new Error(p.media.some(m => !m.blob && m.vr && !m.gone) ? 'fetching' : 'nosrc');   // 다른 기기 영상 사본을 아직 받는 중
@@ -952,6 +952,7 @@ function refreshDock() {   // 입력 중에는 화면 전체를 다시 그리지
 const madeNote = p => { const m = (p.warns || []).map(s => s.match(/^'([^']+)' 은 작성자가 말하지 않은/)).find(Boolean);
   return m ? `'${h(m[1])}'은 내가 말하지 않은 내용이에요 — 겪은 일이 아니면 빼 주세요.` : ''; };
 function shipDialog(p) {
+  if (p !== cur) return;   // 기다리는 사이 다른 글로 옮겼으면 그 글의 창에 이 글을 그리지 않는다 (평가 V05 P0-1)
   if (p.draft.kind === 'reels') return shipReels(p);
   const used = usedMedia(p.draft).map(mm => p.media.find(x => x.id === mm.file));
   const hard = (p.warns || []).filter(s => /표시 문구|쿠팡 링크|'제공받은 것'/.test(s));
@@ -1005,10 +1006,13 @@ function statsBox(p) {   // G-01 성과 기록: 발행한 글에 조회수 (릴�
     <p class="hint">발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.</p>`;
 }
 
+// 올리기·확인·저장 창은 '지금 보는 글'의 것. 글을 옮기면 닫아, 창에 보이는 글과 버튼이 하는 일이 갈리지 않게 (평가 V05 P0-1)
+let igReady = null;   // 올리기 전 확인 창이 보여 준 것 { p, video, form }. [인스타에 올리기]는 이것만 보낸다
+function closeDlgs() { igReady = null; for (const id of ['#save', '#ig', '#ship']) if ($(id).open) $(id).close(); }
 const twinLabel = p => p.draft.kind === 'reels' ? '같은 사진으로 블로그 글도 만들기' : '같은 사진으로 인스타 릴스도 만들기';
 function twin(p) {   // 사진·정보를 그대로 가져와 다른 채널 글을 하나 더 만든다 (사진을 다시 고르지 않게)
   const r = newPost();
-  r.media = p.media;
+  r.media = [...p.media];   // 목록은 따로: 한 글에서 사진을 빼도 짝 글에는 남게
   r.info = { ...structuredClone(p.info), 채널: p.draft.kind === 'reels' ? '블로그' : '인스타' };
   save(r); $('#ship').close(); tab = 'info'; open(r);
   toast(`${r.info.채널 === '인스타' ? '인스타 릴스' : '블로그 글'}용 새 글을 만들었어요 · 아래 [${r.info.채널 === '인스타' ? '릴스 초안' : '초안'} 만들기]를 누르세요`, 5000);
@@ -1198,7 +1202,7 @@ async function igCheck(p) {   // B-05: 올리기가 끊겼을 때 정말 올라�
     const r = await api('/api/ig/check', { token: igTok, caption: exportCaption(p.draft, localStorage.igUser) });
     if (!r.found) return toast('최근 게시물에 이 릴스가 없어요. 아직 처리 중이면 1~2분 뒤 다시 확인해 주세요', 6000);
     p.url = r.found.url || p.url; p.igPosted = r.found.id; p.doneAt ||= Date.now(); await save(p);
-    if ($('#ig').open) $('#ig').close();
+    if (cur === p && $('#ig').open) $('#ig').close();
     shipDialog(p); renderSide(); toast('올라가 있어요 · 게시 완료로 표시했어요', 5000);
   } catch (e) { toast(e.message, 6000); }
 }
@@ -1240,21 +1244,37 @@ async function igSave(el) {
 // 만든 영상을 다시 써도 되는지: 초안·음악이 같아야 (음악을 바꾸고 올리면 예전 곡이 나가던 것, 평가 V02 1단계)
 const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.draft.outro, p.draft.cardHead, p.draft.cardShare, p.media.map(m => m.id), musicOf(p)]);
 const reelReady = p => !!p._reel && p._reelOf === reelKey(p);
+// 열쇠는 만들기 '전' 글로 적는다: 만드는 동안 글·음악을 바꾸면 이 영상은 예전 것이다
+let reelMaking = false;   // 한 번에 하나만: 둘을 겹쳐 만들면 앞의 것이 멈추고 뒤의 것은 소리가 빠진다
+async function makeReel(p) {
+  if (reelMaking) throw new Error('busy');
+  const key = reelKey(p); p._reel = null; reelMaking = true;
+  try { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = key; } finally { reelMaking = false; }
+}
+const goneMade = p => `${p.info.대상 ? `'${p.info.대상}' ` : ''}릴스 영상을 만들어 뒀어요 · 그 글의 올리기 창에서 `;
 async function igReview(p, el) {
-  const d = p.draft;
-  const key = reelKey(p);
   if (!reelReady(p)) p._reel = null;   // 초안을 고쳤으면 영상을 다시 만든다
   if (!p._reel) {   // 아직 안 만들었으면 이 화면에서 영상을 만든다 (영상 길이만큼 걸림)
     el.disabled = true; toast('올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
-    try { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = key; }
-    catch (err) { el.disabled = false; return toast(reelErr(err, '이 브라우저는 영상 만들기를 못 해요. 크롬이나 사파리로 열어 주세요'), 8000); }
-    el.disabled = false; toast('영상을 만들었어요 · 확인해 주세요');
+    const nm = p.info.대상 ? `'${p.info.대상}' ` : '';
+    try { await makeReel(p); }
+    catch (err) { el.disabled = false; return toast((cur === p ? '' : nm) + reelErr(err, '이 브라우저는 영상 만들기를 못 해요. 크롬이나 사파리로 열어 주세요'), 8000); }
+    el.disabled = false;
+    // 만드는 동안 다른 글로 옮겼거나 창을 닫았으면 확인 창을 띄우지 않는다 (다른 글 위에 떠서 그 글이 올라가던 것, 평가 V05 P0-1)
+    if (cur !== p || !$('#ship').open || $('#ig').open) return toast(goneMade(p) + '[확인하고 바로 올리기]를 누르면 바로 볼 수 있어요', 8000);
+    if (!reelReady(p)) return toast('영상을 만드는 동안 글이 바뀌었어요 · 다시 눌러 주세요', 6000);
+    toast('영상을 만들었어요 · 확인해 주세요');
   }
+  const d = p.draft, caption = exportCaption(d, localStorage.igUser);
+  // 표지 = 대표 사진(best) 장면 가운데, 없으면 첫 장면 가운데 (ms). 첫 장면을 영상으로 열어도 표지는 먹음직한 사진 (전문가 검수 2026-12-20)
+  const bi = Math.max(0, d.blocks.findIndex(b => b.media === d.best));
+  igReady = { p, video: p._reel, form: { caption, ad: d.notice.some(x => x.startsWith('[광고]')) ? '1' : '0',
+    thumb: Math.round((d.blocks.slice(0, bi).reduce((a, b) => a + (b.sec || 2), 0) + (d.blocks[bi]?.sec || 2) / 2) * 1000) } };
   const paid = d.notice.length && p.info.유형 !== '쿠팡';
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">올리기 전에 확인</div><div class="ig-body">
     <video src="${reelUrl(p._reel)}" poster="${p._reel.poster || ''}" controls playsinline></video>
     <p class="meta" style="text-align:center"><b>@${h(localStorage.igUser)}</b> · 약 ${secs(d)}초 · 음악 ${h(MUSIC.find(([id]) => id === musicOf(p))?.[1] || '없음')} · 피드에도 보임</p>
-    <div class="caption"><span class="lbl">캡션</span>${h(exportCaption(d, localStorage.igUser))}</div>
+    <div class="caption"><span class="lbl">캡션</span>${h(caption)}</div>
     ${paid ? `<p class="dlg-warn" style="margin:0">올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → <b>유료 파트너십 레이블 추가</b>를 켜 주세요. 이 표시는 자동으로 못 켜요.</p>` : ''}
     ${d.place || d.account ? `<p class="hint">${d.place ? '위치' : ''}${d.place && d.account ? '·' : ''}${d.account ? '사람 태그' : ''}는 올린 뒤 수정에서 넣어 주세요.</p>` : ''}
     <p class="hint">고칠 곳이 있으면 닫고 초안에서 고친 뒤 다시 누르세요. 한 번 올리면 여기서 지울 수 없어요(인스타 앱에서 삭제).</p>
@@ -1263,15 +1283,15 @@ async function igReview(p, el) {
     <div class="dlg-foot"><button type="button" class="btn text" data-act="igCheck">올라갔는지 확인</button><button class="btn ghost" value="close">닫기</button><button type="button" class="btn primary" data-act="igPost">인스타에 올리기</button></div></form>`;
   $('#ig').showModal();
 }
+$('#ig').addEventListener('close', () => { igReady = null; });
 async function igPost(p, el) {
+  const r0 = igReady;   // 창에서 확인한 영상·캡션 그대로 보낸다 (지금 열린 글에서 다시 가져오지 않음)
+  if (!r0 || r0.p !== p || !r0.video) { closeDlgs(); return toast('확인한 글이 바뀌었어요 · 올리기 창에서 다시 눌러 주세요', 6000); }
   if (!$('#igOk').checked) return toast('영상과 캡션을 확인했으면 체크해 주세요', 4000);
   if (p.igJob) return toast('이 릴스는 지금 올리는 중이에요 · 끝나면 알려 드릴게요', 5000);
-  const d = p.draft, fd = new FormData(), msg = t => { const m = $('#igMsg'); if (m) m.textContent = t; };
-  fd.append('video', p._reel); fd.append('caption', exportCaption(d, localStorage.igUser)); fd.append('token', igTok);
-  fd.append('ad', d.notice.some(x => x.startsWith('[광고]')) ? '1' : '0');
-  // 표지 = 대표 사진(best) 장면 가운데, 없으면 첫 장면 가운데 (ms). 첫 장면을 영상으로 열어도 표지는 먹음직한 사진 (전문가 검수 2026-12-20)
-  const bi = Math.max(0, d.blocks.findIndex(b => b.media === d.best));
-  fd.append('thumb', Math.round((d.blocks.slice(0, bi).reduce((a, b) => a + (b.sec || 2), 0) + (d.blocks[bi]?.sec || 2) / 2) * 1000));
+  const fd = new FormData(), msg = t => { const m = $('#igMsg'); if (m && igReady === r0) m.textContent = t; };
+  fd.append('video', r0.video); fd.append('token', igTok);
+  for (const [k, v] of Object.entries(r0.form)) fd.append(k, v);
   el.disabled = true; msg('영상을 서버로 보내는 중이에요…');
   try {
     const hd = auth ? { Authorization: 'Bearer ' + await sbTok() } : {};   // 회원 로그인만 한 사람도 통과 (api() 와 같게, 2026-12-20 앱 세션 지적)
@@ -1280,7 +1300,8 @@ async function igPost(p, el) {
     if (r.status === 401) { if (j.sync) SB = j.sync; showLogin(j.reason === 'pending' ? 'wait' : null); throw new Error(j.reason === 'pending' ? '관리자가 가입을 승인하면 쓸 수 있어요' : '로그인해 주세요'); }
     if (!r.ok) throw new Error(j.error || `서버 오류(${r.status})예요`);
     p.igJob = { id: j.job, at: Date.now() }; await save(p);   // 영상은 서버에 있으니 나머지(1~3분)는 뒤에서 기다린다
-    $('#ig').close(); renderSide();
+    if (igReady === r0) { igReady = null; $('#ig').close(); }   // 보내는 사이 다른 글의 확인 창을 열었으면 그 창은 그대로
+    renderSide();
     toast('인스타에 올리는 중이에요 (보통 1~3분) · 다른 글을 써도 돼요. 끝나면 알려 드릴게요', 7000);
     igWatch(p);
   } catch (e) { msg(e.message); toast(e.message, 7000); el.disabled = false; }
@@ -1301,7 +1322,7 @@ async function igWatch(p) {   // 올리기 작업이 끝날 때까지 뒤에서 
       if (s.status === 'done') { p.url = s.result.url || p.url; p.doneAt ||= Date.now(); p.igPosted = s.result.id; }
       await save(p); renderSide(); if (cur === p && $('#ship').open) shipDialog(p);
       const d = p.draft, name = p.info.대상 ? `'${p.info.대상}' ` : '';
-      if (s.status === 'lost') return toast(`${name}릴스 결과를 받지 못했어요 · 올리기 창 ④의 [올라갔는지 확인]을 눌러 주세요`, 9000);
+      if (s.status === 'lost') return toast(`${name}릴스 결과를 받지 못했어요 · 올리기 창 ⑤의 [올라갔는지 확인]을 눌러 주세요`, 9000);
       if (s.status === 'error') return toast(`${name}릴스를 올리지 못했어요: ${s.error}`, 9000);
       if (s.result.already) return toast(`${name}릴스는 이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요`, 6000);
       return toast(`@${s.result.username}에 ${name}릴스를 올렸어요${d.notice.length && p.info.유형 !== '쿠팡' ? ' · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요' : ''}`, 9000);
@@ -1336,6 +1357,7 @@ const usedMedia = d => d.blocks.filter(b => b.media).map(b => d.media[b.media - 
 
 
 function shipPieces(p) {   // 네이버에 올리기 → [한 조각씩 붙이기]: 폰에서 사진 자리를 찾지 않게 위에서부터 차례대로
+  if (p !== cur) return;
   const all = pieces(p.draft), k = Math.min(p.piece || 0, all.length - 1), c = all[k], used = usedMedia(p.draft).map(mm => p.media.find(x => x.id === mm.file));
   const nm = c.photos.map(x => pad(x.n)).join(', ');
   $('#ship').innerHTML = `<form method="dialog">
@@ -1374,6 +1396,7 @@ function newPost() {
 }
 const isEmpty = p => !p.media.length && !p.draft && !p.info.대상 && !feeling(p);
 function open(p, push = true) {
+  if (cur !== p) closeDlgs();
   if (cur && cur !== p && isEmpty(cur) && !cur.job) { posts = posts.filter(x => x !== cur); dbDel(cur.id); syncDrop(cur); }
   cur = p; sel = null; mSel = null; view = null; tab = p?.draft ? 'draft' : 'info';
   if (push) history.pushState({ id: p?.id }, '');
@@ -1498,7 +1521,7 @@ async function makeDraft(p) {
   if (total > MAX_B64) { p.error = '사진이 너무 많아요. 30장 정도로 줄여 주세요.'; render(); return; }
   if (both(p)) {   // 둘 다: 같은 사진으로 인스타 글을 하나 더 만들고 두 초안을 함께 요청 (사진 줄이기는 한 번만)
     p.info.채널 = '블로그';
-    const r = newPost(); r.media = p.media; r.info = { ...structuredClone(p.info), 채널: '인스타' }; save(r);
+    const r = newPost(); r.media = [...p.media]; r.info = { ...structuredClone(p.info), 채널: '인스타' }; save(r);
     startJob(r, 'draft', '/api/draft', { info: infoFor(r), media });
     toast('블로그 글과 인스타 릴스를 함께 만들어요 · 목록에 글이 2개 생겨요', 5000);
   }
@@ -1590,6 +1613,7 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'ship') {
     if (p.dirty && !(await recheck(p))) return render();
+    if (cur !== p) return;
     shipDialog(p); if (!$('#ship').open) $('#ship').showModal();   // [전체 단계로]는 열린 창 안에서
   }
   else if (act === 'copyText') await copyBody(p, p.copiedText);
@@ -1672,7 +1696,8 @@ document.addEventListener('click', async e => {
     el.disabled = true; toast('릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
     try {
       if (el.dataset.v === 'new') p._reel = null;
-      if (!reelReady(p)) { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = reelKey(p); }   // 이미 만든 영상은 다시 만들지 않고 바로 저장
+      if (!reelReady(p)) await makeReel(p);   // 이미 만든 영상은 다시 만들지 않고 바로 저장
+      if (cur !== p) return toast(goneMade(p) + '[영상 만들어 저장]을 누르면 바로 저장돼요', 8000);   // 다른 글 위에 이 글의 저장 창을 띄우지 않는다
       const f = p._reel;
       await saveFiles([f]);
       p.savedPhotos = true; save(p); shipDialog(p);
@@ -1729,6 +1754,7 @@ document.addEventListener('click', async e => {
     }
     toast(kept ? `${kept}장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)` : '위치정보를 지웠어요', 4000);
     try {
+      if (cur !== p) return toast('다른 글로 옮겨서 사진을 저장하지 않았어요 · 그 글에서 다시 눌러 주세요', 6000);
       await saveFiles(files);
       p.savedPhotos = true; save(p); shipDialog(p);
     } catch (err) { if (err.name !== 'AbortError') toast('사진 저장이 막혔어요. 다시 눌러 주세요'); }

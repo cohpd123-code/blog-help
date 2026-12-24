@@ -114,7 +114,7 @@ async function adoptUser() {
     if (!confirm(`이 기기에는 다른 계정의 글이 ${all}개 있어요 (휴지통 포함).\n\n[확인]: 그 글을 백업 파일로 받은 뒤 이 기기에서 비우고, 이 계정 글을 받아요.\n[취소]: 로그아웃해요.`)) { await signOut(); return false; }
     backupFile();
     for (const p of [...posts, ...trash]) await dbDel(p.id);
-    posts = []; trash = []; cur = null;
+    posts = []; trash = []; cur = null; closeDlgs();
   } else if (mine.length) {
     if (!confirm(`이 기기에 있는 글 ${mine.length}개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본은 이 기기에 두고, 줄인 사진과 720p 영상 사본만 올려요)\n\n[취소]하면 로그아웃해요.`)) { await signOut(); return false; }
     for (const p of [...posts, ...trash]) { p.syncDirty = true; p.syncRev = 0; await putLocal(p); }
@@ -191,12 +191,12 @@ async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정
     await putLocal(p); curHit ||= p === cur;
     posts = posts.filter(x => x !== p); trash = trash.filter(x => x !== p);   // 휴지통 글(trashed)은 휴지통으로
     (p.trashed ? trash : posts).push(p);
-    if (p.trashed && p === cur) { cur = null; history.replaceState({ id: null }, ''); }
+    if (p.trashed && p === cur) { cur = null; closeDlgs(); history.replaceState({ id: null }, ''); }
     return true;
   }
   if (r.op === 'del') {
     posts = posts.filter(p => p !== local); trash = trash.filter(p => p !== local); await dbDel(local.id);
-    if (local === cur) { cur = null; curHit = true; history.replaceState({ id: null }, ''); }
+    if (local === cur) { cur = null; closeDlgs(); curHit = true; history.replaceState({ id: null }, ''); }
     return true;
   }
   return false;
@@ -216,6 +216,7 @@ async function pull(full) {
   }
   alive(); await kvSet('syncSince', max);
   if (changed) { posts.sort((a, b) => b.created - a.created); curHit ? render() : renderSide(); }
+  if (curHit) fetchMedia(cur);   // 보고 있는 글의 사진이 새것으로 바뀌었으면(폰에서 얼굴 흐리게) 바로 받는다 (평가 V05 P0-3)
 }
 async function pushTombs() {
   const tomb = (await kvGet('syncTomb')) || {};
@@ -246,7 +247,7 @@ async function pushOne(p) {
   if (c.copy) { delete c.copy.job; delete c.copy._t; delete c.copy.trashed; posts.unshift(c.copy); await putLocal(c.copy); again = true; }
   posts = posts.filter(x => x !== p); trash = trash.filter(x => x !== p);
   if (c.keep) { replaceIn(p, c.keep); await putLocal(p); (p.trashed ? trash : posts).push(p); posts.sort((a, b) => b.created - a.created); }
-  else { await dbDel(p.id); if (cur === p) { cur = null; history.replaceState({ id: null }, ''); } }
+  else { await dbDel(p.id); if (cur === p) { cur = null; closeDlgs(); history.replaceState({ id: null }, ''); } }
   if (c.copy) toast('다른 기기에서 먼저 고친 글이 있어서, 이 기기에서 고친 내용은 "(이 기기 사본)" 새 글로 남겼어요. 필요 없는 쪽을 지워 주세요', 9000);
   if (cur === p || c.copy) render(); else renderSide();
 }

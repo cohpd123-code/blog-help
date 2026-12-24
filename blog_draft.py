@@ -4,6 +4,7 @@
 제미나이로 초안을 쓰고 그 폴더에 초안.json 과 미리보기.html 을 만든다.
 """
 import base64
+import difflib
 import io
 import json
 import re
@@ -200,7 +201,20 @@ def video_frame(path, max_side=1024):
 
 # ---------- 프롬프트 ----------
 
-def rules(info):
+OUT_DRAFT = """{"title": "제목", "best": 1, "blocks": [{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}, {"media": null, "text": "사진 없는 문단"}], "hashtags": ["#태그"]}
+- best 는 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 글에 처음 나오는 사진도 이 사진으로 한다 (네이버 목록 썸네일).
+- media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null."""
+# 고칠 때 AI 는 사진을 못 본다 → 문단 번호와 글만 받고 사진은 pair() 가 원래 글에서 가져온다 (평가 V05 P0-2: 사진 번호까지 다시 쓰게 해서 메뉴판에 계란찜 설명이 붙었음)
+OUT_REVISE = """{"title": "제목", "blocks": [{"문단": 1, "cap": "사진 설명", "text": "고친 문단"}, {"문단": 2, "text": "그대로 둔 문단"}], "hashtags": ["#태그"]}
+- "문단" 은 [현재 글]에 있는 그 문단의 번호를 그대로 적는다. 사진은 프로그램이 이 번호를 보고 원래 사진을 넣으니 사진 번호는 쓰지 않는다.
+- 너는 사진을 볼 수 없다. 어느 사진에 어떤 설명이 붙는지는 [현재 글]이 맞으니, 한 문단의 글을 다른 번호로 옮기지 않는다.
+- 글이 빈 문단(사진만 있는 자리)도 번호와 빈 글로 남긴다. [수정 요청]에서 빼 달라고 한 것만 없앤다. 새로 더하는 문단은 "문단" 을 null 로 한다.
+- 문단을 빼거나 순서를 바꿔도 번호를 새로 매기지 않는다 (2번을 빼면 1, 3, 4).
+- 사진만 빼 달라고 하면 그 문단의 글은 "문단" 을 null 로 해서 남긴다. 사진 설명을 없애 달라고 하면 "cap" 을 "" 로 적는다.
+- [수정 요청]이 두 사진이 서로 바뀌었다고 할 때만 두 문단의 cap·text 를 맞바꾼다."""
+
+
+def rules(info, out=OUT_DRAFT):
     """초안·수정 둘 다 지키는 글쓰기 규칙."""
     return f"""[규칙]
 {signature(info)}
@@ -226,9 +240,7 @@ def rules(info):
 - 목표 길이는 공백 제외 {info.get("최소글자수") or SHORT}자. 사진마다 보이는 것을 자세히 쓰고 작성자의 답을 하나하나 풀어 쓰면 닿는다. 모르는 내용(지어낸 경험·맛)으로 길이를 채우지는 않는다.
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"title": "제목", "best": 1, "blocks": [{{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
-- best 는 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 글에 처음 나오는 사진도 이 사진으로 한다 (네이버 목록 썸네일).
-- media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null.
+{out}
 - cap 은 사진 바로 아래 붙는 설명 한 줄(15자 이내, 이모지 없이). 그 사진에 보이는 것만 쓴다 (예: "○○ 정식 한 상", "○○ 좌석"). 문단이 붙은 사진에만 쓰고, 나머지는 뺀다.
 - hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서. 글에 나온 지역·가게·메뉴·상황만 쓴다 (글과 상관없는 다른 음식·방송·유행어 태그 금지).
 - 광고 표시 문구, 쿠팡 고지 문구, 구매 링크, 주소·지도 줄은 프로그램이 따로 넣으니 쓰지 마라."""
@@ -556,14 +568,14 @@ def build_revise_prompt(info, draft, request):
         return build_reels_revise_prompt(info, draft, request)
     current = {
         "title": draft["title"],
-        "blocks": [{"문단": i, "media": b["media"], **({"cap": b["cap"]} if b.get("cap") else {}), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "blocks": [{"문단": i, "사진": b["media"], **({"cap": b["cap"]} if b.get("cap") else {}), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
         "hashtags": draft["hashtags"],
     }
     media = "\n".join(f"{i}. {m['kind']}" for i, m in enumerate(draft["media"], 1))
     return f"""너는 네이버 블로그 리뷰 글을 고쳐 주는 편집자다. 아래 [현재 글]을 작성자의 [수정 요청]대로 고쳐라.
 요청한 부분만 고치고, 요청하지 않은 문단은 글자 하나 바꾸지 말고 그대로 둔다.
 "문단 N", "사진 N" 은 아래 번호를 말한다. 작성자가 요청에서 알려 준 사실은 글에 써도 된다.
-사진을 빼 달라고 하면 그 사진 번호를 blocks 에서 없앤다.
+사진을 빼 달라고 하면 그 사진이 있는 문단을 blocks 에서 없앤다.
 
 [수정 요청]
 {request}
@@ -580,8 +592,7 @@ def build_revise_prompt(info, draft, request):
 [미디어 목록]
 {media}
 
-{rules(info)}
-- 출력의 blocks 에는 "문단" 번호를 넣지 않는다."""
+{rules(info, OUT_REVISE)}"""
 
 
 # ---------- 제미나이 호출 ----------
@@ -996,8 +1007,41 @@ def card_rows(v, subs="", info=None, pin=""):
     return ([who] if who else []) + rows[:5 - bool(who)]
 
 
+def pair(ai, draft):
+    """블로그 고치기 답(문단 번호 + 글)에 원래 글의 사진을 붙인다. 사진 번호·대표 사진은 AI 가 적어 보내도 쓰지 않는다 (평가 V05 P0-2)."""
+    old, blocks = draft.get("blocks", []), ai.get("blocks")
+    if not isinstance(blocks, list) or not all(isinstance(b, dict) for b in blocks):
+        raise RuntimeError("AI 답변 형식이 어긋났어요. 다시 눌러 주세요.")
+    if not any(b.get("문단") for b in blocks):   # 번호를 하나도 안 적었으면: 문단 수가 같을 때만 순서대로 본다
+        if len(blocks) != len(old):
+            raise RuntimeError("AI 가 어느 문단인지 알려 주지 않아 고치지 못했어요. 다시 눌러 주세요.")
+        blocks = [{**b, "문단": i} for i, b in enumerate(blocks, 1)]
+    out, used = [], set()
+    for b in blocks:
+        n = int((re.findall(r"\d+", str(b.get("문단") or "")) or [0])[0])   # "1번"·"문단 1"·1.0 으로 적어도 읽는다
+        src = old[n - 1] if 1 <= n <= len(old) and n not in used else {}   # 한 문단을 둘로 나누면 사진은 앞쪽에만
+        used.add(n)
+        out.append({"media": src.get("media"), "cap": b.get("cap", src.get("cap")), "text": b.get("text")})
+    return {**{k: v for k, v in ai.items() if k != "best"}, "blocks": out}
+
+
+def mixed(old, new):
+    """고친 글의 사진 설명이 원래 '다른 사진'의 설명과 더 닮았으면 그 사진 번호들 (짝이 바뀐 글을 자동 고치기가 받지 않게)."""
+    like = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    say = lambda d: [(b["media"], f"{b.get('cap', '')} {b['text']}".strip()) for b in d["blocks"] if b["media"] and b["text"]]
+    was, bad = say(old), []
+    for m, t in say(new):
+        own, other = (max((like(x, t) for k, x in was if (k == m) == same), default=0) for same in (True, False))
+        if other > max(own, .5):
+            bad.append(m)
+    return bad
+
+
 def carry(ai, draft):
-    """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다."""
+    """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다.
+    블로그는 사진 번호를 원래 글에서 가져온다 (pair)."""
+    if draft.get("kind") != "reels":
+        ai = pair(ai, draft)
     out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best") if k in draft}, **ai}
     out["blocks"] = [dict(b) if isinstance(b, dict) else b for b in out.get("blocks", [])]
     old = [b for b in draft.get("blocks", []) if b.get("start") or "x" in b]

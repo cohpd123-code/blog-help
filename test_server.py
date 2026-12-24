@@ -17,7 +17,7 @@ def fake_gemini(key, model, parts, wait=60, tries=5, **_):
         return {"플랫폼": "레뷰", "분야": "맛집", "대상": "OO파스타", "필수키워드": "판교맛집", "최소사진수": "10",
                 "마감일": "12월 31일까지", "키워드횟수": "3", "영상필수": "예", "소개": "수제 크림파스타가 대표 메뉴"}
     if "[수정 요청]" in text:
-        return {"title": "판교맛집 OO파스타 후기", "blocks": REVISED or [{"media": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
+        return {"title": "판교맛집 OO파스타 후기", "blocks": REVISED or [{"문단": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
     print("제미나이가 붐벼서 60초 기다렸다가 다시 시도해요 (1/4)")
     return {"title": "OO파스타 후기", "blocks": [{"media": 1, "text": "크림파스타가 진했어요"}, {"media": None, "text": "총평"}],
             "hashtags": ["#파스타"]}
@@ -88,13 +88,31 @@ def _try(blocks, title="판교맛집 OO파스타 후기", i=_i6):
         return server.auto_fix(i, _d6, _w6)
     finally:
         server.ask_ai = old
-_ok = [{"media": i, "text": f"사진 {i} 설명이 있는 문단이에요"} for i in range(1, 7)]
+_ok = [{"문단": i, "text": f"사진 {i} 설명이 있는 문단이에요"} for i in range(1, 7)]
 assert _try(_ok), "지어낸 말만 빠진 글은 받음"
-assert _try([]) is False, "빈 글"
+assert not _try([]), "빈 글"
 assert _try(_ok[:3]) is False, "사진이 빠진 글"
 assert _try([{**x, "text": "짧아요"} for x in _ok]) is False, "글이 많이 줄어든 글"
 assert _try(_ok, title="OO파스타 후기") is False, "필수 키워드가 사라진 글"
-assert _try([{**x, "text": x["text"] + (" 🍝 맛" if x["media"] == 1 else "")} for x in _ok]), "지어낸 말이 줄었으면 이모지 경고 하나 늘어도 받음"
+assert _try([{**x, "text": x["text"] + (" 🍝 맛" if x["문단"] == 1 else "")} for x in _ok]), "지어낸 말이 줄었으면 이모지 경고 하나 늘어도 받음"
+# 평가 V05 P0-2: AI 가 사진 번호를 바꿔 적어도 짝은 그대로, 설명을 다른 문단으로 옮기면 받지 않는다
+_food = ["반찬 여섯 가지가 나왔어요 고소", "가게 외관은 갈색 벽이에요", "메뉴판에 가격이 적혀 있어요", "계란찜이 뚝배기에 담겨 나왔어요", "룸 좌석이 네 자리 있어요", "주차장이 건물 뒤에 있어요"]
+_d6 = server.bd.assemble({"title": "판교맛집 OO파스타 후기", "blocks": [{"media": i, "text": t} for i, t in enumerate(_food, 1)], "hashtags": []}, _i6, [{"kind": "사진", "file": str(i)} for i in range(6)])
+_w6 = server.bd.check(_d6, _i6)
+_ok = [{"문단": i, "text": t.replace(" 고소", "")} for i, t in enumerate(_food, 1)]
+_r = _try([{**x, "media": 7 - x["문단"]} for x in _ok])
+assert _r and [(x["media"], x["text"][:3]) for x in _r[0]["blocks"][:6]] == [(i, t[:3]) for i, t in enumerate(_food, 1)], "사진 번호는 원래 글에서"
+assert _try([{**x, "문단": {3: 4, 4: 3}.get(x["문단"], x["문단"])} for x in _ok]) is False, "메뉴판 사진에 계란찜 설명이 붙은 글"
+def _ask_fix(req, blocks):   # 직접 고치기 (/api/revise)
+    old, server.ask_ai = server.ask_ai, lambda *a, **k: {"title": "판교맛집 OO파스타 후기", "blocks": blocks, "hashtags": []}
+    try: return [(x["media"], x["text"][:3]) for x in server.do_revise(_i6, _d6, req)["draft"]["blocks"][:5]]
+    except RuntimeError as e: return str(e)
+    finally: server.ask_ai = old
+_cut2 = [x for x in _ok if x["문단"] != 2]
+assert _ask_fix("2번 문단 빼 줘", _cut2) == [(i, _food[i - 1][:3]) for i in (1, 3, 4, 5, 6)], "번호를 지키면 빼도 짝은 그대로"
+assert "짝을 헷갈려서" in _ask_fix("2번 문단 빼 줘", [{**x, "문단": i} for i, x in enumerate(_cut2, 1)]), "번호를 새로 매겨 사진이 밀린 글은 보여 주지 않음"
+_sw = [{**x, "text": _food[{3: 4, 4: 3}.get(x["문단"], x["문단"]) - 1]} for x in _ok]
+assert isinstance(_ask_fix("사진 3번이랑 4번이 서로 바뀌었어", _sw), list), "사진을 바꿔 달라는 요청은 그대로"
 for _bad in (None, "글", [1, "a"]):   # 고치기 답 모양이 틀려도 첫 초안은 남는다
     assert not _try(_bad), _bad
 # 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 줄었다고 버리지 않는다
@@ -108,6 +126,10 @@ _ask, server.ask_ai = server.ask_ai, lambda *a, **k: {"title": "커버", "blocks
 _r7 = server.auto_fix(_i7, _d7, _w7)
 server.ask_ai = _ask
 assert _r7 and len(_r7[1]) < len(_w7), "릴스 줄이기 고침은 받음 (검수에서 나옴)"
+_mix, server.bd.mixed = server.bd.mixed, lambda *a: [1]
+server.ask_ai = lambda *a, **k: {"title": "커버", "blocks": _cut(5, "짧은 자막"), "hashtags": [], "caption": "캡션"}
+assert server.auto_fix(_i7, _d7, _w7), "릴스는 장면 짝 검사를 하지 않음 (장면을 빼면 마무리 자막이 옮겨 간다)"
+server.ask_ai, server.bd.mixed = _ask, _mix
 # 한도: 예비 AI 는 세지 않고, 체험단 글은 한도가 적어도 점검한다. 점검을 못 하면 화면에 알린다
 _live = server.live_models
 server.live_models = lambda models=None: ["gemini-a", "mistral:b", "openrouter:c", "openrouter:d"]

@@ -321,9 +321,9 @@ def auto_fix(info, draft, warns):
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
     better = made(new_w) < made(warns)   # 지어낸 말이 줄었으면 이모지 같은 작은 경고가 하나 늘어도 받는다
-    if lost(draft, new) or made(new_w) > made(warns) or (not better and len(rest(new_w)) > len(rest(warns))) or must(new_w) - must(warns):
+    if lost(draft, new) or (draft.get("kind") != "reels" and bd.mixed(draft, new)) or made(new_w) > made(warns) or (not better and len(rest(new_w)) > len(rest(warns))) or must(new_w) - must(warns):
         print("고친 글이 처음 글보다 나빠서 처음 글을 그대로 써요")
-        return False   # 지어낸 말·다른 경고가 늘거나, 사진·글이 빠지거나, 가이드 조건(키워드·최소 글자)이 새로 깨지면 받지 않는다 (평가 V04 P0-3)
+        return False   # 지어낸 말·다른 경고가 늘거나, 사진·글이 빠지거나, 사진과 설명의 짝이 바뀌거나, 가이드 조건(키워드·최소 글자)이 새로 깨지면 받지 않는다 (평가 V04 P0-3)
     return new, new_w, max(0, len(warns) - len(new_w))
 
 
@@ -350,6 +350,8 @@ def do_revise(info, draft, req):
     print("고칠 곳을 반영하는 중이에요")
     ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, req)}], models_for(draft.get("kind")), budget=120)
     new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)   # 블로그·릴스는 처음 만든 대로
+    if draft.get("kind") != "reels" and not re.search(r"사진|짝|맞바|뒤바", req) and bd.mixed(draft, new):   # AI 가 문단 번호를 새로 매겨 사진이 밀린 글 (평가 V05 P0-2). 사진을 바꿔 달라는 요청은 그대로
+        raise RuntimeError("AI 가 사진과 글의 짝을 헷갈려서 고치지 않았어요. 다시 눌러 주세요.")
     return {"draft": new, "warns": bd.check(new, info)}
 
 
