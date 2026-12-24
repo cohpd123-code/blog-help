@@ -183,7 +183,33 @@ extension Store {
         if cloud.auth?.user.id != id { stopSync() }   // 계정이 바뀜: 예전 계정으로 돌던 맞추기를 멈춤
         cloud.auth = a
         if let d = try? JSONEncoder().encode(a) { Keychain.write("sbAuth", String(decoding: d, as: UTF8.self)) }
+        if let u = u { coachAcct(id, off: (u["user_metadata"] as? [String: Any])?["coach"] as? String == "off") }
         return true
+    }
+
+    /// 따라하기를 끈 것을 로그인한 계정에 기억한다 (웹 coachAcct). 로그인·연장 때마다 부른다
+    private func coachAcct(_ uid: String, off: Bool) {
+        let ud = UserDefaults.standard
+        if let was = ud.string(forKey: "coachUid"), was != uid {   // 다른 계정
+            coachDone = []
+            coachOff = false
+            ud.removeObject(forKey: "coachDone")
+            ud.removeObject(forKey: "coach")
+        }
+        ud.set(uid, forKey: "coachUid")
+        let mine: Bool = ud.string(forKey: "coach") == "off"
+        if off && !mine {
+            coachOff = true
+            ud.set("off", forKey: "coach")
+        } else if mine && !off {
+            coachKeep()
+        }
+    }
+
+    /// 따라하기를 껐다고 계정에 적기 (웹 coachKeep). 못 적으면 다음 로그인 연장 때 다시
+    func coachKeep() {
+        guard !shooting, cloud.auth != nil else { return }
+        Task { _ = try? await sb("/auth/v1/user", method: "PUT", json: ["data": ["coach": "off"]] as [String: Any]) }
     }
 
     /// 이 기기에서만 로그아웃 상태로 (글은 그대로)

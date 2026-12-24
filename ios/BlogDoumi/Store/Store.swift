@@ -802,9 +802,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     // ---------- 따라하기 (§5.11) ----------
     func tour() {
         coachDone = []
-        coachOff = false
+        coachOff = false   // 끈 기록은 그대로라 앱을 새로 켜면 다시 안 나온다
         defaults.removeObject(forKey: "coachDone")
-        defaults.removeObject(forKey: "coach")
         if curID != nil { back() }
     }
 
@@ -817,6 +816,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func coachOffNow() {
         coachOff = true
         defaults.set("off", forKey: "coach")
+        coachKeep()
         show("따라하기를 껐어요. 목록 오른쪽 위 [?]에서 다시 볼 수 있어요", 4000)
     }
 
