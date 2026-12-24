@@ -38,31 +38,47 @@ extension Store {
     }
 
     /// 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내). 팔로워 수도 이달 숫자에.
-    /// force = 성과 보기에서 팔로워 수만 바로 받기 (연장 없이, 웹 igRefresh(true))
-    func igRefresh(force: Bool = false) {
+    /// 7일이 안 됐어도 오늘 팔로워 수가 없으면 하루 한 번 받는다 (연장 없이, 웹 igRefresh. 평가 V04 주별 팔로워)
+    func igRefresh() {
         let d = UserDefaults.standard
-        guard let token = Keychain.read("igToken"), force || Date().timeIntervalSince1970 - d.double(forKey: "igAt") > 7 * 86400 else { return }
+        let old = Date().timeIntervalSince1970 - d.double(forKey: "igAt") > 7 * 86400
+        let day = Rules.kst(nowMs)
+        let got = !(monthAll[String(day.prefix(7))]?[Rules.followKey(Int(day.suffix(2)) ?? 1)] ?? "").isEmpty
+        guard !shooting, igAsked != day, let token = Keychain.read("igToken") else { return }
+        guard !got || (old && !token.hasPrefix("EAA")) else { return }   // EAA 토큰은 만료가 없어 연장하지 않는다
+        igAsked = day
         Task {
-            guard let r = try? await API.json("/api/ig/me", ["token": token, "refresh": !force]) else { return }
+            guard let r = try? await API.json("/api/ig/me", ["token": token, "refresh": old]) else { self.igAsked = ""; return }
+            guard Keychain.read("igToken") == token else { return }   // 기다리는 동안 연결을 끊었거나 계정을 바꿈
             if let u = r["username"] as? String { d.set(u, forKey: "igUser") }
             if let t = r["token"] as? String, !t.isEmpty { Keychain.write("igToken", t); d.set(Date().timeIntervalSince1970, forKey: "igAt") }
             self.keepFollowers(r["followers"])
         }
     }
 
+    /// 만들어 둔 영상이 이 글의 지금 초안·사진(얼굴 흐리게 포함)·음악으로 만든 것인가. 아니면 다시 쓰지도, 올리지도 않는다 (평가 V04 P0-1)
+    func igSame(_ p: Post) -> Bool {
+        guard igVideo != nil, igFor == p.id, let d = p.draft, igDraft == d else { return false }
+        let files: [String] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local?.file ?? "" }
+        let song: String = Music.url(Music.of(p))?.path ?? ""
+        return igFiles == files && igMusic == song
+    }
+
     /// [확인하고 바로 올리기]: 영상을 만들어(초안이 그대로면 만든 것 재사용) 확인 창을 연다
     func igReview() {
-        guard reelProgress == nil, igMsg == nil, let p = cur, let d = p.draft else { return }
+        guard reelProgress == nil, let p = cur, let d = p.draft else { return }
+        if igMsg != nil { show("다른 릴스를 보내는 중이에요 · 잠시 뒤 눌러 주세요", 4000); return }
         if reelMissing(p) { show(missingMsg(p), 8000); return }
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }
         let music: URL? = Music.url(Music.of(p))
-        if let v = igVideo, igDraft == d, igMusic == (music?.path ?? ""), FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
+        if let v = igVideo, igSame(p), FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         pauseVid()
         reelProgress = 0
         stepFail["ig"] = nil
         UIApplication.shared.isIdleTimerDisabled = true
         bgBegin("reel")   // 잠깐 다른 앱을 봐도 이어지게
+        let id = p.id
         Task {
             do {
                 let url = try await Reel.makeMP4(d, sources: sources, music: music, name: Rules.reelFileName(p.info), progress: { v in
@@ -70,11 +86,18 @@ extension Store {
                 })
                 self.igVideo = url
                 self.igDraft = d
+                self.igFor = id
+                self.igFiles = sources.map { $0?.file ?? "" }
                 self.igMusic = music?.path ?? ""
-                self.igReviewOpen = true
-                self.show("영상을 만들었어요 · 확인해 주세요")
+                if self.shipOpen, let q = self.cur, self.igSame(q) {   // 확인 창은 올리기 창 위에 뜬다
+                    self.igReviewOpen = true
+                    self.show("영상을 만들었어요 · 확인해 주세요")
+                } else {   // 만드는 동안 다른 글로 갔거나 글이 바뀜 → 그 글 캡션·광고 표시와 섞이지 않게 창을 열지 않는다
+                    self.show((self.cur.map { $0.id == id && !self.igSame($0) } == true ? "만드는 동안 글이 바뀌었어요" : "'\(self.nameOf(p))' 영상을 만들었어요") + " · 그 글의 올리기 창에서 다시 눌러 주세요", 8000)
+                }
             } catch {
-                self.failStep("ig", "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
+                let msg = "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                if self.curID == id { self.failStep("ig", msg, 6000) } else { self.show(msg, 6000) }
             }
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
@@ -178,6 +201,11 @@ extension Store {
     /// 확인 창의 [인스타에 올리기] (켬 표시를 확인한 뒤에만 불림). 영상을 서버에 보내면 창을 닫고 나머지(1~3분)는 igWatch 가 뒤에서 기다린다 (웹 igPost)
     func igPost() {
         guard let p = cur, let d = p.draft, let f = igVideo, igMsg == nil else { return }
+        guard igSame(p) else {
+            igReviewOpen = false
+            show("글이 바뀌어서 올리지 않았어요 · [확인하고 바로 올리기]를 다시 눌러 주세요", 7000)
+            return
+        }
         if p.igJob != nil { show("이 릴스는 지금 올리는 중이에요 · 끝나면 알려 드릴게요", 5000); return }
         guard let token = Keychain.read("igToken") else { show("먼저 인스타를 연결해 주세요"); return }
         igMsg = "영상을 서버로 보내는 중이에요…"
@@ -204,7 +232,8 @@ extension Store {
                 self.igWatch(id)
             } catch {
                 if let e = error as? API.Fail, e.status == 401 { self.needLogin = true }
-                self.failStep("ig", (error as? API.Fail)?.message ?? "올리지 못했어요", 7000)
+                let msg = (error as? API.Fail)?.message ?? "올리지 못했어요"
+                if self.curID == id { self.failStep("ig", msg, 7000) } else { self.igReviewOpen = false; self.show("'\(self.nameOf(p))' 릴스: " + msg, 7000) }
                 self.igMsg = nil
             }
         }
@@ -256,12 +285,12 @@ extension Store {
             let n = Rules.jsTrim(p.info["대상"]), name = n.isEmpty ? "" : "'\(n)' "
             if done {
                 scheduleDue()
-                if let v = igVideo, igDraft == p.draft { try? FileManager.default.removeItem(at: v); igVideo = nil }   // 올린 영상은 지움
+                if let v = igVideo, igFor == id, igDraft == p.draft { try? FileManager.default.removeItem(at: v); igVideo = nil }   // 올린 영상은 지움
             }
             if st == "error" {
                 show("\(name)릴스를 올리지 못했어요: \(s["error"] as? String ?? "")", 9000)
             } else if !done {   // 404·15분 넘음·알 수 없는 답
-                show("\(name)릴스 결과를 받지 못했어요 · 올리기 창 ④의 [올라갔는지 확인]을 눌러 주세요", 9000)
+                show("\(name)릴스 결과를 받지 못했어요 · 올리기 창 ⑤의 [올라갔는지 확인]을 눌러 주세요", 9000)
             } else if res["already"] as? Bool == true {   // 같은 캡션이 이미 올라가 있으면 서버가 다시 올리지 않음
                 show("\(name)릴스는 이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요", 6000)
             } else {

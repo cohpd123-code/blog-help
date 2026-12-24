@@ -4,6 +4,7 @@
 제미나이로 초안을 쓰고 그 폴더에 초안.json 과 미리보기.html 을 만든다.
 """
 import base64
+import difflib
 import io
 import json
 import re
@@ -200,7 +201,20 @@ def video_frame(path, max_side=1024):
 
 # ---------- 프롬프트 ----------
 
-def rules(info):
+OUT_DRAFT = """{"title": "제목", "best": 1, "blocks": [{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}, {"media": null, "text": "사진 없는 문단"}], "hashtags": ["#태그"]}
+- best 는 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 글에 처음 나오는 사진도 이 사진으로 한다 (네이버 목록 썸네일).
+- media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null."""
+# 고칠 때 AI 는 사진을 못 본다 → 문단 번호와 글만 받고 사진은 pair() 가 원래 글에서 가져온다 (평가 V05 P0-2: 사진 번호까지 다시 쓰게 해서 메뉴판에 계란찜 설명이 붙었음)
+OUT_REVISE = """{"title": "제목", "blocks": [{"문단": 1, "cap": "사진 설명", "text": "고친 문단"}, {"문단": 2, "text": "그대로 둔 문단"}], "hashtags": ["#태그"]}
+- "문단" 은 [현재 글]에 있는 그 문단의 번호를 그대로 적는다. 사진은 프로그램이 이 번호를 보고 원래 사진을 넣으니 사진 번호는 쓰지 않는다.
+- 너는 사진을 볼 수 없다. 어느 사진에 어떤 설명이 붙는지는 [현재 글]이 맞으니, 한 문단의 글을 다른 번호로 옮기지 않는다.
+- 글이 빈 문단(사진만 있는 자리)도 번호와 빈 글로 남긴다. [수정 요청]에서 빼 달라고 한 것만 없앤다. 새로 더하는 문단은 "문단" 을 null 로 한다.
+- 문단을 빼거나 순서를 바꿔도 번호를 새로 매기지 않는다 (2번을 빼면 1, 3, 4).
+- 사진만 빼 달라고 하면 그 문단의 글은 "문단" 을 null 로 해서 남긴다. 사진 설명을 없애 달라고 하면 "cap" 을 "" 로 적는다.
+- [수정 요청]이 두 사진이 서로 바뀌었다고 할 때만 두 문단의 cap·text 를 맞바꾼다."""
+
+
+def rules(info, out=OUT_DRAFT):
     """초안·수정 둘 다 지키는 글쓰기 규칙."""
     return f"""[규칙]
 {signature(info)}
@@ -226,9 +240,7 @@ def rules(info):
 - 목표 길이는 공백 제외 {info.get("최소글자수") or SHORT}자. 사진마다 보이는 것을 자세히 쓰고 작성자의 답을 하나하나 풀어 쓰면 닿는다. 모르는 내용(지어낸 경험·맛)으로 길이를 채우지는 않는다.
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"title": "제목", "best": 1, "blocks": [{{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}}, {{"media": null, "text": "사진 없는 문단"}}], "hashtags": ["#태그"]}}
-- best 는 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 글에 처음 나오는 사진도 이 사진으로 한다 (네이버 목록 썸네일).
-- media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null.
+{out}
 - cap 은 사진 바로 아래 붙는 설명 한 줄(15자 이내, 이모지 없이). 그 사진에 보이는 것만 쓴다 (예: "○○ 정식 한 상", "○○ 좌석"). 문단이 붙은 사진에만 쓰고, 나머지는 뺀다.
 - hashtags 는 10개 이내. 지역+맛집(또는 제품 종류) → 상호·제품명 → 메뉴·특징 → 상황 순서. 글에 나온 지역·가게·메뉴·상황만 쓴다 (글과 상관없는 다른 음식·방송·유행어 태그 금지).
 - 광고 표시 문구, 쿠팡 고지 문구, 구매 링크, 주소·지도 줄은 프로그램이 따로 넣으니 쓰지 마라."""
@@ -427,8 +439,9 @@ def reels_rules(info):
 - best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 썸네일(커버)이 된다. 첫 장면은 위 '영상 우선'을 따른다.
 - 메뉴판·영수증·안내문처럼 글씨를 끝까지 읽어야 하는 사진 장면에는 "whole": true 를 붙인다 (화면이 잘리지 않게 훑어 보여 준다).
 - pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 둘째 장면 자막에 같은 말이 있으면 "". 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
-- card: 영상 마지막 {CARD_SEC:g}초 '저장해 두세요' 정보 카드. [이름, 값] 줄 2~5개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내. 자막에서 이미 말한 것(같은 숫자·같은 낱말)은 카드에 다시 쓰지 말고, 자막에 없는 정보만 (자막을 그대로 되풀이하면 촌스러워요).
-  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 쓸 사실이 2개보다 적으면 [].
+- card: 영상 마지막 {CARD_SEC:g}초 '저장해 두세요' 정보 카드 (저장·보내기 권유는 서버가 넣는다). [이름, 값] 줄 0~4개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내. 자막에서 이미 말한 것(같은 숫자·같은 낱말)은 카드에 다시 쓰지 말고, 자막에 없는 정보만 (자막을 그대로 되풀이하면 촌스러워요).
+  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 아는 것만 0~4줄 (모르면 []).
+  작성자가 '누구에게 추천할지' 질문에 답했으면 맨 앞에 ["이런 분께", 그 답의 대상을 줄인 말] 한 줄 (예: 답 '데이트로 또 갈래요' → "데이트할 때"). 답에 없는 대상은 쓰지 않는다.
 
 [캡션]
 - 첫 줄은 핵심 한 줄(30자 이내). '더 보기' 전에 보이는 부분이다. 영상은 감각, 캡션은 정보.
@@ -555,14 +568,14 @@ def build_revise_prompt(info, draft, request):
         return build_reels_revise_prompt(info, draft, request)
     current = {
         "title": draft["title"],
-        "blocks": [{"문단": i, "media": b["media"], **({"cap": b["cap"]} if b.get("cap") else {}), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "blocks": [{"문단": i, "사진": b["media"], **({"cap": b["cap"]} if b.get("cap") else {}), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
         "hashtags": draft["hashtags"],
     }
     media = "\n".join(f"{i}. {m['kind']}" for i, m in enumerate(draft["media"], 1))
     return f"""너는 네이버 블로그 리뷰 글을 고쳐 주는 편집자다. 아래 [현재 글]을 작성자의 [수정 요청]대로 고쳐라.
 요청한 부분만 고치고, 요청하지 않은 문단은 글자 하나 바꾸지 말고 그대로 둔다.
 "문단 N", "사진 N" 은 아래 번호를 말한다. 작성자가 요청에서 알려 준 사실은 글에 써도 된다.
-사진을 빼 달라고 하면 그 사진 번호를 blocks 에서 없앤다.
+사진을 빼 달라고 하면 그 사진이 있는 문단을 blocks 에서 없앤다.
 
 [수정 요청]
 {request}
@@ -579,8 +592,7 @@ def build_revise_prompt(info, draft, request):
 [미디어 목록]
 {media}
 
-{rules(info)}
-- 출력의 blocks 에는 "문단" 번호를 넣지 않는다."""
+{rules(info, OUT_REVISE)}"""
 
 
 # ---------- 제미나이 호출 ----------
@@ -807,9 +819,26 @@ def when(info):
     return f"{y}년 {mo}월 {'방문 ' if visit else ''}기준"
 
 
-def tidy(text):
-    """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며)."""
+def tidy(text, info=None):
+    """가격 뒤 조사 띄어쓰기 (14,000원 이며 → 14,000원이며). info 가 있으면 AI 가 틀리게 쓴 'YYYY년 (M월) (방문) 기준'을 방문일로 바꾼다
+    (평가 V03 P0-6: 국밥 글에 '2024년 방문 기준 가격'). '방문 기준'이거나 가격 바로 옆일 때만, 작성자·가이드가 적은 말이면 그대로
+    (평가 V04 P0-2: '2023년 기준 누적 판매 100만 대' 같은 맞는 연도를 바꾸던 것)."""
+    if info is not None:
+        flat = lambda s: re.sub(r"\s", "", s)
+        said = flat(f"{info.get('소개') or ''} {info.get('한줄평') or ''}")
+
+        def fix(m):
+            cut = r"[!?\n]|\.(?!\d)"   # 3.5만원의 점에서는 끊지 않는다
+            after = re.split(cut, text[m.end():])[0][:25]
+            near = re.split(cut, text[:m.start()])[-1][-15:] + "|" + after
+            return when(info) if flat(m[0]) not in said and ("방문" in m[0] or PRICE.search(near) and not STAT.search(after)) else m[0]
+        text = WHEN_RE.sub(fix, text)
     return re.sub(r"(\d원) (이며|이고|이에요|이었어요|이었고|이라|이니|인데|으로|입니다)", r"\1\2", text)
+
+
+PRICE = re.compile(r"\d\s?[만천]?\s?원|가격|요금|입장료")
+STAT = re.compile(r"누적|판매량|매장\s?수|\d\s?개\s?매장|1위|만족도|순위|점유율|수상")   # 가격이 아니라 그 해의 통계
+WHEN_RE = re.compile(r"(?:19|20)\d\d년\s?(?:\d{1,2}월\s?)?(?:방문\s?)?기준")
 
 
 def naver_map(info):
@@ -834,10 +863,39 @@ def cut_fit(dur, start, sec):
     return round(max(0, start), 1), round(sec, 1)
 
 
-def card_head(info):
-    """정보 카드 머리말 = 권유 하나 (마케팅 회의 2026-12-20): 내돈내산 맛집·여행은 같이 갈 사람에게 보내기, 그 밖(체험단·정보형)은 저장."""
-    go = area(info) in ("맛집", "카페·디저트", "아기랑 맛집", "아이랑 갈 곳", "다이빙", "골프")
-    return "같이 갈 사람에게 보내 두세요" if self_paid(info) and go else "가기 전에 저장해 두세요" if go else "저장해 두고 꺼내 보세요"
+# 끝 카드 권유 (2026-12-20 사용자 "본 사람들이 저장이나 공유 꼭 하게" → 11명 회의): 위 노란 띠 = 저장(언제 꺼내 볼지),
+# 아래 흰 알약 = 보내기(누구에게). 인스타 순위 신호에서 저장·보내기는 서로 다른 동작이라 둘 다, 압박·참여 미끼 말은 쓰지 않는다.
+CARD_SAVE = {"맛집": "주문할 때 꺼내 보게 저장", "카페·디저트": "카페 가기 전에 저장", "아기랑 맛집": "아기랑 외식 전에 저장",
+             "아이랑 갈 곳": "주말 나들이 전에 저장", "육아템": "살 때 비교하게 저장", "육아 일상": "공감되면 저장해 두세요",
+             "제품": "살 때 비교하게 저장", "뷰티": "살 때 비교하게 저장", "다이빙": "다이빙 가기 전에 저장", "골프": "부킹 전에 저장해 두세요"}
+# (내돈내산, 체험단). 체험단은 '같이 가자'는 말을 빼고 정보가 필요한 사람으로 (광고 표시는 [광고]가 영상 내내)
+CARD_SHARE = {"맛집": ("같이 갈 사람에게 보내기", "맛집 찾는 친구에게 보내기"), "카페·디저트": ("카페 메이트에게 보내기",) * 2,
+              "아기랑 맛집": ("육아 동지에게 보내기",) * 2, "아이랑 갈 곳": ("육아 동지에게 보내기",) * 2, "육아템": ("육아 동지에게 보내기",) * 2,
+              "육아 일상": ("육아 동지에게 보내기",) * 2, "제품": ("고민하던 친구에게 보내기", "고민 중인 분께 보내기"),
+              "뷰티": ("피부 고민 친구에게 보내기", "고민 중인 분께 보내기"), "다이빙": ("같이 갈 버디에게 보내기", "다이빙 친구에게 보내기"),
+              "골프": ("같이 칠 동반자에게 보내기", "골프 친구에게 보내기")}
+
+
+def card_head(info, pin=""):
+    """끝 카드 노란 띠 = 저장 권유. 장소 글에 짧은 위치 칩이 있으면 '세부 가기 전에 저장'처럼 그곳 이름으로."""
+    p = re.sub(r"\s*근처$", "", str(pin or "")).strip()
+    if area(info) in PLACES and p and len(p) <= 6:
+        return f"{p} 가기 전에 저장"
+    return CARD_SAVE.get(area(info), "나중에 꺼내 보게 저장")
+
+
+def card_share(info):
+    """끝 카드 흰 알약 = 보내기 권유 (내돈내산이면 같이 갈 사람, 체험단이면 정보가 필요한 사람)."""
+    two = CARD_SHARE.get(area(info), ("필요한 친구에게 보내기",) * 2)
+    return two[0] if self_paid(info) else two[1]
+
+
+def card_cta(caption, info):
+    """캡션 마지막 줄에 저장·보내기 권유가 없으면 한 줄 붙인다 (AI 가 빠뜨려도 권유가 남게, 이미 있으면 그대로)."""
+    c = str(caption or "").rstrip()
+    if not c or re.search(r"저장|보내|꺼내", "\n".join(c.splitlines()[-2:])):
+        return c
+    return c + "\n" + ("같이 갈 사람에게 보내 두세요" if self_paid(info) and area(info) in PLACES else "나중에 꺼내 보게 저장해 두세요")
 
 
 def stretch(blocks, media):
@@ -904,16 +962,86 @@ def said(row, subs):
     return any((w if w[0].isdigit() else w[:2]) in subs for w in words if w not in CARD_PLAIN)
 
 
-def card_rows(v, subs=""):
-    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 자막에서 이미 한 말은 빼고, 2줄보다 적으면 카드를 그리지 않는다."""
+WHO = "이런 분께"
+
+
+def who_row(rows, info):
+    """'추천하는 것처럼' 줄 (11명 회의, 공정위 추천·보증 지침): 작성자가 '누구에게 추천할지' 질문에 답했을 때만, 그 답에 있는 낱말로만.
+    이름은 광고 글에서도 안전한 '이런 분께' 하나. 값에 '추천·강추'가 있거나 답에 없는 낱말이면 버린다."""
+    ans = re.search(r"추천할지\s*:\s*(.+)", str((info or {}).get("한줄평") or ""))
+    if not ans:
+        return None
+    for name, val in rows:
+        if name.replace(" ", "") in ("이런분께", "추천", "추천대상") and not re.search(r"추천|강추", val):
+            words = re.findall(r"[0-9][0-9~·\-]*[^\s]*|[가-힣A-Za-z]{2,}", val)
+            if words and all((w if w[0].isdigit() else w[:2]) in ans[1] for w in words):
+                return [WHO, val]
+    return None
+
+
+def fill_rows(info, pin):
+    """카드 줄이 2개보다 적을 때 서버가 아는 사실로: 위치(장소 글만, 동네까지·번지 없음) → 이름. 저장의 목적이 '어디·무엇'을 보관하는 것이라 자막과 겹쳐도 넣는다."""
+    out, a = [], area(info)
+    if a in PLACES:
+        p = str(pin or "").strip()
+        if not p:
+            p = next((t for t in reversed(address(info).split()) if re.fullmatch(r"[가-힣]+(동|구|읍|면|역)", t)), "")
+        if p:
+            out.append(["위치", p[:18]])
+    name = (info.get("대상") or "").strip()
+    if name and a != "육아 일상":   # 육아 일상의 '대상'은 아이·가족일 수 있어 넣지 않는다
+        out.append(["이름" if a in PLACES else "제품", name[:18]])
+    return out
+
+
+def card_rows(v, subs="", info=None, pin=""):
+    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 자막에서 이미 한 말은 뺀다.
+    맨 앞은 근거 있는 '이런 분께' 줄, 2줄보다 적으면 info 의 위치·이름으로 채운다 (2026-12-20: 카드가 빠져 권유 없이 끝나던 것 고침)."""
     rows = [[str(r[0]).strip()[:5], str(r[1]).strip()[:18]] for r in (v if isinstance(v, list) else [])
             if isinstance(r, (list, tuple)) and len(r) == 2 and str(r[0]).strip() and str(r[1]).strip()]
-    rows = [r for r in rows if not said(r, subs)][:5]
-    return rows if len(rows) >= 2 else []
+    who = who_row(rows, info) if info is not None else None
+    rows = [r for r in rows if r[0].replace(" ", "") not in ("이런분께", "추천", "추천대상") and not said(r, subs)]
+    if info is not None and len(rows) < 2:
+        names = {r[0] for r in rows}
+        rows += [r for r in fill_rows(info, pin) if r[0] not in names][:2 - len(rows)]
+    return ([who] if who else []) + rows[:5 - bool(who)]
+
+
+def pair(ai, draft):
+    """블로그 고치기 답(문단 번호 + 글)에 원래 글의 사진을 붙인다. 사진 번호·대표 사진은 AI 가 적어 보내도 쓰지 않는다 (평가 V05 P0-2)."""
+    old, blocks = draft.get("blocks", []), ai.get("blocks")
+    if not isinstance(blocks, list) or not all(isinstance(b, dict) for b in blocks):
+        raise RuntimeError("AI 답변 형식이 어긋났어요. 다시 눌러 주세요.")
+    if not any(b.get("문단") for b in blocks):   # 번호를 하나도 안 적었으면: 문단 수가 같을 때만 순서대로 본다
+        if len(blocks) != len(old):
+            raise RuntimeError("AI 가 어느 문단인지 알려 주지 않아 고치지 못했어요. 다시 눌러 주세요.")
+        blocks = [{**b, "문단": i} for i, b in enumerate(blocks, 1)]
+    out, used = [], set()
+    for b in blocks:
+        n = int((re.findall(r"\d+", str(b.get("문단") or "")) or [0])[0])   # "1번"·"문단 1"·1.0 으로 적어도 읽는다
+        src = old[n - 1] if 1 <= n <= len(old) and n not in used else {}   # 한 문단을 둘로 나누면 사진은 앞쪽에만
+        used.add(n)
+        out.append({"media": src.get("media"), "cap": b.get("cap", src.get("cap")), "text": b.get("text")})
+    return {**{k: v for k, v in ai.items() if k != "best"}, "blocks": out}
+
+
+def mixed(old, new):
+    """고친 글의 사진 설명이 원래 '다른 사진'의 설명과 더 닮았으면 그 사진 번호들 (짝이 바뀐 글을 자동 고치기가 받지 않게)."""
+    like = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    say = lambda d: [(b["media"], f"{b.get('cap', '')} {b['text']}".strip()) for b in d["blocks"] if b["media"] and b["text"]]
+    was, bad = say(old), []
+    for m, t in say(new):
+        own, other = (max((like(x, t) for k, x in was if (k == m) == same), default=0) for same in (True, False))
+        if other > max(own, .5):
+            bad.append(m)
+    return bad
 
 
 def carry(ai, draft):
-    """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다."""
+    """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다.
+    블로그는 사진 번호를 원래 글에서 가져온다 (pair)."""
+    if draft.get("kind") != "reels":
+        ai = pair(ai, draft)
     out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best") if k in draft}, **ai}
     out["blocks"] = [dict(b) if isinstance(b, dict) else b for b in out.get("blocks", [])]
     old = [b for b in draft.get("blocks", []) if b.get("start") or "x" in b]
@@ -956,7 +1084,7 @@ def assemble_reels(ai, info, media, fill_missing):
             x = round(min(1.0, max(0.0, float(b["x"]))), 2) if b.get("x") is not None else None
         except (TypeError, ValueError):
             x = None
-        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text", "")).strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
+        blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text") or "").strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
                        **({"whole": True} if b.get("whole") is True else {})})
     best = ai.get("best")
     if isinstance(best, int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" and blocks and blocks[0]["media"] != best \
@@ -989,7 +1117,7 @@ def assemble_reels(ai, info, media, fill_missing):
         blocks[-1]["text"] = outro   # 마무리 한마디는 마지막 장면 자막으로
     stretch(blocks, media)
     vary(blocks, media)
-    tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
+    tags = hashtag_list(info.get("필수해시태그"), *(ai.get("hashtags") or []))
     notice = insta_notice(info)
     return {
         "kind": "reels",
@@ -1000,11 +1128,12 @@ def assemble_reels(ai, info, media, fill_missing):
         "pin": str(ai.get("pin") or "").strip()[:16],
         **({"best": ai["best"]} if isinstance(ai.get("best"), int) else {}),
         "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip()][:3] if isinstance(ai.get("hooks"), list) else [],
-        "card": card_rows(ai.get("card"), " ".join(str(b.get("text", "")) for b in blocks)),
+        "card": card_rows(ai.get("card"), " ".join(str(b.get("text", "")) for b in blocks), info, ai.get("pin")),
         **({"outro": outro} if outro else {}),
         **({"see": [str(x)[:120] for x in ai["see"][:30]]} if isinstance(ai.get("see"), list) else {}),   # 고치기 때 AI 가 사진을 다시 못 보니 영상 구간 설명을 남겨 둔다
-        "cardHead": card_head(info),
-        "caption": str(ai.get("caption", "")).strip(),
+        "cardHead": card_head(info, ai.get("pin")),
+        "cardShare": card_share(info),
+        "caption": card_cta(ai.get("caption", ""), info),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
         "place": address(info),
@@ -1025,6 +1154,22 @@ def insta_of(info):
 LEAK = re.compile(r"^\s*\[?(나만의 스타일|글 스타일|솔직 단골노트)[^\n]*$", re.M)
 
 
+HEAD_MAX = 45   # 소제목 한 줄 길이 한도
+
+
+def split_head(text):
+    """AI 가 소제목과 본문을 한 줄로 붙여 주면 나눈다. 안 나누면 화면·두 앱이 문단 전체를 소제목으로 보고 사진 위로 올린다 (평가 V04).
+    '☕ 소금빵 가격. 소금빵은 3,500원이고…' → 소제목 줄 + 본문. 나눌 곳이 없으면 앞 이모지를 떼어 본문으로 둔다."""
+    first, nl, rest = text.partition("\n")
+    if len(first) <= HEAD_MAX or not EMOJI.match(first) or first.startswith(("✔", INSTA_LINE)):
+        return text
+    m = re.match(r"((?:✅ 한눈에 정리|📝 솔직 한줄평))\s*[-–—:·.]?\s*(\S.*)$", first)   # 우리 틀의 소제목 (쿠팡 링크 자리를 ✅ 로 찾는다)
+    m = m or re.match(r"([^가-힣]*[가-힣].{0,%d}?(?<=[가-힣0-9)\]]))[.!?:]\s+(\S.*)$" % HEAD_MAX, first)   # '1.'·'vs.' 에서는 나누지 않는다
+    if m and len(m[1]) <= HEAD_MAX and not re.search(r"[요다]$", m[1]):
+        return f"{m[1]}\n{m[2]}{nl}{rest}"
+    return re.sub(r"^(?:%s|[\uFE0F\u200D\s])+" % EMOJI.pattern, "", first) + nl + rest   # 이모지만 뗀다 ('[확인 필요' 괄호·따옴표는 그대로)
+
+
 def assemble(ai, info, media, fill_missing=True, kind=None):
     if (kind or ai.get("kind") or ("reels" if reels(info) else "blog")) == "reels":
         return assemble_reels(ai, info, media, fill_missing)
@@ -1035,7 +1180,7 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
     for b in ai.get("blocks", []):
         m = b.get("media")
         m = m if isinstance(m, int) and 1 <= m <= n and m not in used else None
-        text = LEAK.sub("", str(b.get("text", ""))).strip()
+        text = split_head(LEAK.sub("", str(b.get("text") or "")).strip())
         if not (m or text):
             continue
         if m:
@@ -1045,9 +1190,9 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
     if fill_missing:   # AI 가 빠뜨린 사진은 마지막 사진 다음에 (한줄평 뒤로 밀리지 않게)
         at = max((i + 1 for i, b in enumerate(blocks) if b["media"]), default=len(blocks))
         blocks[at:at] = [{"media": m, "text": ""} for m in range(1, n + 1) if m not in used]
-    tags = hashtag_list(info.get("필수해시태그"), *ai.get("hashtags", []))
+    tags = hashtag_list(info.get("필수해시태그"), *(ai.get("hashtags") or []))
     for b in blocks:
-        b["text"] = tidy(b["text"])
+        b["text"] = tidy(b["text"], info)
     blocks = [b for b in blocks if not (b["media"] is None and b["text"].startswith(INSTA_LINE))]   # 다시 조립할 때 겹치지 않게
     if (mine := insta_of(info)) and not diary_of(info):
         blocks.append({"media": None, "text": f"{INSTA_LINE}{mine}"})
@@ -1078,14 +1223,17 @@ UNTOLD = {"웨이팅": WAIT, "재방문": AGAIN, "또 갈": AGAIN, "또 올": AG
           "속이 풀": "속이|해장|풀리", "속이 확": "속이|해장|풀리", "입맛에": "입맛"}   # 지어낸 맛 평가 (내 말투를 넣으면 잘 생겨서 2026-12-19 추가)
 # 지어낸 감각(맛·냄새·식감)과 단정(주차·친절·가성비 등): 작성자 말에 그 낱말 줄기가 없으면 걸린다 (평가 V02 1단계, 실제 초안의 '고소한 냄새'·'주차 공간 넉넉' 등)
 UNTOLD.update({w: w for w in ("고소", "바삭", "쫄깃", "촉촉", "담백", "짭짤", "달달", "매콤", "얼큰", "꾸덕", "탱글", "육즙", "냄새",
-                              "주차", "넉넉", "친절", "깨끗", "가성비", "기대 이상", "평소보다")})
+                              "주차", "넉넉", "친절", "깨끗", "가성비", "기대 이상", "평소보다",
+                              "아삭", "깊은 맛", "훌륭", "든든", "적당한 양", "챙겨주", "눈치", "개방감", "그립감", "서비스")})   # 둘째 줄: 평가 V04 (체험단 글에서 못 잡던 말)
+UNTOLD.update({"신선": "신선|싱싱", "풍미": "풍미|향", "매콤": "매콤|맵|매운|매웠", "평일": "평일|[월화수목금]요일"})
+LABEL = re.compile(r"^\s*✔[^:：\n]{1,14}[:：]", re.M)   # '✔ 주차·웨이팅:' 줄 이름은 우리 틀이 쓰라고 한 말
 
 
 def untold(text, info):
     """작성자가 말하지 않았는데 글에 들어간 경험(웨이팅·재방문 의사·지어낸 맛 평가). 모두 모아 '·'로 (자동 고치기가 한 번에 빼게)."""
-    said = (info.get("한줄평") or "") + (info.get("소개") or "")
-    flat = re.sub(r"\s", "", text)
-    return "·".join([w for w, ok in UNTOLD.items() if w.replace(" ", "") in flat and not re.search(ok.replace(" ", r"\s?"), said)][:4])   # 한 번에 4개까지
+    said = " ".join(str(info.get(k) or "") for k in ("한줄평", "소개", "대상", "제공받은것", "필수키워드", "제목키워드"))   # 가이드가 넣으라는 말도 지어낸 말이 아니다
+    text = re.sub(r"제\s?입맛에는|\d\s?주\s?차", "", LABEL.sub("", text))   # '생후 3주차'는 주차장이 아니다
+    return "·".join(w for w, ok in UNTOLD.items() if re.search(w.replace(" ", r"\s?"), text) and not re.search(ok.replace(" ", r"\s?"), said))   # 띄어쓰기를 다 지우면 '주신 선물'이 '신선'이 된다
 
 
 NO_MADEUP = "작성자의 느낀 점·질문 답·소개·사진에 근거가 없는 문장(지어낸 맛·경험·팁)은 빼 줘"   # 자동 고치기에 늘 붙임 (토론 T2)

@@ -281,9 +281,11 @@ do {
     // 평가 V02 2단계: 직접 적은 달별 숫자. 이 기기에 없는 달만·YYYY-MM 만·숫자는 글자로 (웹 restore 와 같게)
     let mOut = (json(try Backup.make([], monthly: ["2026-12": ["coupang": "12500"]])) as? [String: Any])?["monthly"] as? [String: Any]
     same((mOut?["2026-12"] as? [String: Any])?["coupang"] as? String, "12500", "실패: 백업에 monthly 값이 안 들어갔어요")
-    let mInc = Data(#"{"app":"blogdoumi","posts":[],"monthly":{"2026-12":{"coupang":"1"},"2026-11":{"apply":3,"picked":"2"},"2026/10":{"apply":"9"},"2026-09":"x"}}"#.utf8)
+    let mInc = Data(#"{"app":"blogdoumi","posts":[],"monthly":{"2026-12":{"coupang":"1","neighbors":"300","visitors":""},"2026-11":{"apply":3,"picked":"2"},"2026/10":{"apply":"9"},"2026-09":"x"}}"#.utf8)
     let mMerged = Backup.mergeMonthly(mInc, mine: ["2026-12": ["coupang": "777"]]) ?? [:]
     same(mMerged["2026-12"]?["coupang"], "777", "실패: monthly 불러오기에서 이 기기 값이 져요")
+    same(mMerged["2026-12"]?["neighbors"], "300", "실패: 있는 달의 빈 칸을 못 채웠어요")
+    check(mMerged["2026-12"]?["visitors"] == nil, "실패: 백업의 빈칸을 옮겼어요")
     same(mMerged["2026-11"]?["apply"], "3", "실패: monthly 없던 달을 못 채웠어요 (숫자는 글자로)")
     same(mMerged["2026-11"]?["picked"], "2", "실패: monthly 달 안의 다른 칸을 버렸어요")
     check(mMerged["2026/10"] == nil && mMerged["2026-09"] == nil, "실패: monthly 이상한 달 키·값을 받았어요")
@@ -818,10 +820,42 @@ same(Rules.monthlyDiff(["2026-12": ["visit": ""]], base: ["2026-12": ["visit": "
 same(Rules.monthlyDiff(["2026-11": ["visit": "9"], "2026-12": ["visit": "100", "follow": "", "post": "3"]], base: nil, server: ["2026-12": ["visit": "300"]]),
      ["2026-11": ["visit": "9"], "2026-12": ["post": "3"]], "monthlyDiff 처음엔 빈 서버 칸만")
 
+// 평가 V04: 고친 칸만 저장 (창을 열어 둔 사이 다른 기기에서 온 숫자를 덮지 않게) · 주별 팔로워
+same(Rules.monthTyped(["2026-12": ["neighbors": "500", "visitors": "7", "followers": "130"]], "2026-12", ["visitors": "9명"]),
+     ["2026-12": ["neighbors": "500", "visitors": "9", "followers": "130"]], "monthTyped 고친 칸만")
+same(Rules.monthTyped(["2026-12": ["visitors": "7"]], "2026-12", ["visitors": ""]), ["2026-12": ["visitors": ""]], "monthTyped 지운 칸")
+for d in 1...31 { same(Rules.followKey(d), RulesJS.call("followKey", [d]) ?? "", "followKey \(d)일 (웹과 같게)") }
+same(Rules.followWeeks(["2026-12": ["followersr": "100", "followersza": "110"], "2027-01": ["followersa": "130", "followersb": "128"]], today: "2027-01-03"),
+     [Rules.FollowWeek(from: "2027-01-02", to: "2027-01-08", followers: 128, diff: -2), Rules.FollowWeek(from: "2026-12-26", to: "2027-01-01", followers: 130, diff: 30),
+      Rules.FollowWeek(from: "2026-12-12", to: "2026-12-18", followers: 100, diff: nil)], "followWeeks")
+
 // 네이버 영상 창 칸 (웹 rules.js videoMeta): 태그에서 #·특수문자를 빼고 10개까지
 let vmd = Draft(title: "세부 스노쿨링 솔직후기", hashtags: ["#세부", "#스노쿨링!", "#a_b", "#세부", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"])
 same(Rules.videoMeta(vmd, cap: ""), Rules.VideoMeta(title: "세부 스노쿨링 솔직후기", info: "세부 스노쿨링 솔직후기", tags: "세부, 스노쿨링, ab, 1, 2, 3, 4, 5, 6, 7"), "videoMeta 태그")
 same(Rules.videoMeta(vmd, cap: "거북이").info, "거북이", "videoMeta 정보 = 사진 설명")
+
+// 얼굴 흐리게 = 새 번호의 사진으로 바꿔 끼우기 (평가 V05 P0-3): 초안들도 새 번호를 가리키고, 흐리기 전 사진을 가진 기기는 새로 받는다
+var bp = post("blur")
+bp.media = [MediaItem(id: "m1", name: "a.jpg", kind: "사진", t: "", file: "media/m1.jpg", thumb: "thumbs/m1.jpg"), MediaItem(id: "m2", name: "b.jpg", kind: "사진", t: "", file: "media/m2.jpg", thumb: nil)]
+bp.draft = Draft(title: "t", media: [DraftMedia(file: "m2", kind: "사진"), DraftMedia(file: "m1", kind: "사진")])
+bp.prevDraft = Draft(title: "예전", media: [DraftMedia(file: "m1", kind: "사진")])
+var blurred = MediaItem(id: "m9", name: "a.jpg", kind: "사진", t: "", file: "media/m9.jpg", thumb: nil)
+Rules.swapMedia(&bp, "m1", blurred)
+same(bp.media.map { $0.id }, ["m9", "m2"], "swapMedia 사진")
+same(bp.draft?.media.map { $0.file } ?? [], ["m2", "m9"], "swapMedia 초안")
+same(bp.prevDraft?.media.map { $0.file } ?? [], ["m9"], "swapMedia 되돌리기 초안")
+// 늦게 온 초안·다른 기기의 예전 글도 흐린 사진으로 (두 번 흐리게 한 것까지)
+var late = bp
+late.draft = Draft(title: "늦게 온 초안", media: [DraftMedia(file: "m1", kind: "사진")])
+let blurMap = ["m1": "m8", "m8": "m9"]
+same(Rules.reblur(late, blurMap) { _ in nil }.draft?.media.map { $0.file } ?? [], ["m9"], "reblur 늦게 온 초안")
+var oldPost = post("other")
+oldPost.media = [MediaItem(id: "m1", name: "a.jpg", kind: "사진", t: "", file: "", thumb: nil)]
+let kept = blurred
+same(Rules.reblur(oldPost, blurMap) { $0 == "m9" ? kept : nil }.media.map { $0.id }, ["m9"], "reblur 다른 기기의 예전 글")
+same(Rules.reblur(oldPost, blurMap) { _ in nil }, oldPost, "reblur 흐린 사진이 없으면 그대로")
+blurred.file = ""; blurred.remote = true
+check(blurred.needFetch, "실패: 흐린 사진은 다른 기기가 새로 받아야 해요")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

@@ -7,6 +7,7 @@ os.environ["GEMINI_API_KEY"] = "fake"
 import server  # noqa: E402
 
 calls = []
+REVISED = [{"media": 1, "text": "크림파스타가 진했어요"}, {"media": 2, "text": ""}, {"media": None, "text": "총평"}]   # 자동 고치기 답 (비우면 사진 빠진 답)
 
 
 def fake_gemini(key, model, parts, wait=60, tries=5, **_):
@@ -16,7 +17,7 @@ def fake_gemini(key, model, parts, wait=60, tries=5, **_):
         return {"플랫폼": "레뷰", "분야": "맛집", "대상": "OO파스타", "필수키워드": "판교맛집", "최소사진수": "10",
                 "마감일": "12월 31일까지", "키워드횟수": "3", "영상필수": "예", "소개": "수제 크림파스타가 대표 메뉴"}
     if "[수정 요청]" in text:
-        return {"title": "판교맛집 OO파스타 후기", "blocks": [{"media": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
+        return {"title": "판교맛집 OO파스타 후기", "blocks": REVISED or [{"문단": 1, "text": "고친 문단"}], "hashtags": ["#파스타"]}
     print("제미나이가 붐벼서 60초 기다렸다가 다시 시도해요 (1/4)")
     return {"title": "OO파스타 후기", "blocks": [{"media": 1, "text": "크림파스타가 진했어요"}, {"media": None, "text": "총평"}],
             "hashtags": ["#파스타"]}
@@ -68,13 +69,89 @@ assert "장면 이미지 없음" in calls[-2][3]["text"], "영상 장면이 없�
 assert "[수정 요청]" in calls[-1][0]["text"] and "판교맛집 넣어 줘" in calls[-1][0]["text"], "버튼으로 고칠 수 있는 경고는 자동으로 한 번 고침"
 assert r["result"]["auto"] >= 1 and not any("판교맛집" in w for w in r["result"]["warns"]), "자동 고친 결과가 최종 초안"
 # 더 길게는 자동으로 하지 않는다 (작성자가 내용을 더 줘야 함)
-assert server.auto_fix(info, d, ["본문이 짧아요 — 느낀 점을 더 적거나 '더 길게 써 줘'라고 요청"]) is None
+bd_made = server.bd.NO_MADEUP; _n = len(calls); server.auto_fix(info, d, ["본문이 짧아요 — 느낀 점을 더 적거나 '더 길게 써 줘'라고 요청"])
+assert all("더 길게" not in str(x) for x in calls[_n:]), "더 길게는 자동 고치기 요청에 넣지 않음"
+assert not calls[_n:] or bd_made in str(calls[-1]), "경고가 없어도 블로그는 '지어내지 말기'만 한 번 (평가 V03 P0-5)"
 assert "지난 글에서 요청했던 방향" in server.bd.build_prompt({**info, "말투": "더 담백하게"}, [{"kind": "사진"}]), "내 말투가 초안 지시에 들어감"
 assert c.post("/share-target").headers["Location"].endswith("/?share=nosw"), "서비스워커 없을 때 공유는 안내로"
 assert c.get("/sw.js").status_code == 200
 assert r["msg"].startswith("고칠 것"), "마지막 진행 안내(자동 고치기)가 화면 진행 메시지로"
 
+# 평가 V04 P0-3: 고친 글이 더 나쁘면 받지 않는다
+_i6 = {**info, "최소글자수": "0"}
+_d6 = server.bd.assemble({"title": "판교맛집 OO파스타 후기", "blocks": [{"media": i, "text": f"사진 {i} 설명이 있는 문단이에요 고소"} for i in range(1, 7)], "hashtags": []}, _i6, [{"kind": "사진", "file": str(i)} for i in range(6)])
+_w6 = server.bd.check(_d6, _i6)
+def _try(blocks, title="판교맛집 OO파스타 후기", i=_i6):
+    old = server.ask_ai
+    server.ask_ai = lambda *a, **k: {"title": title, "blocks": blocks, "hashtags": []}
+    try:
+        return server.auto_fix(i, _d6, _w6)
+    finally:
+        server.ask_ai = old
+_ok = [{"문단": i, "text": f"사진 {i} 설명이 있는 문단이에요"} for i in range(1, 7)]
+assert _try(_ok), "지어낸 말만 빠진 글은 받음"
+assert not _try([]), "빈 글"
+assert _try(_ok[:3]) is False, "사진이 빠진 글"
+assert _try([{**x, "text": "짧아요"} for x in _ok]) is False, "글이 많이 줄어든 글"
+assert _try(_ok, title="OO파스타 후기") is False, "필수 키워드가 사라진 글"
+assert _try([{**x, "text": x["text"] + (" 🍝 맛" if x["문단"] == 1 else "")} for x in _ok]), "지어낸 말이 줄었으면 이모지 경고 하나 늘어도 받음"
+# 평가 V05 P0-2: AI 가 사진 번호를 바꿔 적어도 짝은 그대로, 설명을 다른 문단으로 옮기면 받지 않는다
+_food = ["반찬 여섯 가지가 나왔어요 고소", "가게 외관은 갈색 벽이에요", "메뉴판에 가격이 적혀 있어요", "계란찜이 뚝배기에 담겨 나왔어요", "룸 좌석이 네 자리 있어요", "주차장이 건물 뒤에 있어요"]
+_d6 = server.bd.assemble({"title": "판교맛집 OO파스타 후기", "blocks": [{"media": i, "text": t} for i, t in enumerate(_food, 1)], "hashtags": []}, _i6, [{"kind": "사진", "file": str(i)} for i in range(6)])
+_w6 = server.bd.check(_d6, _i6)
+_ok = [{"문단": i, "text": t.replace(" 고소", "")} for i, t in enumerate(_food, 1)]
+_r = _try([{**x, "media": 7 - x["문단"]} for x in _ok])
+assert _r and [(x["media"], x["text"][:3]) for x in _r[0]["blocks"][:6]] == [(i, t[:3]) for i, t in enumerate(_food, 1)], "사진 번호는 원래 글에서"
+assert _try([{**x, "문단": {3: 4, 4: 3}.get(x["문단"], x["문단"])} for x in _ok]) is False, "메뉴판 사진에 계란찜 설명이 붙은 글"
+def _ask_fix(req, blocks):   # 직접 고치기 (/api/revise)
+    old, server.ask_ai = server.ask_ai, lambda *a, **k: {"title": "판교맛집 OO파스타 후기", "blocks": blocks, "hashtags": []}
+    try: return [(x["media"], x["text"][:3]) for x in server.do_revise(_i6, _d6, req)["draft"]["blocks"][:5]]
+    except RuntimeError as e: return str(e)
+    finally: server.ask_ai = old
+_cut2 = [x for x in _ok if x["문단"] != 2]
+assert _ask_fix("2번 문단 빼 줘", _cut2) == [(i, _food[i - 1][:3]) for i in (1, 3, 4, 5, 6)], "번호를 지키면 빼도 짝은 그대로"
+assert "짝을 헷갈려서" in _ask_fix("2번 문단 빼 줘", [{**x, "문단": i} for i, x in enumerate(_cut2, 1)]), "번호를 새로 매겨 사진이 밀린 글은 보여 주지 않음"
+_sw = [{**x, "text": _food[{3: 4, 4: 3}.get(x["문단"], x["문단"]) - 1]} for x in _ok]
+assert isinstance(_ask_fix("사진 3번이랑 4번이 서로 바뀌었어", _sw), list), "사진을 바꿔 달라는 요청은 그대로"
+for _bad in (None, "글", [1, "a"]):   # 고치기 답 모양이 틀려도 첫 초안은 남는다
+    assert not _try(_bad), _bad
+# 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 줄었다고 버리지 않는다
+_i7 = {**info, "채널": "인스타"}
+_cut = lambda n, t: [{"media": i % 6 + 1, "sec": 4, "text": t} for i in range(n)]
+_m7 = [{"kind": "사진", "file": str(i)} for i in range(6)]
+_d7 = server.bd.assemble({"title": "커버", "blocks": _cut(6, "자막이 너무 길어서 화면을 다 가려 버리는 긴 줄이에요"), "hashtags": [], "caption": "캡션"}, _i7, _m7)
+_w7 = server.bd.check(_d7, _i7)
+assert any(server.ASK.search(w) for w in _w7), _w7
+_ask, server.ask_ai = server.ask_ai, lambda *a, **k: {"title": "커버", "blocks": _cut(5, "짧은 자막"), "hashtags": [], "caption": "캡션"}
+_r7 = server.auto_fix(_i7, _d7, _w7)
+server.ask_ai = _ask
+assert _r7 and len(_r7[1]) < len(_w7), "릴스 줄이기 고침은 받음 (검수에서 나옴)"
+_mix, server.bd.mixed = server.bd.mixed, lambda *a: [1]
+server.ask_ai = lambda *a, **k: {"title": "커버", "blocks": _cut(5, "짧은 자막"), "hashtags": [], "caption": "캡션"}
+assert server.auto_fix(_i7, _d7, _w7), "릴스는 장면 짝 검사를 하지 않음 (장면을 빼면 마무리 자막이 옮겨 간다)"
+server.ask_ai, server.bd.mixed = _ask, _mix
+# 한도: 예비 AI 는 세지 않고, 체험단 글은 한도가 적어도 점검한다. 점검을 못 하면 화면에 알린다
+_live = server.live_models
+server.live_models = lambda models=None: ["gemini-a", "mistral:b", "openrouter:c", "openrouter:d"]
+assert _try(_ok, i={**_i6, "유형": "내돈내산"}) is None and _try(_ok), "내돈내산은 건너뛰고 체험단은 점검"
+server.live_models = lambda models=None: []
+assert _try(_ok) is None
+_r6 = server.do_draft(dict(info), [dict(m) for m in media])
+assert server.NOT_CHECKED in _r6["warns"] and server.ASK.search(server.NOT_CHECKED), "점검을 못 했다는 안내와 버튼"
+server.live_models = _live
+# 새 작업이 없어도 요청이 오면 1시간 지난 결과를 지운다 (깨우기 /static/sw.js 포함)
+server.jobs["old"] = {"status": "done", "t": time.time() - 3700}
+os.makedirs(server.SHRINK_DIR, exist_ok=True)
+_f, _wait, _old = (os.path.join(server.SHRINK_DIR, x) for x in ("test.mp4", "in_wait.mp4", "in_old.mp4"))
+for _p, _t in ((_f, 700), (_wait, 700), (_old, 3700)):
+    open(_p, "wb").close(); os.utime(_p, (time.time() - _t,) * 2)
+server._swept = 0
+assert server.app.test_client().get("/static/sw.js").status_code == 200 and "old" not in server.jobs and not os.path.exists(_f), "1시간 뒤 삭제"
+assert os.path.exists(_wait) and not os.path.exists(_old), "줄이기 차례를 기다리는 원본은 1시간까지 둔다 (검수에서 나옴)"
+os.remove(_wait)
+
 # 수정
+REVISED = None
 r = wait(c.post("/api/revise", json={"info": info, "draft": d, "request": "판교맛집 넣어 줘"}).get_json()["job"])
 new = r["result"]["draft"]
 assert new["title"] == "판교맛집 OO파스타 후기" and len(new["blocks"]) == 1, "수정 때는 뺀 사진을 다시 붙이지 않음"
@@ -111,6 +188,7 @@ assert c.get("/api/job/없는번호").status_code == 404
 assert wait(c.post("/api/draft", json={"info": info, "media": []}).get_json()["job"])["error"] == "사진을 먼저 골라 주세요"
 
 # 붐비면 다음 모델로 (아래 라우터 점검은 모델 호출 수를 세므로 자동 고치기가 끼지 않게 키워드 경고를 없앤다)
+server.AUTO_FIX_WITHIN = -1   # 블로그는 경고가 없어도 '지어내지 말기'를 한 번 돌리므로(평가 V03) 라우터 점검에서는 끈다
 info = {k: v for k, v in info.items() if k != "필수키워드"}
 tried = []
 def busy_first(key, model, parts, wait=60, tries=5, **_):
@@ -332,7 +410,7 @@ _ask = server.ask_ai
 server.ask_ai = lambda parts, models=server.MODELS, **kw: (_seen.append(models), _ask(parts, models, **kw))[1]
 server.do_draft({"채널": "인스타", "유형": "내돈내산", "분야": "맛집", "대상": "견본"}, [{"name": "a", "kind": "사진", "b64": ""}])
 server.ask_ai = _ask
-assert _seen[0] is server.TEXT_MODELS, "릴스 초안은 가벼운 모델 먼저"
+assert _seen[0] is server.SEES, "릴스 초안은 가벼운 모델 먼저 (사진 못 읽는 Groq 는 뺌)"
 
 # 내 말투 배우기: 짧으면 거절, 길면 말투 한 줄 (빈칸 정리)
 assert c.post("/api/mystyle", json={"text": "짧은 글"}).status_code == 400
@@ -446,3 +524,13 @@ assert _r.status_code == 200 and _r.data == b"mp4" and _r.mimetype == "video/mp4
 assert _b.get("/api/media/shrunk/" + _n).status_code == 404   # 두 번째는 없음
 assert _b.post("/api/media/shrink", data={}).status_code == 400
 print("영상 사본 점검 통과")
+
+# 평가 V03 P0 (2026-12-20): 엉뚱한 모양 400 · 사진 릴스에 Groq 없음 · 자동 고치기는 지어낸 말이 줄었을 때 받음
+for _u in ("/api/ig/me", "/api/ig/check", "/api/ig/insights", "/api/report", "/api/login"):
+    assert _b.post(_u, json=[1]).status_code == 400, _u
+assert _b.post("/api/check", json={"info": {}, "draft": {"blocks": [1], "media": []}}).status_code == 400
+assert not any(m.startswith("groq:") for m in server.SEES)
+_old = ["'웨이팅·고소' 은 작성자가 말하지 않은 내용이에요 — 'x'라고 요청", "a"]
+assert server.made(_old) == 2 and server.rest(_old) == ["a"]
+assert server.rest(["글이 공백 제외 700자로 짧은 편이에요", "b"]) == ["b"], "짧다는 경고는 받는 기준에서 뺀다"
+print("평가 V03 P0 서버 점검 통과")

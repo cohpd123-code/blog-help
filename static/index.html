@@ -327,6 +327,7 @@ dialog .band{font-size:15px;padding:10px 16px}
 .ship details summary{font-size:13px;color:var(--ink-3);cursor:pointer;margin-top:6px}.ship details p{margin-top:4px;font-size:13px}
 .piece{padding:12px 16px}.pc-top{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-3);font-weight:700}.piece .prog{padding:6px 0 10px}
 .pc-ph{display:flex;gap:10px;align-items:center;background:var(--paper-2);border-radius:var(--r);padding:8px;margin-bottom:10px}.pc-ph img{width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none}.pc-ph p{margin:0;font-size:13px}
+.pc-vid{border:1px dashed var(--line);border-radius:var(--r);padding:8px 10px;margin:0 0 8px;font-size:13px}.pc-vid>div{display:flex;align-items:center;gap:8px;margin-top:6px}.pc-vid span{flex:none;width:30px;color:var(--ink-3)}.pc-vid em{flex:1;font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pc-vid small{display:block;margin-top:6px;color:var(--ink-3)}
 .pc-what{margin:0 0 4px;font-size:13px;font-weight:700}.pc-txt{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;font-size:14px;line-height:1.6;max-height:34vh;overflow:auto;background:var(--paper)}
 .piece .acts{display:flex;gap:8px;margin:10px 0 6px}
 .strip{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px}
@@ -352,7 +353,7 @@ dialog .band{font-size:15px;padding:10px 16px}
 #login[hidden]{display:none}
 #login form,#login .acct{width:min(380px,100%)}
 #login .in{padding:18px 16px}
-#toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translate(-50%,-12px);opacity:0;z-index:30;max-width:calc(100% - 32px);padding:12px 18px;border-radius:var(--r);background:var(--ink);color:#fff;font-weight:600;font-size:15px;transition:opacity .25s,transform .35s var(--ease);pointer-events:none}
+#toast{position:fixed;inset:auto;margin:0;border:0;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translate(-50%,-12px);opacity:0;z-index:30;max-width:calc(100% - 32px);padding:12px 18px;border-radius:var(--r);background:var(--ink);color:#fff;font-weight:600;font-size:15px;transition:opacity .25s,transform .35s var(--ease);pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 .welcome{max-width:520px;margin:12vh auto;padding:0 24px;color:var(--kraft-ink)}
 .welcome h2{color:var(--ink);font-size:22px;margin:0 0 8px}
@@ -405,9 +406,10 @@ body.waiting>:not(#locked){display:none!important}
 
 <dialog id="ship"></dialog>
 <dialog id="ig"></dialog>
+<dialog id="save"></dialog>
 <input type="file" id="picker" multiple accept="image/*,video/*,.heic,.heif" hidden>
 <input type="file" id="restore" accept="application/json,.json" hidden>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 
 <script src="/static/rules.js"></script>
 <script src="/static/sync.js"></script>

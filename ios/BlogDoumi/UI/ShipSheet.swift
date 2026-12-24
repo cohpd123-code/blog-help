@@ -29,7 +29,7 @@ import UIKit
         }
         .sensoryFeedback(.warning, trigger: store.copyConfirm) { _, new in new }
         .sensoryFeedback(.success, trigger: doneCount) { old, new in new > old }
-        .sheet(isPresented: $store.igReviewOpen) { IgReviewView().environmentObject(store) }   // 인스타 바로 올리기 확인 창
+        .sheet(isPresented: Binding(get: { store.igReviewOpen && store.igFor == store.curID }, set: { store.igReviewOpen = $0 })) { IgReviewView().environmentObject(store) }   // 인스타 바로 올리기 확인 창
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(store.reelProgress != nil)

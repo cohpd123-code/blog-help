@@ -280,6 +280,20 @@ private fun Pieces(store: Store, p: Post, d: Draft, r: Store.ShipRules) {
         Strip(c.photos.map { used.getOrNull(it.first - 1)?.thumb }, 48)
         Body("**① 사진 ${nm}번 넣기**\n네이버 사진 버튼 → 저장한 사진 ${nm}번" + if (c.cap.isNotEmpty()) "\n사진 설명 칸: ▲ ${c.cap}" else "")
     }
+    r.vmeta.getOrNull(k)?.let { (title, info, tags) ->   // 영상 올리기 창 칸 채우기 (웹 pc-vid): 칸마다 [복사]
+        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("영상 올리기 창 칸 채우기", style = MaterialTheme.typography.titleSmall)
+            listOf("제목" to title, "정보" to info, "태그" to tags).filter { it.second.isNotEmpty() }.forEach { (name, v) ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(name, Modifier.width(36.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 3)
+                    OutlinedButton({ store.copyMeta(v) }) { Text("복사") }
+                }
+            }
+            Hint("태그는 # 없이 쉼표로 넣어요 (최대 10개). 내가 찍은 영상이면 'AI 활용'은 꺼 두면 돼요.")
+        }
+    }
     Body((if (c.photos.isNotEmpty()) "② " else "") + if (c.title) "네이버 **제목 칸**에 붙여넣기" else "이 문단 붙여넣기")
     SelectionContainer {   // 복사가 막히면 길게 눌러 직접 복사
         Text(

@@ -479,4 +479,13 @@ class RulesTest {
         assertEquals(1L, Json.postFromJson(Json.postToJson(ok, backup = true))!!.labelOk)
     }
 
+    /** 네이버 영상 창 칸 (웹 rules.js videoMeta 와 같은 결과, 대체 경로) */
+    @org.junit.Test fun videoMetaStripsTagSymbols() {
+        val d = Draft(title = "세부 스노쿨링 거북이 만난 날 솔직후기 아주 길게 써 본 제목입니다 정말로", hashtags = listOf("#세부", "#스노쿨링!", "#세부", "#a_b", "#", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"))
+        val (t, i, g) = Rules.videoMeta(d, "")
+        org.junit.Assert.assertEquals(d.title.take(40), t)
+        org.junit.Assert.assertEquals(d.title, i)
+        org.junit.Assert.assertEquals("세부, 스노쿨링, ab, 1, 2, 3, 4, 5, 6, 7", g)
+        org.junit.Assert.assertEquals("거북이", Rules.videoMeta(d, "거북이").second)
+    }
 }

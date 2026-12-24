@@ -328,10 +328,12 @@ class JsonTest {
         val text = Json.backupText(emptyList(), m)
         assertEquals("12500", JSONObject(text).getJSONObject("monthly").getJSONObject("2026-12").getString("coupang"))
         assertTrue(JSONObject(Json.backupText(emptyList())).getJSONObject("monthly").length() == 0)   // 적은 게 없어도 키는 있음 (웹과 같게)
-        val inc = """{"app":"blogdoumi","v":1,"posts":[],"monthly":{"2026-12":{"coupang":"1"},"2026-11":{"apply":"3"},"2026/10":{"apply":"9"},"2026-09":"x"}}"""
+        val inc = """{"app":"blogdoumi","v":1,"posts":[],"monthly":{"2026-12":{"coupang":"1","neighbors":"300","visitors":""},"2026-11":{"apply":"3"},"2026/10":{"apply":"9"},"2026-09":"x"}}"""
         val mine = JSONObject().put("2026-12", JSONObject().put("coupang", "777"))
         val out = Json.mergeMonthly(inc, mine)!!
         assertEquals("777", out.getJSONObject("2026-12").getString("coupang"))   // 이 기기 값이 이김
+        assertEquals("300", out.getJSONObject("2026-12").getString("neighbors"))   // 있는 달도 빈 칸은 채움 (이달은 팔로워 때문에 늘 있음)
+        assertFalse(out.getJSONObject("2026-12").has("visitors"))                  // 빈칸은 옮기지 않음
         assertEquals("3", out.getJSONObject("2026-11").getString("apply"))        // 없던 달은 채움
         assertFalse(out.has("2026/10"))                                           // 이상한 달 키는 버림
         assertFalse(out.has("2026-09"))                                           // 객체가 아니면 버림

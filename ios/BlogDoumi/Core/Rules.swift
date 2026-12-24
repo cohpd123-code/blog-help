@@ -291,6 +291,36 @@ enum Rules {
         return out
     }
 
+    /// 사진 한 장(old)을 새 사진으로 바꿔 끼운다. 초안들도 사진을 id 로 가리키므로 함께 바꾼다 (얼굴 흐리게, 안드로이드 Rules.swapMedia 와 같게)
+    static func swapMedia(_ p: inout Post, _ old: String, _ new: MediaItem) {
+        if let i = p.media.firstIndex(where: { $0.id == old }) {
+            if p.media.contains(where: { $0.id == new.id }) { p.media.remove(at: i) } else { p.media[i] = new }
+        }
+        p.savedPhotos = false   // 갤러리에 저장한 사진은 예전 것
+        func fix(_ d: Draft?) -> Draft? {
+            guard var d = d else { return nil }
+            for k in d.media.indices where d.media[k].file == old { d.media[k].file = new.id }
+            return d
+        }
+        p.draft = fix(p.draft)
+        p.prevDraft = fix(p.prevDraft)
+    }
+
+    /// 흐리기 전 사진 번호가 남은 글(늦게 온 초안, 다른 기기의 예전 글)을 흐린 사진으로. blurred = 예전 번호 → 새 번호 (안드로이드 Rules.reblur 와 같게)
+    static func reblur(_ p: Post, _ blurred: [String: String], find: (String) -> MediaItem?) -> Post {
+        if blurred.isEmpty { return p }
+        var q = p
+        var ids: [String] = p.media.map { $0.id }
+        for d in [p.draft, p.prevDraft] { ids += (d?.media ?? []).map { $0.file } }
+        for old in Set(ids) {
+            guard var id = blurred[old] else { continue }
+            while let next = blurred[id] { id = next }   // 흐린 사진을 또 흐리게 한 것
+            guard let nm = q.media.first(where: { $0.id == id }) ?? find(id) else { continue }
+            swapMedia(&q, old, nm)
+        }
+        return q
+    }
+
     static let VID_MAX = 60.0   // 영상 사본 최대 길이 초 (웹 sync.js VID_MAX, 영상공유설계안_V01)
 
     /// 60초 넘는 영상 사본: 초안 장면들이 이 영상에서 쓰는 시작점 중 가장 이른 것 1초 앞부터 자른다 (없으면 처음부터, 웹 vidFrom)
@@ -720,6 +750,29 @@ enum Rules {
 
     // ---------- 8.5 묶음: 필수 첨부·발행 리듬·월간 돌아보기·포트폴리오·결과 보고 (웹 app.js 와 글자까지 같게, golden 으로 검사) ----------
     /// 한국 날짜 'YYYY-MM-DD' (기기 시간대와 상관없이, 웹 kst)
+    /// 날(1~31) → 달별 숫자 안의 그날 팔로워 칸 이름 (웹 rules.js followKey: 1일 followersa … 26일 followersz, 27일 followersza …)
+    static func followKey(_ d: Int) -> String {
+        let n: Int = d > 26 ? d - 27 : d - 1
+        let head: String = d > 26 ? "followersz" : "followers"
+        return head + String(UnicodeScalar(UInt8(97 + n)))
+    }
+
+    struct FollowWeek: Decodable, Equatable, Identifiable {
+        let from: String, to: String, followers: Int, diff: Int?
+        var id: String { from }
+    }
+    /// 주별(토~금) 팔로워. 새 주부터, 적힌 주만 (웹 rules.js 그대로, 엔진이 꺼져 있으면 빈 목록)
+    static func followWeeks(_ all: [String: [String: String]], today: String) -> [FollowWeek] {
+        RulesJS.call("followWeeks", [all, today, 12]) ?? []
+    }
+
+    /// 성과 보기에서 고친 칸만 그달 숫자에 넣기. 다 저장하면 창을 열어 둔 사이 다른 기기에서 온 숫자를 예전 값·빈칸으로 덮는다 (평가 V04 P0-4)
+    static func monthTyped(_ all: [String: [String: String]], _ ym: String, _ typed: [String: String]) -> [String: [String: String]] {
+        var out = all
+        for (k, v) in typed { out[ym, default: [:]][k] = String(v.filter { $0.isASCII && $0.isNumber }.prefix(12)) }
+        return out
+    }
+
     static func kst(_ ms: Int) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

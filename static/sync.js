@@ -114,7 +114,7 @@ async function adoptUser() {
     if (!confirm(`이 기기에는 다른 계정의 글이 ${all}개 있어요 (휴지통 포함).\n\n[확인]: 그 글을 백업 파일로 받은 뒤 이 기기에서 비우고, 이 계정 글을 받아요.\n[취소]: 로그아웃해요.`)) { await signOut(); return false; }
     backupFile();
     for (const p of [...posts, ...trash]) await dbDel(p.id);
-    posts = []; trash = []; cur = null;
+    posts = []; trash = []; cur = null; closeDlgs();
   } else if (mine.length) {
     if (!confirm(`이 기기에 있는 글 ${mine.length}개를 내 계정에 올릴까요?\n올리면 다른 기기에서도 보여요. (원본은 이 기기에 두고, 줄인 사진과 720p 영상 사본만 올려요)\n\n[취소]하면 로그아웃해요.`)) { await signOut(); return false; }
     for (const p of [...posts, ...trash]) { p.syncDirty = true; p.syncRev = 0; await putLocal(p); }
@@ -154,17 +154,31 @@ function sync(full) {
 async function syncMonthly() {   // 기기 저장(읽기·쓰기·표시)은 app.js 의 ML 이 맡는다 (이 파일은 기기 저장소를 직접 쓰지 않음)
   try {
     const was = ML.uid(), other = was && was !== runUid;   // 다른 계정이 쓰던 기기면 그 숫자를 이 계정에 올리지 않고 이 계정 것으로 바꾼다 (보안 점검 원칙)
-    if (other) { ML.undirty(); ML.put({}); }
-    const mine = ML.get(), stamp = ML.dirty();
+    if (other) { ML.undirty(); ML.put({}); ML.base(null); }
+    let mine = ML.get(), base = ML.base();
+    const stamp = ML.dirty();
     if (stamp || !was && Object.keys(mine).length) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
-      const out = await rpc('push_kv', { p_key: 'monthly', p_data: monthlyClean(mine) }); alive();
-      if (ML.dirty() === stamp) { ML.put(monthlyMerge(ML.get(), out)); ML.undirty(); }
+      if (!base) {   // 맞춘 적이 없는 기기(처음 로그인·4.7 이전에서 올라옴): 계정 값을 먼저 받고, 계정에 비어 있는 칸만 채운다 (묵은 값이 다른 기기 숫자를 덮지 않게, 앱 세션과 맞춤)
+        const [row] = await sb(`/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.${runUid}`); alive();
+        base = monthlyClean(row?.data || {});
+        const full = Object.fromEntries(Object.entries(base).map(([ym, v]) => [ym, Object.fromEntries(Object.entries(v).filter(([, x]) => x))]));
+        mine = monthlyMerge(mine, full);   // 계정의 빈칸('')은 이 기기 숫자를 덮지 않는다 (평가 V04 P0-4)
+      }
+      const out = await rpc('push_kv', { p_key: 'monthly', p_data: monthlyDiff(mine, base) }); alive();
+      if (ML.dirty() === stamp) { ML.put(monthlyMerge(ML.get(), out)); ML.base(out); ML.undirty(); }
     } else {
       const [row] = await sb(`/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.${runUid}`); alive();
-      if (row && !ML.dirty()) ML.put(monthlyMerge(mine, row.data));
+      if (row && !ML.dirty()) { ML.put(monthlyMerge(mine, row.data)); ML.base(row.data); }
     }
     ML.uid(runUid);
   } catch (e) { if (e.status === -1) throw e; }
+}
+// 보낼 칸: 마지막으로 계정과 맞춘 값(base)과 달라진 칸만. 기기 사본 전체를 보내면 빈 칸('')이나 묵은 값이 다른 기기 숫자를 지운다 (평가 V03 P0-4).
+// 있던 값을 지운 칸만 ''로 보낸다 (처음부터 비어 있던 칸은 보내지 않음)
+function monthlyDiff(mine, base) {
+  const m = monthlyClean(mine), b = monthlyClean(base), out = {};
+  for (const [ym, v] of Object.entries(m)) for (const [f, x] of Object.entries(v)) if (x !== (b[ym]?.[f] ?? '')) (out[ym] ||= {})[f] = x;
+  return out;
 }
 function replaceIn(local, post) { for (const k of Object.keys(local)) if (!(k in post)) delete local[k]; return Object.assign(local, post); }
 async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정한 대로). 받은 글은 save() 가 아니라 그대로 저장 — 다시 '고친 글'이 되지 않게
@@ -177,12 +191,12 @@ async function takeRow(row) {   // 받은 줄 하나 (rules.js syncMerge 가 정
     await putLocal(p); curHit ||= p === cur;
     posts = posts.filter(x => x !== p); trash = trash.filter(x => x !== p);   // 휴지통 글(trashed)은 휴지통으로
     (p.trashed ? trash : posts).push(p);
-    if (p.trashed && p === cur) { cur = null; history.replaceState({ id: null }, ''); }
+    if (p.trashed && p === cur) { cur = null; closeDlgs(); history.replaceState({ id: null }, ''); }
     return true;
   }
   if (r.op === 'del') {
     posts = posts.filter(p => p !== local); trash = trash.filter(p => p !== local); await dbDel(local.id);
-    if (local === cur) { cur = null; curHit = true; history.replaceState({ id: null }, ''); }
+    if (local === cur) { cur = null; closeDlgs(); curHit = true; history.replaceState({ id: null }, ''); }
     return true;
   }
   return false;
@@ -202,6 +216,7 @@ async function pull(full) {
   }
   alive(); await kvSet('syncSince', max);
   if (changed) { posts.sort((a, b) => b.created - a.created); curHit ? render() : renderSide(); }
+  if (curHit) fetchMedia(cur);   // 보고 있는 글의 사진이 새것으로 바뀌었으면(폰에서 얼굴 흐리게) 바로 받는다 (평가 V05 P0-3)
 }
 async function pushTombs() {
   const tomb = (await kvGet('syncTomb')) || {};
@@ -232,7 +247,7 @@ async function pushOne(p) {
   if (c.copy) { delete c.copy.job; delete c.copy._t; delete c.copy.trashed; posts.unshift(c.copy); await putLocal(c.copy); again = true; }
   posts = posts.filter(x => x !== p); trash = trash.filter(x => x !== p);
   if (c.keep) { replaceIn(p, c.keep); await putLocal(p); (p.trashed ? trash : posts).push(p); posts.sort((a, b) => b.created - a.created); }
-  else { await dbDel(p.id); if (cur === p) { cur = null; history.replaceState({ id: null }, ''); } }
+  else { await dbDel(p.id); if (cur === p) { cur = null; closeDlgs(); history.replaceState({ id: null }, ''); } }
   if (c.copy) toast('다른 기기에서 먼저 고친 글이 있어서, 이 기기에서 고친 내용은 "(이 기기 사본)" 새 글로 남겼어요. 필요 없는 쪽을 지워 주세요', 9000);
   if (cur === p || c.copy) render(); else renderSide();
 }

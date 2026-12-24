@@ -35,6 +35,16 @@ object Sound {
     val MUSIC = listOf("" to "없음", "lofi" to "잔잔한 로파이", "acoustic" to "경쾌한 기타", "beat" to "신나는 비트", "piano" to "따뜻한 피아노",
         "cafe" to "카페 보사노바", "kids" to "귀여운 우쿨렐레", "summer" to "여름 트로피컬", "cinema" to "감성 시네마틱")
 
+    /** 곡을 한 번도 고르지 않았을 때 분야에 맞는 기본곡 (2026-12-20 사용자 결정 '음악 없으면 기본곡': 사진 장면이 무음으로 끊기지 않게). 웹·아이폰 같게 */
+    fun defaultFor(area: String): String = when (area) {
+        "다이빙", "골프" -> "summer"
+        "카페·디저트" -> "cafe"
+        "아기랑 맛집", "아이랑 갈 곳", "육아템", "육아 일상" -> "kids"
+        "맛집" -> "acoustic"
+        "제품", "뷰티" -> "beat"
+        else -> "lofi"
+    }
+
     /**
      * 배경 음악을 out 에 더한다 (웹 recordReel 의 bed): 곡을 반복해 out 길이만큼, 처음 0.2초 0→vol, 마지막 1.2초 vol→0.
      * 곡을 못 풀면 false (out 은 그대로)

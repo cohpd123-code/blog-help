@@ -107,14 +107,9 @@ extension Store {
     func keepFollowers(_ v: Any?) {
         guard let n = v as? Int else { return }
         var all = monthAll
-        all[String(Rules.kst(nowMs).prefix(7)), default: [:]]["followers"] = String(n)
+        let day = Rules.kst(nowMs)
+        all[String(day.prefix(7)), default: [:]].merge(["followers": String(n), Rules.followKey(Int(day.suffix(2)) ?? 1): String(n)]) { _, new in new }   // 날짜 칸은 주별 표에 (rules.js followWeeks)
         writeMonthAll(all)
-    }
-
-    /// 성과 보기를 열 때: 인스타를 연결했고 이달 팔로워 수가 없으면 바로 받아 온다 (웹 act 'perf' → igRefresh(true))
-    func perfOpened() {
-        guard igOn, (monthAll[String(Rules.kst(nowMs).prefix(7))]?["followers"] ?? "").isEmpty else { return }
-        igRefresh(force: true)
     }
 
     func choosePerfKind(_ k: String) {
@@ -129,15 +124,9 @@ extension Store {
         Task { try? await Task.sleep(for: .milliseconds(350)); self.open(id) }   // 시트가 내려간 뒤에 밀어 넣기
     }
 
-    func saveMonth(_ ym: String, coupang: String, adpost: String, apply: String, neighbors: String, visitors: String) {
-        func n(_ s: String) -> String {
-            let digits = String(s.unicodeScalars.filter { CharacterSet.decimalDigits.contains($0) && $0.isASCII })
-            return String(digits.prefix(15))
-        }
-        var all = monthAll
-        all[ym, default: [:]].merge(["coupang": n(coupang), "adpost": n(adpost), "apply": n(apply),
-                                     "neighbors": n(neighbors), "visitors": n(visitors)]) { _, new in new }
-        writeMonthAll(all)
+    /// typed = 이번에 고친 칸만 (평가 V04 P0-4, Rules.monthTyped)
+    func saveMonth(_ ym: String, _ typed: [String: String]) {
+        if !typed.isEmpty { writeMonthAll(Rules.monthTyped(monthAll, ym, typed)) }
         show("이달 숫자를 저장했어요")
     }
 

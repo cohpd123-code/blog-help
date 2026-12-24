@@ -1,5 +1,6 @@
 package com.blogdoumi.app
 
+import com.blogdoumi.app.media.Clip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -94,6 +95,22 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     }
 
     companion object {
+        /** 보낼 칸: base(마지막으로 맞춘 서버 값)와 다른 칸만 (지운 칸은 '' 로 보내 서버에서도 지움).
+         *  base 가 없으면(4.7 이전에서 올라왔거나 처음 로그인) 다른 기기 값을 덮지 않게 서버에 비어 있는 칸만 채운다 */
+        internal fun monthlyDiff(mine: JSONObject, base: JSONObject?, server: JSONObject): JSONObject {
+            val out = JSONObject()
+            for (ym in mine.keys()) {
+                val m = mine.optJSONObject(ym) ?: continue
+                for (f in m.keys()) {
+                    val v = m.optString(f)
+                    val send = if (base != null) v != (base.optJSONObject(ym)?.optString(f, "") ?: "")
+                        else v.isNotEmpty() && (server.optJSONObject(ym)?.optString(f, "") ?: "").isEmpty()
+                    if (send) out.put(ym, (out.optJSONObject(ym) ?: JSONObject()).put(f, v))
+                }
+            }
+            return out
+        }
+
         /** 사진 id = 파일 이름·보관함 경로. rules.js syncTake 와 같은 검사 (웹 /^[\w-]{1,64}$/) */
         val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
         private val UID = Regex("^[0-9A-Za-z-]{1,64}$")
@@ -505,26 +522,30 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
         }
     }
 
-    /** 달별 숫자 (웹 syncMonthly, tools/supabase_setup_v5.sql): 고친 게 있으면 push_kv 로 보내고(칸마다 합침), 없으면 받아서 합친다.
-     *  표가 아직 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에). 계정이 바뀌면 멈춤 */
+    /** 달별 숫자 (웹 syncMonthly, tools/supabase_setup_v5.sql). 고친 게 있으면 서버 값을 먼저 받아, 마지막으로 맞춘 값(monthlyBase)과
+     *  달라진 칸만 push_kv 로 보낸다 — 예전엔 기기 사본 전체(빈 칸 포함)를 보내 다른 기기가 고친 값을 지웠다 (평가V03 P0-4).
+     *  고친 게 없으면 받아서 합친다(서버 칸이 이김). 표가 없거나 실패해도 글 동기화는 그대로 (조용히 다음 번에). 계정이 바뀌면 멈춤 */
     private suspend fun monthly(uid: String) {
         try {
             val was = prefs.getString("monthlyUid", null)
-            if (was != null && was != uid) prefs.edit().remove("monthlyDirty").putString("monthly", "{}").apply()   // 다른 계정 숫자는 올리지 않음
-            val mine = runCatching { JSONObject(prefs.getString("monthly", null) ?: "{}") }.getOrDefault(JSONObject())
+            if (was != null && was != uid) prefs.edit().remove("monthlyDirty").remove("monthlyBase").putString("monthly", "{}").apply()   // 다른 계정 숫자는 올리지 않음
+            val mine = JSONObject(js("monthlyClean", runCatching { JSONObject(prefs.getString("monthly", null) ?: "{}") }.getOrDefault(JSONObject())))
             val stamp = prefs.getString("monthlyDirty", null)
-            if (stamp != null || (was == null && mine.length() > 0)) {   // 로그인 전에 적은 숫자는 처음 한 번 올린다
-                val out = rpc("push_kv", JSONObject().put("p_key", "monthly").put("p_data", JSONObject(js("monthlyClean", mine))))
-                same(uid)
-                if (prefs.getString("monthlyDirty", null) == stamp) {
-                    val cur = runCatching { JSONObject(prefs.getString("monthly", null) ?: "{}") }.getOrDefault(JSONObject())
-                    prefs.edit().putString("monthly", js("monthlyMerge", cur, out)).remove("monthlyDirty").apply()
+            val row = (sbJson("/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.$uid") as? JSONArray)?.optJSONObject(0)
+            same(uid)
+            val server = JSONObject(js("monthlyClean", row?.opt("data")))
+            var now = server
+            if (stamp != null || (was == null && mine.length() > 0)) {   // 로그인 전에 적은 숫자는 처음 한 번 (빈 서버 칸만 채움)
+                val base = prefs.getString("monthlyBase", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                val diff = monthlyDiff(mine, base, server)
+                if (diff.length() > 0) {
+                    now = JSONObject(js("monthlyClean", rpc("push_kv", JSONObject().put("p_key", "monthly").put("p_data", diff))))
+                    same(uid)
                 }
-            } else {
-                val row = (sbJson("/rest/v1/user_kv?select=data&key=eq.monthly&user_id=eq.$uid") as? JSONArray)?.optJSONObject(0)
-                same(uid)
-                if (row != null && prefs.getString("monthlyDirty", null) == null)
-                    prefs.edit().putString("monthly", js("monthlyMerge", mine, row.opt("data"))).apply()
+            }
+            if (prefs.getString("monthlyDirty", null) == stamp) {   // 보내는 사이 또 고쳤으면 그 칸은 다음 번에
+                val cur = runCatching { JSONObject(prefs.getString("monthly", null) ?: "{}") }.getOrDefault(JSONObject())
+                prefs.edit().putString("monthly", js("monthlyMerge", cur, now)).putString("monthlyBase", now.toString()).remove("monthlyDirty").apply()
             }
             prefs.edit().putString("monthlyUid", uid).apply()
             s.monthRev++
@@ -792,6 +813,10 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
 
     // ---------- 영상 사본 (영상공유설계안_V01): 다른 기기에서도 릴스를 만들 수 있게 720p·60초 사본을 <계정>/<영상id>.mp4 에 ----------
     private var vidJob: Job? = null
+    private val vidFails = HashMap<String, Int>()   // 줄이기 실패 횟수 (앱을 다시 켜면 처음부터)
+
+    /** 초안 준비·릴스 만들기가 먼저: 뒤에서 줄이던 사본은 멈춘다. 사본 표시(vr)가 안 켜졌으니 다음 맞추기 때 처음부터 다시 */
+    fun pauseVid() { vidJob?.cancel() }
 
     /** 이 기기 원본 영상 중 사본이 없거나 구간이 바뀐 것을 하나씩 줄여 올린다 (동시에 하나만). 다 올리면 vr 을 켜 글을 다시 보낸다 (웹 vidRun) */
     private fun vidRun() {
@@ -801,6 +826,11 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     }
 
     private suspend fun vidAll(uid: String) {
+        // 4.8: 예전엔 한 번 실패(화면 뒤로 가서 디코더를 뺏기는 등)로 '못 보냄'이 굳어 다시 올리지 않았다 → 새 버전에서 한 번 풀어 다시 시도
+        if (prefs.getInt("noUpVReset", 0) != BuildConfig.VERSION_CODE) {
+            for (p in s.syncAll()) for (m in p.media) if (m.noUpV) setMedia(p.id, m.id) { it.copy(noUpV = false) }
+            prefs.edit().putInt("noUpVReset", BuildConfig.VERSION_CODE).apply()
+        }
         for (p0 in s.syncAll()) {
             if (Rules.isEmpty(p0) || p0.syncRev <= 0L) continue   // 글이 먼저 계정에 있어야 (봇이 글에 없는 파일은 하루 뒤 지움)
             for (m0 in p0.media) {
@@ -815,10 +845,15 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
                 if (m.vr && (m.vo ?: 0.0) == want) continue
                 val out = File(s.app.cacheDir, "vid_copy.mp4")
                 try {
-                    try { Shrink.make(src.path, want, out) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                        Log.w("Sync", "영상 줄이기 실패: ${e.javaClass.simpleName}")
-                        setMedia(p.id, m.id) { it.copy(noUpV = true) }
-                        s.toast("이 영상은 줄이지 못해 다른 기기로 보내지 못했어요. 이 폰에서는 그대로 쓸 수 있어요", 7000)
+                    try { Clip.heavy.withLock { Shrink.make(src.path, want, out) } } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                        val n = (vidFails[m.id] ?: 0) + 1
+                        vidFails[m.id] = n
+                        Log.w("Sync", "영상 줄이기 실패 ${n}번째: ${e.javaClass.simpleName}")
+                        if (n >= 3) {   // 세 번 실패해야 '못 보냄'으로 (한 번은 잠깐 메모리·디코더가 모자란 것일 수 있음)
+                            Crash.note(s.app, e, "영상 사본 줄이기 실패 (앱은 계속, 다음에 켤 때 기록 창)")   // 실기에서만 나는 실패라 이유를 [기록 복사]로 받는다
+                            setMedia(p.id, m.id) { it.copy(noUpV = true) }
+                            s.toast("이 영상은 줄이지 못해 다른 기기로 보내지 못했어요. 이 폰에서는 그대로 쓸 수 있어요", 7000)
+                        }
                         continue
                     }
                     upFile("${m.id}.mp4", withContext(Dispatchers.IO) { out.readBytes() }, uid, "video/mp4")

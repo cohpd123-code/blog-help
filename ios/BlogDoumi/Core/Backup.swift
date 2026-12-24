@@ -67,13 +67,16 @@ enum Backup {
               let inc = top["monthly"] as? [String: Any] else { return nil }
         var out = mine
         var n = 0
-        for (ym, v) in inc where out[ym] == nil && ym.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil {
+        for (ym, v) in inc where ym.range(of: #"^\d{4}-\d{2}$"#, options: .regularExpression) != nil {
             guard let o = v as? [String: Any] else { continue }
             var m: [String: String] = [:]
             for (k, x) in o {
                 if let s = x as? String { m[k] = s } else if let num = x as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() { m[k] = num.stringValue }
             }
-            out[ym] = m
+            let had: [String: String] = out[ym] ?? [:]   // 빈 칸만 채운다: 이달 칸은 팔로워 때문에 늘 있어 달째로 보면 못 채운다 (웹 restore 와 같게)
+            let add = m.filter { !$0.value.isEmpty && (had[$0.key] ?? "").isEmpty }
+            if add.isEmpty { continue }
+            out[ym] = had.merging(add) { _, new in new }
             n += 1
         }
         return n > 0 ? out : nil

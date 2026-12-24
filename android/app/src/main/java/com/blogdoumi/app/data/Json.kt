@@ -60,7 +60,7 @@ object Json {
         "pin", "card", "hooks", "hashtags", "media", "made", "revision", "auto")
     private val POST_KEYS = setOf("id", "created", "updated", "media", "info", "draft", "prevDraft", "undone", "warns", "job", "error", "url",
         "doneAt", "copied", "copiedText", "savedPhotos", "titleCopied", "dirty", "mediaChanged", "openFields", "piece", "stats", "attached",
-        "after", "labelOk", "igPosted", "music", "igJob", "trashed", "syncRev", "syncDirty", "syncSig")
+        "after", "labelOk", "igPosted", "music", "draftFeel", "igJob", "trashed", "syncRev", "syncDirty", "syncSig")
     private val BLOCK_KEYS = setOf("media", "text", "sec", "cap", "start", "whole")
 
     /** known 에 없는 키만 모은 JSON 글자 (없으면 null) */
@@ -163,7 +163,7 @@ object Json {
         put("prevDraft", p.prevDraft?.let { draftToJson(it) } ?: JSONObject.NULL)
         put("undone", p.undone)
         put("warns", JSONArray(p.warns))
-        if (!backup) put("job", p.job?.let { JSONObject().put("id", it.id).put("kind", it.kind).put("at", it.at).put("msg", it.msg) } ?: JSONObject.NULL)
+        if (!backup) put("job", p.job?.let { JSONObject().put("id", it.id).put("kind", it.kind).put("at", it.at).put("msg", it.msg).apply { it.feel?.let { f -> put("feel", f) } } } ?: JSONObject.NULL)
         put("error", p.error)
         put("url", p.url)
         put("doneAt", orNull(p.doneAt))
@@ -186,6 +186,7 @@ object Json {
         p.labelOk?.takeIf { it > 0 }?.let { put("labelOk", it) }
         p.igPosted?.let { put("igPosted", it) }
         p.music?.let { put("music", it) }   // 웹처럼 고른 적이 있을 때만 키가 있다
+        p.draftFeel?.let { put("draftFeel", it) }
         p.igJob?.let { put("igJob", JSONObject().put("id", it.id).put("at", it.at)) }   // 웹 백업도 igJob 을 담는다 (job 만 뺌)
         putRest(p.extra)   // 웹이 새로 더한 칸 (평가보고서 V02 2단계 동기화 시험에서 찾음)
         if (!backup) p.trashed?.let { put("trashed", it) }   // 휴지통 글은 백업에 안 들어가지만 혹시 몰라 키도 뺀다
@@ -213,7 +214,7 @@ object Json {
                 vr = m.bool("vr"), vo = m.dbl("vo")?.takeIf { it > 0 }, cp = m.bool("cp"), cpo = m.dbl("cpo"), noUpV = m.bool("noUpV"), vdur = m.dbl("vdur"),
             )
         }
-        val job = o.obj("job")?.let { j -> j.str("id").takeIf { it.isNotEmpty() }?.let { Job(it, j.str("kind"), j.long("at"), j.str("msg")) } }
+        val job = o.obj("job")?.let { j -> j.str("id").takeIf { it.isNotEmpty() }?.let { Job(it, j.str("kind"), j.long("at"), j.str("msg"), j.strOrNull("feel")) } }
         return Post(
             id = id, created = o.long("created"), updated = o.long("updated"),
             info = info, chips = io.arr("느낌칩").strings(), media = media,
@@ -234,7 +235,7 @@ object Json {
             igPosted = o.opt("igPosted")?.takeIf { it != JSONObject.NULL }?.toString()?.ifEmpty { null },
             music = o.strOrNull("music"),
             igJob = o.obj("igJob")?.let { j -> j.str("id").takeIf { it.isNotEmpty() }?.let { IgJob(it, j.long("at")) } },
-            trashed = o.longOrNull("trashed"),
+            trashed = o.longOrNull("trashed"), draftFeel = o.strOrNull("draftFeel"),
             syncRev = o.long("syncRev"), syncDirty = o.bool("syncDirty"), syncSig = o.str("syncSig"),
             extra = o.rest(POST_KEYS),
         )
@@ -260,14 +261,17 @@ object Json {
         put("monthly", monthly)
     }.toString()
 
-    /** 백업의 monthly 를 이 기기 것(mine)에 더한 새 값. 이 기기에 없는 달만, 달 키는 YYYY-MM 만 (웹 restore 와 같게). 더한 달이 없으면 null */
+    /** 백업의 monthly 를 이 기기 것(mine)에 더한 새 값. 이 기기에 빈 칸만, 달 키는 YYYY-MM 만 (웹 restore 와 같게). 더한 것이 없으면 null */
     fun mergeMonthly(text: String, mine: JSONObject): JSONObject? {
         val inc = runCatching { (JSONTokener(text).nextValue() as JSONObject).optJSONObject("monthly") }.getOrNull() ?: return null
         val out = JSONObject(mine.toString())
         var n = 0
         inc.keys().forEach { ym ->
             val v = inc.optJSONObject(ym)
-            if (v != null && !out.has(ym) && Regex("^\\d{4}-\\d{2}$").matches(ym)) { out.put(ym, v); n++ }
+            if (v == null || !Regex("^\\d{4}-\\d{2}$").matches(ym)) return@forEach
+            val m = out.optJSONObject(ym) ?: JSONObject()
+            val add = v.keys().asSequence().filter { k -> v.optString(k).isNotEmpty() && !v.isNull(k) && m.optString(k).isEmpty() }.toList()
+            if (add.isNotEmpty()) { add.forEach { m.put(it, v.get(it)) }; out.put(ym, m); n++ }
         }
         return if (n > 0) out else null
     }

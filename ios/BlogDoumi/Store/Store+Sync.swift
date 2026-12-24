@@ -587,7 +587,9 @@ extension Store {
 
     /// 받은 글·동기화 표시만 바뀐 글을 그대로 저장 (updated 를 바꾸지 않음 — 웹 putLocal). 휴지통 글(trashed)은 휴지통으로
     func putLocal(_ q: Post) {
-        let p: Post = heal(q, among: posts + bin) ?? q   // 원본 없이 받은 글도 이 폰의 같은 사진·영상 파일을 쓰게
+        let b = reblur(q)   // 다른 기기의 예전 글이 흐리기 전 사진을 되살리지 않게
+        var p: Post = heal(b, among: posts + bin) ?? b
+        if b != q { syncMark(&p) }   // 바로잡은 글을 다른 기기에도 · 원본 없이 받은 글도 이 폰의 같은 사진·영상 파일을 쓰게
         if p.trashed == nil {
             if let i = posts.firstIndex(where: { $0.id == p.id }) {
                 posts[i] = p
@@ -705,7 +707,11 @@ extension Store {
     }
 
     private func pushOne(_ id: String, _ uid: String) async throws {
-        try await upMedia(id, uid)   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
+        while true {   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게. 올리는 사이에 사진이 바뀌면(얼굴 흐리게) 그것까지
+            let ids = find(id)?.media.map { $0.id }
+            try await upMedia(id, uid)
+            if find(id)?.media.map({ $0.id }) == ids { break }
+        }
         guard let p = find(id) else { return }
         guard let sig = Store.sigOf(p), let data = RulesJS.raw("syncData", [p]) else { throw bad("규칙 엔진이 꺼져 있어 맞추지 못했어요") }
         let body = "{\"p_id\":\(Supa.quote(id)),\"p_data\":\(data),\"p_updated\":\(p.updated),\"p_deleted\":false,\"p_base_rev\":\(p.syncRev ?? 0)}"

@@ -43,6 +43,27 @@ class ReelTest {
         ),
     )
 
+    /** 끝 카드 (2026-12-20 저장·보내기 권유): 줄 0·2·5개 견본을 2초 프레임으로 그려 files/endcard.png 에 남긴다 (웹 reelCard 와 눈으로 비교) */
+    @Test fun endCardDrawsSaveAndShare() {
+        val ex = { h: String, s: String -> org.json.JSONObject().put("cardHead", h).put("cardShare", s).toString() }
+        val ds = listOf(
+            Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("위치", "세부"), listOf("이름", "세부 스노쿨링")), extra = ex("세부 가기 전에 저장", "같이 갈 버디에게 보내기")),
+            Draft(kind = "reels", ad = "[광고]", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("이런 분께", "데이트할 때"), listOf("메뉴", "생면 파스타"), listOf("가격", "1.8만원"), listOf("웨이팅", "20분"), listOf("주차", "건물 1시간")), extra = ex("주문할 때 꺼내 보게 저장", "맛집 찾는 친구에게 보내기")),
+            Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)), card = emptyList(), extra = ex("살 때 비교하게 저장", "고민하던 친구에게 보내기")),
+        )
+        assertTrue(com.blogdoumi.app.model.Rules.hasCard(ds[2]))
+        assertTrue(!com.blogdoumi.app.model.Rules.hasCard(Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)))))
+        val out = Bitmap.createBitmap(Reel.W * 3 + 40, Reel.H, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawColor(Color.WHITE)
+        ds.forEachIndexed { i, d ->
+            val b = Bitmap.createBitmap(Reel.W, Reel.H, Bitmap.Config.ARGB_8888)
+            Reel.frame(android.graphics.Canvas(b), d, d.blocks.size, null, 2.0f, com.blogdoumi.app.model.Rules.CARD_SEC.toFloat(), false)
+            c.drawBitmap(b, (i * (Reel.W + 20)).toFloat(), 0f, null)
+        }
+        File(ctx.filesDir, "endcard.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** t 초 프레임의 평균 밝기 (0~255) */
     private fun brightness(f: File, us: Long): Double {
         val r = MediaMetadataRetriever()
@@ -106,6 +127,31 @@ class ReelTest {
             assertTrue("현장음이 없어요", db != null && db > -40)
             assertEquals(4800.0, ms.toDouble(), 150.0)   // 장면 2초 + 정보 카드 2.8초
         } finally { out.delete(); f.delete() }
+    }
+
+    /** 평가 V04: 영상을 못 푸는 폰에서도 앱을 끄는 옛 방식(장면마다 수십 번 뽑기)으로 돌아가지 않고, 멈춘 그림으로 끝까지 만든다.
+     *  0 = 한 장도 못 풀 때, 10 = 풀다가 끊길 때. 처음엔 다시 만들어 보고(시도 2번) 그다음에 받아들인다 */
+    @Test fun brokenVideoBecomesStill() = runBlocking {
+        val f = File(File(ctx.filesDir, "media").apply { mkdirs() }, "reeltest_broken.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("clip_av.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val p = post(Media("v1", "clip.mp4", "영상", "2026:12:19 10:00:00", "media/reeltest_broken.mp4", null), "영상")
+        try {
+            for (cut in listOf(0, 10)) {
+                var calls = 0
+                Reel.testDecode = { path, _, rot, us, rate, side, on -> calls++; if (cut > 0) com.blogdoumi.app.media.Clip.decode(path, cut, rot, us, rate, side, on); throw IllegalStateException("시험: 못 풂") }
+                val out = Reel.makeMp4(ctx, p) {}
+                val light = listOf(0L, 1_000_000L, 1_900_000L).map { brightness(out, it) }
+                Log.i("REELTEST", "broken cut=$cut calls=$calls stills=${Reel.stills} light=$light")
+                assertEquals("다시 만들어 본 횟수", 2, calls)
+                assertEquals(1, Reel.stills)
+                assertTrue(Reel.note, "멈춘 그림" in Reel.note)
+                assertTrue("검은 화면 $light", light.all { it > 10 })
+                out.delete()
+            }
+            Reel.testDecode = null
+            Reel.makeMp4(ctx, p) {}.delete()
+            assertEquals("정상 영상이면 알림도 없음", 0, Reel.stills)
+        } finally { Reel.testDecode = null; f.delete() }
     }
 
     // 주인공 따라가기 (웹 s12 와 같은 견본 assets/diving.mp4 = 960×544 4초, 검은 사람이 왼쪽 25% → 오른쪽 75% 로 헤엄):

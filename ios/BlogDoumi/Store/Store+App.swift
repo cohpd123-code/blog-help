@@ -284,7 +284,8 @@ extension Store {
     }
 
     // ---------- 얼굴 흐리게 (사진만) ----------
-    /// 얼굴 부분만 모자이크한 새 JPG 로 바꾼다. 원본 파일은 지우지 않고 남긴다
+    /// 얼굴 부분만 모자이크한 새 사진으로 바꾼다. 원본 파일은 지우지 않고 남긴다.
+    /// 사진 번호(id)도 새로 준다: 같으면 흐리기 전 사진을 이미 받은 다른 기기가 다시 받지 않는다 (평가 V05 P0-3)
     func blurFaces(_ mid: String) {
         guard let id = curID, let m = post(id)?.media.first(where: { $0.id == mid }), m.kind == "사진", !m.file.isEmpty else { return }
         if busy() { show("지금 작업이 끝난 뒤 눌러 주세요"); return }
@@ -293,7 +294,7 @@ extension Store {
         Task {
             let data: Data? = await Task.detached(priority: .userInitiated) { FaceBlur.jpeg(src) }.value
             guard let data = data else { self.show("얼굴을 찾지 못했어요", 4000); return }
-            let tag = "\(m.id)_b\(Rules.uid())"
+            let tag = Rules.uid()
             let rel = "media/\(tag).jpg"
             do {
                 try data.write(to: Disk.url(rel), options: .atomic)
@@ -302,16 +303,65 @@ extension Store {
                 return
             }
             var nm = m
+            nm.id = tag
             nm.file = rel
-            nm.remote = nil   // 흐린 사진을 내 계정에도 다시 올린다
+            nm.thumb = nil
+            nm.remote = nil   // 흐린 사진을 내 계정에도 새로 올린다
             nm.th = nil
+            nm.gone = nil
+            nm.noUp = nil
             if let t = try? await MediaTools.jpeg(nm, side: 360, q: 0.72), let tr = try? Disk.writeThumb(t, id: tag) { nm.thumb = tr }
-            let fixed = nm
-            self.edit(id) { q in
-                if let i = q.media.firstIndex(where: { $0.id == mid }) { q.media[i] = fixed }
-            }
-            self.show("얼굴을 흐리게 했어요", 4000)
+            let saved = self.post(id)?.savedPhotos == true
+            if !self.swapPhoto(mid, nm) { self.show("그사이 사진이 바뀌었어요. 다시 눌러 주세요", 5000) }
+            else { self.show(saved ? "얼굴을 흐리게 했어요 · 올릴 사진을 다시 저장해 주세요 (사진 앱에 저장해 둔 것은 흐리기 전 사진이에요)" : "얼굴을 흐리게 했어요", 6000) }
         }
+    }
+
+    /// 흐리게 한 사진의 예전 번호 → 새 번호. 늦게 온 초안·다른 기기의 예전 글이 흐리기 전 사진을 되살리지 않게 기억한다
+    var blurred: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "blurred") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "blurred") }
+    }
+
+    func reblur(_ p: Post) -> Post {
+        Rules.reblur(p, blurred) { id in
+            for q in self.posts + self.bin { if let m = q.media.first(where: { $0.id == id }) { return m } }
+            return nil
+        }
+    }
+
+    /// 사진 앱에 저장하는 사이 얼굴을 흐리게 했으면 '저장 끝'으로 하지 않고 알린다 (ids = 저장을 시작할 때의 사진)
+    func blurredSince(_ ids: [String]) -> Bool {
+        let b = blurred
+        guard ids.contains(where: { b[$0] != nil }) else { return false }
+        show("저장하는 동안 얼굴을 흐리게 해서, 저장된 것은 흐리기 전 모습이에요. 지우고 다시 저장해 주세요", 8000)
+        return true
+    }
+
+    /// 4.10 까지는 흐린 사진이 예전 번호를 그대로 썼다(파일 이름 media/<번호>_b<새 번호>.jpg) → 켤 때 새 번호로 옮겨 다른 기기도 받게
+    func oldBlurs() {
+        for m in (posts + bin).flatMap({ $0.media }) where m.file.hasPrefix("media/\(m.id)_b") && m.file.hasSuffix(".jpg") {
+            var nm = m
+            nm.id = String(m.file.dropFirst("media/\(m.id)_b".count).dropLast(4))
+            nm.remote = nil; nm.th = nil; nm.gone = nil; nm.noUp = nil
+            swapPhoto(m.id, nm)
+        }
+    }
+
+    /// 그 사진을 쓰는 모든 글(블로그·릴스 짝, 휴지통도)에서 새 사진으로 바꾼다. 그 사진이 없으면 false
+    @discardableResult
+    func swapPhoto(_ old: String, _ nm: MediaItem) -> Bool {
+        let uses: [Post] = (posts + bin).filter { p in p.media.contains { $0.id == old } }
+        if uses.isEmpty { return false }
+        blurred[old] = nm.id
+        for p in uses { again[p.id] = nil }   // [다시 시도]가 흐리기 전 사진을 다시 보내지 않게
+        for p in uses where p.trashed == nil { edit(p.id) { Rules.swapMedia(&$0, old, nm) } }
+        for i in bin.indices where bin[i].media.contains(where: { $0.id == old }) {
+            Rules.swapMedia(&bin[i], old, nm)
+            syncMark(&bin[i])
+            try? Disk.write(bin[i])
+        }
+        return true
     }
 
     // ---------- 사진 끌어 옮기기 · 읽어 주기 '앞으로/뒤로 옮기기' ----------

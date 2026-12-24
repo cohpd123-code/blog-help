@@ -76,6 +76,11 @@ internal fun DraftPane(store: Store, p: Post) {
     if (p.mediaChanged) {
         if (reel) Notice("사진이 바뀌었어요.", "바뀐 사진으로 다시 만들기") { store.redraft() }
         else Notice("사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.", "바뀐 사진으로 다시 쓰기") { store.redraft() }
+    } else if (p.draftFeel != null && Rules.feeling(p) != p.draftFeel) {   // 웹 feelBox: 초안 뒤 질문 답·느낀 점을 바꾸면 (사진도 바뀌었으면 위 안내 하나만)
+        Notice("질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.", "바뀐 내용 반영하기") { store.feelFix() }
+    } else if (reel && d.card.orEmpty().all { it.firstOrNull() in listOf("위치", "이름", "제품", "이런 분께") } && Rules.answers(p).size < Rules.questions(p).size) {
+        // 웹 cardBox: 끝 카드가 위치·이름뿐이면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스)
+        Notice("끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.", "질문에 답하러 가기") { store.goQa() }
     }
     Checks(store, p, d)
     if (reel) ReelPaper(store, p, d) else BlogPaper(store, p, d)
@@ -391,13 +396,14 @@ private fun ReelPaper(store: Store, p: Post, d: Draft) {
                 LockCard("캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)", d.notice, Modifier.padding(top = 18.dp))
             }
             val card = d.card.orEmpty()
-            if (!d.pin.isNullOrEmpty() || card.isNotEmpty()) {   // 영상에 들어가는 정보 (웹 reelPaper, 릴스디벨롭안_V01)
+            if (!d.pin.isNullOrEmpty() || Rules.hasCard(d)) {   // 영상에 들어가는 정보 (웹 reelPaper, 릴스디벨롭안_V01)
                 HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 14.dp))
                 Label("영상에 들어가는 정보")
                 Text(
                     listOfNotNull(
                         d.pin?.takeIf { it.isNotEmpty() }?.let { "📍 위치 칩 (둘째 장면): $it" },
-                        card.takeIf { it.isNotEmpty() }?.let { c -> "마지막 정보 카드 (${jsNum(Rules.CARD_SEC)}초): " + c.joinToString(" · ") { "${it.getOrElse(0) { "" }} ${it.getOrElse(1) { "" }}" } },
+                        if (!Rules.hasCard(d)) null else "마지막 카드 (${jsNum(Rules.CARD_SEC)}초): 「${Rules.draftStr(d, "cardHead") ?: "가기 전에 저장해 두세요"}」" +
+                            card.joinToString("") { " · ${it.getOrElse(0) { "" }} ${it.getOrElse(1) { "" }}" } + (Rules.draftStr(d, "cardShare")?.let { " · 「$it」" } ?: ""),
                     ).joinToString("\n"),
                     style = MaterialTheme.typography.bodyLarge, lineHeight = 26.sp,
                 )

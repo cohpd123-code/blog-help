@@ -45,7 +45,8 @@ data class Draft(
 ) { val reels: Boolean get() = kind == "reels" }
 
 /** 진행 중 작업. kind = draft | revise | guide, at = 시작 ms. */
-data class Job(val id: String, val kind: String, val at: Long, val msg: String = "")
+/** feel = 요청 때의 질문 답·느낀 점 (웹 job.feel, 끝나면 Post.draftFeel 로) */
+data class Job(val id: String, val kind: String, val at: Long, val msg: String = "", val feel: String? = null)
 
 data class Post(
     val id: String, val created: Long, val updated: Long,
@@ -72,6 +73,8 @@ data class Post(
     val igPosted: String? = null,
     /** 배경 음악 id (웹 p.music, "" = 없음, null = 고른 적 없음 → 마지막에 고른 곡) */
     val music: String? = null,
+    /** 이 초안이 본 질문 답·느낀 점 (웹 p.draftFeel). 지금 feeling 과 다르면 초안 위 [바뀐 내용 반영하기] */
+    val draftFeel: String? = null,
     /** 인스타에 올리는 작업 (웹 p.igJob = {id, at}). 있는 동안 뒤에서 /api/job 확인, 끝나면 null */
     val igJob: IgJob? = null,
     /** 휴지통에 넣은 시각 (웹 p.trashed). 있으면 목록에서 빠지고 2일 뒤 앱을 열 때 지워진다 */

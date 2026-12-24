@@ -459,9 +459,13 @@ enum Reel {
                 UIGraphicsPushContext(ctx); Reel.draw(d, scene: i, src: src, isVideo: isVideo, t: t, sec: sec, cx: cx); UIGraphicsPopContext()
             }
             CVPixelBufferUnlockBaseAddress(buf, [])
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 5_000_000) }
-            _ = adaptor.append(buf, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
-            if writer.status == .failed { throw ReelFail() }
+            var waited = 0   // 쓰기가 실패하면 준비됨이 영영 안 와서, 상태를 함께 보고 30초까지만 기다린다 (평가 V04: 98% 에서 끝없이 멈춤)
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, waited < 6000 else { throw ReelFail() }
+                waited += 1
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            guard adaptor.append(buf, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30)) else { throw ReelFail() }
             frame += 1
             let pct = frame * 100 / total
             if pct != lastPct { lastPct = pct; progress(Double(frame) / Double(total)) }
@@ -494,6 +498,7 @@ enum Reel {
             if writer.status == .writing { writer.cancelWriting() }
             throw error
         }
+        guard writer.status == .writing else { throw ReelFail() }   // 실패한 뒤 markAsFinished 를 부르면 앱이 꺼진다
         input.markAsFinished()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in writer.finishWriting { c.resume() } }
         guard writer.status == .completed else { throw ReelFail() }

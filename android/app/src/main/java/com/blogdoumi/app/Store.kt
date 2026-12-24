@@ -1,5 +1,7 @@
 package com.blogdoumi.app
 
+import kotlinx.coroutines.sync.withLock
+import com.blogdoumi.app.media.Clip
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -33,6 +35,7 @@ import com.blogdoumi.app.media.Images
 import com.blogdoumi.app.media.Photo
 import com.blogdoumi.app.media.Reel
 import com.blogdoumi.app.media.ReelError
+import com.blogdoumi.app.media.Sound
 import com.blogdoumi.app.model.Draft
 import com.blogdoumi.app.model.IgJob
 import com.blogdoumi.app.model.K
@@ -338,6 +341,7 @@ class Store(val app: Application) {
         if (c != null && c.id != id && Rules.isEmpty(c) && c.job == null && c.id !in importing) removePost(c.id)   // 빈 글은 떠날 때 자동 삭제
         val p = id?.let { get(it) }
         if (curId != p?.id) {
+            igClose()   // 앞 글의 '올리기 전에 확인' 창이 이 글 위에 남지 않게 (평가 V04 P0-1)
             askText = TextFieldValue("")
             shipErr = emptyMap()
         }
@@ -562,7 +566,8 @@ class Store(val app: Application) {
         saveSoon(p.id)
     }
 
-    fun goQa() { setTab("info"); qaFocus++ }
+    /** 질문 칸으로: 탭을 바꾸면 정보 화면이 새로 그려져 그때의 qaFocus 를 '본 값'으로 잡으므로, 화면이 뜬 뒤에 올린다 (아니면 안 내려감) */
+    fun goQa() { val far = tab != "info"; setTab("info"); if (far) scope.launch { delay(350); qaFocus++ } else qaFocus++ }
 
     /** '올릴 곳·글 종류·세부 칸' 접는 칸 열고 닫기 (기억, 웹 toggle → openFields) */
     fun setOpenFields(v: Boolean) {
@@ -597,7 +602,7 @@ class Store(val app: Application) {
         var err = ""
         try {
             val r = api.call(path, body)
-            job = WorkJob(r.str("job"), kind, now(), "")
+            job = WorkJob(r.str("job"), kind, now(), "", body.optJSONObject("info")?.optString("한줄평"))
             reqs[id] = Req(path, body)
         } catch (e: Exception) {
             err = errText(e)
@@ -681,6 +686,7 @@ class Store(val app: Application) {
                 info = info, prevDraft = first ?: p.draft, undone = false, draft = d, warns = res.arr("warns").strs(),
                 copied = false, copiedText = false, savedPhotos = false, titleCopied = false, dirty = false,
                 mediaChanged = if (job.kind == "draft") false else p.mediaChanged,
+                draftFeel = job.feel ?: p.draftFeel,   // 이 초안이 본 질문 답·느낀 점 (바뀌면 초안 위 안내)
             ),
         )
         sel = null
@@ -704,7 +710,8 @@ class Store(val app: Application) {
             val r = api.call("/api/check", JSONObject().put("info", infoBody(p)).put("draft", Json.draftToJson(d)))
             val nd = Json.draftFromJson(r.obj("draft") ?: JSONObject()).copy(made = d.made, revision = d.revision, auto = 0)
             val w = r.arr("warns").strs()
-            edit(id, write = false) { it.copy(draft = nd, warns = w, dirty = false) }
+            // 점검을 못 했다·예비 AI 로 썼다는 안내는 AI 로 고칠 때까지 남긴다 (웹 recheck)
+            edit(id, write = false) { q -> q.copy(draft = nd, warns = w + q.warns.orEmpty().filter { it.startsWith("AI 한도나 시간이") || it.startsWith("지금 글 잘 쓰는") }, dirty = false) }
             true
         } catch (e: Exception) {
             val m = errText(e)
@@ -720,7 +727,7 @@ class Store(val app: Application) {
             val behind = r.lineSequence().firstOrNull { it.startsWith("1)") }?.contains("화면 뒤") == true
             confirm = Confirm(
                 (if (behind) "앱이 화면 뒤에 있을 때(사진 고르기 창 등) 폰이 메모리를 정리하느라 껐어요. 앱 안의 오류는 아니에요. 자주 그러면 " else "원인을 고치려면 이 기록이 필요해요. ") +
-                    "[기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.", "기록 복사", false,
+                    "[기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.\n\n쓰던 글은 그대로예요. 그 글을 열어 하던 단계(초안 만들기·영상 만들기 등)를 다시 눌러 주세요.", "기록 복사", false,
                 title = "지난번에 앱이 갑자기 꺼졌어요", no = "닫기",
             ) {
                 confirm = null
@@ -749,7 +756,8 @@ class Store(val app: Application) {
             val photos = Semaphore(if (small) 1 else 2)
             val video = Semaphore(1)
             val t0 = System.currentTimeMillis()
-            val outs = withContext(Dispatchers.Default) {
+            sync.pauseVid()   // 뒤에서 줄이던 영상 사본은 멈추고(다음 맞추기 때 다시) 이 일이 먼저
+            val outs = Clip.heavy.withLock { withContext(Dispatchers.Default) {
                 coroutineScope {
                     src.map { m ->
                         async {
@@ -765,7 +773,7 @@ class Store(val app: Application) {
                         }
                     }.awaitAll()
                 }
-            }
+            } }
             outs.forEach { (o, n) -> media.put(o); total += n }   // 순서는 사진 순서 그대로
             android.util.Log.i("Store", "초안 사진 줄이기 ${src.size}개 ${System.currentTimeMillis() - t0}ms")
             if (id in preparing) preparing = preparing + (id to "서버에 보내는 중…")
@@ -819,6 +827,21 @@ class Store(val app: Application) {
         Rules.learnStyle(styleAll, Rules.styleKey(p), s)?.let { writeStyles(it) }
         askText = TextFieldValue("")
         val body = JSONObject().put("info", infoBody(p)).put("draft", Json.draftToJson(d)).put("request", s)
+        scope.launch { startJob(p.id, "revise", "/api/revise", body) }
+    }
+
+    /** [바뀐 내용 반영하기] (웹 feelFix): 바뀐 줄만 알려 그 사실이 들어간 곳만 고치게 한다. 말투 배우기는 안 함 */
+    fun feelFix() {
+        if (blocked("ask")) return
+        val p = cur ?: return
+        val d = p.draft ?: return
+        fun lines(t: String?) = t.orEmpty().split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        val was = lines(p.draftFeel); val now = lines(Rules.feeling(p))
+        val add = now.filter { it !in was }; val gone = was.filter { it !in now }
+        fun say(k: String, xs: List<String>) = if (xs.isEmpty()) "" else "\n[$k]\n" + xs.joinToString("\n")
+        val req = "작성자가 질문 답·느낀 점을 바꿨어. 바뀐 사실이 들어가야 할 ${if (d.reels) "장면 자막·캡션" else "문단"}만 고치고 나머지는 그대로 둬. " +
+            "예전 내용은 이제 맞지 않으니 글에서 지금 내용으로 바꾸거나 빼 줘." + say("지금 내용", add) + say("예전 내용", gone)
+        val body = JSONObject().put("info", infoBody(p)).put("draft", Json.draftToJson(d)).put("request", req)
         scope.launch { startJob(p.id, "revise", "/api/revise", body) }
     }
 
@@ -960,6 +983,9 @@ class Store(val app: Application) {
     }
 
     /** 서식 포함 복사 (웹 copyRich): 글자 + HTML(첫 소제목 굵게). 안 되면 글자만 */
+    /** 영상 창 칸 하나 복사 (웹 copyMeta) */
+    fun copyMeta(v: String) { if (copy(v)) toast("복사했어요 · 네이버 영상 창의 칸에 붙여넣으세요", 2500) }
+
     private fun copyRich(text: String): Boolean = try {
         val cm = clipboard ?: throw IllegalStateException()
         cm.setPrimaryClip(ClipData.newHtmlText("블로그도우미", text, Rules.richHtml(text)))
@@ -1009,7 +1035,9 @@ class Store(val app: Application) {
 
     // ---------- 3.7 웹 규칙(rules.js) 결과 (웹규칙공유_설계_V01 3장): 올리기 창은 열기 전에 계산해 둔 값만 읽는다 ----------
     /** 올리기 창·인스타 확인 창이 쓰는 카테고리·조각·본문·캡션. draft·info 가 같을 때만 그대로 쓴다 */
-    class ShipRules(val id: String, val draft: Draft, val info: Map<String, String>, val category: String, val pieces: List<Piece>, val text: String, val caption: String, val me: String = "")
+    class ShipRules(val id: String, val draft: Draft, val info: Map<String, String>, val category: String, val pieces: List<Piece>, val text: String, val caption: String, val me: String = "",
+                    /** 조각마다 영상이 있으면 네이버 영상 창 칸 (제목, 정보, 태그), 없으면 null (웹 shipPieces 의 pc-vid) */
+                    val vmeta: List<Triple<String, String, String>?> = emptyList())
     var shipRules: ShipRules? by mutableStateOf(null)
         private set
     /** 창이 읽는 값: 이 글의 마지막 계산 (draft 가 바뀐 직후면 다시 계산될 때까지 앞의 값) */
@@ -1020,8 +1048,10 @@ class Store(val app: Application) {
         val me = igUser   // 캡션은 내 인스타 아이디에 따라 달라진다 (내 계정 태그는 뺌) → 연결을 바꾸면 다시 계산
         shipRules?.takeIf { it.id == p.id && it.draft == d && it.info == p.info && it.me == me }?.let { return it }
         val t = System.nanoTime()
-        val r = ShipRules(p.id, d, p.info, RulesJs.categoryOf(p.info), if (d.reels) emptyList() else RulesJs.pieces(d),
-            if (d.reels) "" else RulesJs.exportText(d), if (d.reels) RulesJs.exportCaption(d, me) else "", me)
+        val pcs = if (d.reels) emptyList() else RulesJs.pieces(d)
+        val r = ShipRules(p.id, d, p.info, RulesJs.categoryOf(p.info), pcs,
+            if (d.reels) "" else RulesJs.exportText(d), if (d.reels) RulesJs.exportCaption(d, me) else "", me,
+            pcs.map { c -> if (c.photos.any { it.second == "영상" }) RulesJs.videoMeta(d, c.cap) else null })
         android.util.Log.i("RulesJs", "올리기 창 규칙 계산 ${(System.nanoTime() - t) / 1_000_000}ms")
         shipRules = r
         return r
@@ -1043,7 +1073,12 @@ class Store(val app: Application) {
         prefs.edit().putBoolean("jsHint", true).apply()
         scope.launch { toast("Play 스토어에서 'Android System WebView' 를 업데이트해 주세요. 복사 문구를 최신 규칙으로 만들 수 있어요", 10000) }
     }
-    init { RulesJs.onBroken = { jsBroken() } }
+    init {
+        RulesJs.onBroken = { jsBroken() }
+        // 앱을 새로 켜면 지난번에 만든 릴스 영상은 다시 쓰지 않으므로 지운다 (글마다 하나씩 쌓이지 않게)
+        val t = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) { app.cacheDir.listFiles { f -> f.name.endsWith(".mp4") && (f.name.startsWith("reel_") || f.name.startsWith("릴스_")) && f.lastModified() < t }?.forEach { it.delete() } }
+    }
 
     fun closeShip() {
         shipOpen = false
@@ -1199,12 +1234,13 @@ class Store(val app: Application) {
             onAskStorage { reelSave() }
             return
         }
-        toast("릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        toast("릴스 영상을 만드는 중이에요 · 다른 앱을 봐도 이어서 만들어요", 60000)
         shipErr = shipErr - "reel"
         reelProgress = 0f
         var lastPct = -1
         scope.launch {
             try {
+                sync.pauseVid()
                 val f = Reel.makeMp4(app, p.copy(music = musicOf(p))) { v ->
                     val pct = (v * 100).toInt()
                     if (pct != lastPct) {   // 프레임마다 부르므로 1% 바뀔 때만 화면에 알림
@@ -1215,9 +1251,9 @@ class Store(val app: Application) {
                 Gallery.saveVideo(app, f, Rules.reelFileName(p.info))
                 igKeep(f, igKeyOf(p))   // 지우지 않고 남겨 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel)
                 edit(p.id) { it.copy(savedPhotos = true) }
-                toast(if (Reel.lowered) "릴스 영상을 저장했어요 · 이 폰에서는 720 으로 만들었어요" else "릴스 영상을 저장했어요", 6000)
+                toast("릴스 영상을 저장했어요" + Reel.note, 6000)
             } catch (e: Exception) {
-                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 한 번 더 눌러 주세요"
                 toast(msg, 6000)
                 if (curId == p.id) shipErr = shipErr + ("reel" to msg)
             } finally {
@@ -1313,12 +1349,14 @@ class Store(val app: Application) {
         val o = JSONObject(prefs.getString("monthly", null) ?: "{}").optJSONObject(ym) ?: return emptyMap()
         o.keys().asSequence().associateWith { o.optString(it) }
     }.getOrDefault(emptyMap())
-    fun monthSave(ym: String, coupang: String, adpost: String, apply: String, neighbors: String, visitors: String) {
+    /** typed = 이번에 고친 칸만. 다 저장하면 화면을 열어 둔 사이 다른 기기에서 온 숫자를 예전 값·빈칸으로 덮는다 (평가 V04 P0-4) */
+    fun monthSave(ym: String, typed: Map<String, String>) {
         val all = monthAll()
-        fun d(s: String) = s.filter { it.isDigit() }
-        all.put(ym, (all.optJSONObject(ym) ?: JSONObject()).put("coupang", d(coupang)).put("adpost", d(adpost)).put("apply", d(apply))
-            .put("neighbors", d(neighbors)).put("visitors", d(visitors)))
-        monthSet(all)
+        if (typed.isNotEmpty()) {
+            val m = all.optJSONObject(ym) ?: JSONObject()
+            typed.forEach { (k, v) -> m.put(k, v.filter { it in '0'..'9' }.take(12)) }
+            monthSet(all.put(ym, m))
+        }
         toast("이달 숫자를 저장했어요")
     }
 
@@ -1340,8 +1378,9 @@ class Store(val app: Application) {
     fun keepFollowers(n: Long?) {
         n ?: return
         val all = monthAll()
-        val ym = Rules.kst(System.currentTimeMillis()).take(7)
-        all.put(ym, (all.optJSONObject(ym) ?: JSONObject()).put("followers", n.toString()))
+        val day = Rules.kst(System.currentTimeMillis())
+        val ym = day.take(7)
+        all.put(ym, (all.optJSONObject(ym) ?: JSONObject()).put("followers", n.toString()).put(Rules.followKey(day.takeLast(2).toInt()), n.toString()))   // 날짜 칸은 주별 표에 (rules.js followWeeks)
         monthSet(all)
         monthRev++
     }
@@ -1373,7 +1412,7 @@ class Store(val app: Application) {
         d.copy(blocks = d.blocks.mapIndexed { k, b -> if (k != i) b else b.copy(start = ((b.start ?: 0.0) + dv).coerceAtLeast(0.0).takeIf { it > 0 }) })
     }
     // ---------- 배경 음악 (웹 MUSIC·musicOf·musicPlay): 글마다 p.music, 새 글은 마지막에 고른 곡(prefs "music") ----------
-    fun musicOf(p: Post): String = p.music ?: prefs.getString("music", null) ?: ""
+    fun musicOf(p: Post): String = p.music ?: prefs.getString("music", null) ?: Sound.defaultFor(Rules.areaOf(p.info))   // '없음'을 직접 고르면 그대로 없음
     fun pickMusic(id: String) {
         val p = cur ?: return
         prefs.edit().putString("music", id).apply()
@@ -1616,7 +1655,9 @@ class Store(val app: Application) {
         connecting = true
         scope.launch {
             val slow = scope.launch {
-                delay(2500)
+                // 8초: 깨어 있는 서버도 폰 LTE + 로그인 확인(미국 서버→서울 수파베이스 2번)이면 2~3초 걸려 예전 2.5초는 헛안내가 났다.
+                // 정말 잠든 서버는 30~60초라 8초여도 안내가 뜬다 (2026-12-22, 깨우기는 수파베이스 blog-wake 가 10분마다)
+                delay(8000)
                 // 목록의 빨간 카드가 이미 같은 말('깨는 데 1분')을 하고 있으면 겹쳐 띄우지 않는다
                 if (!(serverDown && curId == null)) toast("서버를 깨우는 중이에요. 오래 안 쓰면 처음엔 1분쯤 걸려요", 60000)
             }
@@ -1709,6 +1750,7 @@ class Store(val app: Application) {
     /** 앱이 다시 앞으로 올 때 (웹 visibilitychange) */
     fun onResume() {
         pollAll()
+        if (igOn) igRefresh()   // 하루 한 번 팔로워 수
         if (serverDown) checkServer()
         today = Rules.kst(System.currentTimeMillis())   // 날짜가 바뀌었으면 발행 리듬도 다시
         if (booted && loaded.isCompleted) {
@@ -1990,11 +2032,20 @@ class Store(val app: Application) {
     var igErr: String? by mutableStateOf(null)        // 연결·올리기 실패 이유 (창 안 빨간 글. 창이 닫히면 비움)
     private var igCache: File? = null                  // 마지막으로 만든 릴스 영상 (초안이 그대로면 다시 씀)
     private var igKey = ""
-    private fun igKeyOf(p: Post) = "${p.id}:${p.draft.hashCode()}:${p.media.hashCode()}:${musicOf(p)}"   // 사진을 바꿔 끼워도 새로 만들게
+    var igNote = ""                                    // 만들며 알릴 것 (멈춘 그림·720). 알림은 확인 창 뒤에 가려져 창 안에 보인다
+        private set
+    private var igVideoKey = ""                        // igVideo 를 만든 글 (igKeyOf)
+    /** 확인 창의 영상이 지금 보는 글의 지금 초안·사진(얼굴 흐리게 포함)·음악으로 만든 것인가. 아니면 올리지 않는다 — 앞 글 영상이 이 글 캡션·광고 표시로 올라가던 것 (평가 V04 P0-1) */
+    fun igMine(p: Post) = igVideo != null && igVideoKey == igKeyOf(p)
+    /** 확인 창은 같은 글이면 그린다 (초안·사진만 바뀌었으면 [올리기] 때 igMine 이 막고 이유를 알림) */
+    fun igHere(p: Post) = igVideoKey.startsWith("${p.id}:")
+    internal fun igShow(f: File, key: String) { igVideoKey = key; igVideo = f }
+    private fun igKeyOf(p: Post) = "${p.id}:${p.draft.hashCode()}:${p.media.map { it.id to it.file }.hashCode()}:${musicOf(p)}"   // 사진을 바꿔 끼우거나 얼굴을 흐리게 해도 새로 만들게 (사본 올림 표시 vr 같은 것은 빼고)
     private fun igKeep(f: File, key: String) {
-        igCache?.takeIf { it != f }?.let { runCatching { it.delete() } }
+        igCache?.takeIf { it != f && it != igVideo }?.let { runCatching { it.delete() } }
         igCache = f
         igKey = key
+        igNote = Reel.note
     }
     val igOn: Boolean get() = igUser.isNotEmpty()
 
@@ -2032,34 +2083,41 @@ class Store(val app: Application) {
     }
 
     /** 앱을 켤 때: 연결한 지 7일 넘었으면 토큰 연장 (실패해도 조용히, 올릴 때 다시 안내).
-     *  force = 성과 보기를 열었는데 이달 팔로워 수가 없을 때: 연장 없이 계정·팔로워만 다시 (웹 igRefresh(true)) */
-    fun igRefresh(force: Boolean = false) {
+     *  7일이 안 됐어도 오늘 팔로워 수가 없으면 하루 한 번 받는다 (연장 없이, 웹 igRefresh. 평가 V04 주별 팔로워) */
+    fun igRefresh() {
         val token = api.secret.get("igToken") ?: return
-        if (!force && now() - (prefs.getString("igAt", null)?.toLongOrNull() ?: 0L) < 7 * 86_400_000L) return
+        val old = now() - (prefs.getString("igAt", null)?.toLongOrNull() ?: 0L) >= 7 * 86_400_000L
+        val day = Rules.kst(System.currentTimeMillis())
+        if (igAsked == day || (!old || token.startsWith("EAA")) && !monthExtra(day.take(7))[Rules.followKey(day.takeLast(2).toInt())].isNullOrEmpty()) return
+        igAsked = day
         scope.launch {
             runCatching {
-                val r = api.call("/api/ig/me", JSONObject().put("token", token).put("refresh", !force))
+                val r = api.call("/api/ig/me", JSONObject().put("token", token).put("refresh", old))
+                if (api.secret.get("igToken") != token) return@launch   // 기다리는 동안 연결을 끊었거나 계정을 바꿈
                 keepFollowers(r.numOrNull("followers")?.toLong())
                 val e = prefs.edit().putString("igUser", r.str("username"))
                 r.strOrNull("token")?.takeIf { it.isNotEmpty() }?.let { if (api.secret.put("igToken", it)) e.putString("igAt", now().toString()) }
                 e.apply()
-            }
+            }.onFailure { igAsked = "" }
         }
     }
+    private var igAsked = ""   // 오늘 이미 물어봤으면 그날 (화면을 켤 때마다 묻지 않게)
 
     /** [확인하고 바로 올리기]: 영상을 만들어(초안이 그대로면 만든 것 재사용) 확인 창을 연다 */
     fun igReview() {
-        if (reelProgress != null || igMsg != null) return
+        if (reelProgress != null) return
+        if (igMsg != null) { toast("다른 릴스를 보내는 중이에요 · 잠시 뒤 눌러 주세요", 4000); return }
         val p = cur ?: return
-        val d = p.draft ?: return
+        if (p.draft == null) return
         val key = igKeyOf(p)
-        igCache?.takeIf { igKey == key && it.exists() }?.let { igVideo = it; return }
-        toast("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
+        igCache?.takeIf { igKey == key && it.exists() }?.let { igShow(it, key); return }
+        toast("올릴 영상을 만드는 중이에요 · 다른 앱을 봐도 이어서 만들어요", 60000)
         shipErr = shipErr - "ig"
         reelProgress = 0f
         var lastPct = -1
         scope.launch {
             try {
+                sync.pauseVid()
                 val f = Reel.makeMp4(app, p.copy(music = musicOf(p))) { v ->
                     val pct = (v * 100).toInt()
                     if (pct != lastPct) {
@@ -2068,10 +2126,13 @@ class Store(val app: Application) {
                     }
                 }
                 igKeep(f, key)
-                igVideo = f
-                toast(if (Reel.lowered) "영상을 만들었어요 · 이 폰에서는 720 으로 만들었어요" else "영상을 만들었어요 · 확인해 주세요")
+                val here = cur
+                if (here != null && key == igKeyOf(here)) {
+                    igShow(f, key)
+                    toast("영상을 만들었어요" + Reel.note.ifEmpty { " · 확인해 주세요" }, if (Reel.note.isEmpty()) 2600 else 6000)
+                } else toast((if (here?.id == p.id) "만드는 동안 글이 바뀌었어요" else "${Rules.titleOf(p)} 영상을 만들었어요") + " · 그 글의 올리기 창에서 다시 눌러 주세요", 8000)   // 다른 글을 보는 중이면 창을 띄우지 않음 (평가 V04 P0-1)
             } catch (e: Exception) {
-                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                val msg = (e as? ReelError)?.message ?: "영상 만들기가 멈췄어요. 한 번 더 눌러 주세요"
                 toast(msg, 6000)
                 if (curId == p.id) shipErr = shipErr + ("ig" to msg)
             } finally {
@@ -2090,6 +2151,7 @@ class Store(val app: Application) {
         val p = cur ?: return
         val d = p.draft ?: return
         val f = igVideo ?: return
+        if (!igMine(p)) { igClose(); toast("글이 바뀌어서 올리지 않았어요 · [확인하고 바로 올리기]를 다시 눌러 주세요", 7000); return }
         val token = api.secret.get("igToken")
         if (token == null) { igSetupOpen = true; return }
         if (igMsg != null) return
@@ -2113,9 +2175,12 @@ class Store(val app: Application) {
                 igWatch(p.id)
             } catch (e: Exception) {
                 if ((e as? ApiError)?.status == 401) needLogin = true
-                igErr = (e as? ApiError)?.message ?: "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요."
-                toast(igErr!!, 7000)
-                if (curId == p.id) shipErr = shipErr + ("ig" to "인스타에 올리지 못했어요: ${igErr}")
+                val msg = (e as? ApiError)?.message ?: "인터넷이 끊겼어요. 연결을 확인하고 다시 눌러 주세요."
+                if (curId == p.id) {
+                    igErr = msg
+                    shipErr = shipErr + ("ig" to "인스타에 올리지 못했어요: $msg")
+                }
+                toast(if (curId == p.id) msg else "'${Rules.titleOf(p)}' 릴스: $msg", 7000)   // 다른 글 창에 이 글의 실패가 보이지 않게
                 igMsg = null
             }
         }

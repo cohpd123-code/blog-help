@@ -1,0 +1,28 @@
+# Render 깨워 두기 봇 (2026-12-21 사용자 요청 "처음 들어갈 때 1분 기다림 없애기").
+# Render 무료 서버는 15분 동안 아무도 안 쓰면 잠들고, 깨는 데 1분쯤 걸린다.
+# 그래서 하루 종일 10분마다 서버를 한 번 두드려 깨어 있게 한다.
+#
+# ⚠ 무료 시간: Render 무료는 계정 전체 한 달 750시간. 하루 종일 켜면 blog-doumi 혼자 한 달 최대 744시간이라
+#   다른 무료 서버를 켜면 넘친다 → daou-guide-chatbot 은 2026-12-21 일시 중단(Suspend)함. 다시 켤 거면 이 봇을 낮 시간만으로 줄일 것.
+#   끄기: 저장소 Settings → Secrets and variables → Actions → Variables 에 RENDER_WAKE = off
+#   시간 바꾸기: 아래 cron (UTC 기준, 한국 = UTC+9).
+name: Render 깨워 두기
+on:
+  schedule:
+    - cron: "*/10 * * * *"       # 10분마다 하루 종일 (GitHub 예약은 몇 분 늦기도 함)
+  workflow_dispatch:
+concurrency:
+  group: render-wake
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  wake:
+    if: vars.RENDER_WAKE != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 서버 두드리기
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" -m 120 https://blog-doumi.onrender.com/static/sw.js || echo 000)
+          echo "응답 $code"
+          [ "$code" = "200" ]

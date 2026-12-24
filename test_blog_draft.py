@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as d:
 
     # 수정 요청: 요청 글이 AI 에 전달되고, 이전 초안·기록이 남음
     sent = []
-    b.call_gemini = lambda key, model, parts: sent.append(parts) or {**ai, "blocks": [{"media": 1, "text": "입구예요"}, {"media": 2, "text": "가격은 18,000원"}]}
+    b.call_gemini = lambda key, model, parts: sent.append(parts) or {**ai, "blocks": [{"문단": 1, "text": "입구예요"}, {"문단": 2, "text": "가격은 18,000원"}]}
     out, warns = b.revise(folder, "가짜키", "가짜모델", "문단 2 가격은 18,000원")
     page = out.read_text(encoding="utf-8")
     assert "18,000원" in sent[0][0]["text"] and "문단 2" in sent[0][0]["text"]
@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as d:
     assert "1번째 수정본" in page
 
     # "사진 1 빼 줘" → 수정 때는 빠진 사진을 다시 붙이지 않음
-    b.call_gemini = lambda key, model, parts: {**ai, "blocks": [{"media": 2, "text": "가격은 18,000원"}]}
+    b.call_gemini = lambda key, model, parts: {**ai, "blocks": [{"문단": 2, "text": "가격은 18,000원"}]}
     out, warns = b.revise(folder, "가짜키", "가짜모델", "사진 1 빼 줘")
     d = b.read_draft(folder)
     assert [x["media"] for x in d["blocks"]] == [2] and d["revision"] == 2
@@ -278,10 +278,10 @@ assert "대표 메뉴" in b.signature(pi) and "되풀이하지 않는다" in b.s
 
 # 릴스 위치 칩·정보 카드 (릴스디벨롭안_V01)
 assert b.card_rows([["메뉴", "라멘"], ["가격", "980엔"], ["x"], "bad", ["", "y"]]) == [["메뉴", "라멘"], ["가격", "980엔"]]
-assert b.card_rows([["메뉴", "라멘"]]) == [] and b.card_rows(None) == []
+assert b.card_rows([["메뉴", "라멘"]]) == [["메뉴", "라멘"]] and b.card_rows(None) == []
 assert len(b.card_rows([["a", "b"]] * 9)) == 5
-assert b.carry({"title": "새"}, {"pin": "성수동", "card": [["a", "b"]]})["pin"] == "성수동"
-assert b.carry({"pin": ""}, {"pin": "성수동"})["pin"] == ""
+assert b.carry({"title": "새"}, {"kind": "reels", "pin": "성수동", "card": [["a", "b"]]})["pin"] == "성수동"
+assert b.carry({"pin": ""}, {"kind": "reels", "pin": "성수동"})["pin"] == ""
 assert "pin" in b.reels_rules({}) and "card" in b.reels_rules({})
 
 # 블로그 디벨롭 (블로그디벨롭안_V01): 제목 겹침·말하지 않은 재방문·사진 설명·방문 달
@@ -367,7 +367,8 @@ assert _vd["blocks"][0]["media"] == 3, "영상으로 연 훅은 대표 사진으
 assert "겹침" not in [x["text"] for x in _vd["blocks"]], "같은 영상 겹친 구간은 뺌"
 assert all(s + c <= 21.5 - b.CUT_TAIL + 1e-6 for m, s, c in _cuts if m == 2), _cuts
 assert _vd["blocks"][-1]["text"] == "시야 하나로 충분" and _vd["outro"] == "시야 하나로 충분"
-assert _vd["cardHead"] == "같이 갈 사람에게 보내 두세요" and b.card_head({"유형": "체험단", "분야": "맛집"}) == "가기 전에 저장해 두세요"
+assert _vd["cardHead"] == "다이빙 가기 전에 저장" and _vd["cardShare"] == "같이 갈 버디에게 보내기"
+assert b.card_head({"유형": "체험단", "분야": "맛집"}) == "주문할 때 꺼내 보게 저장" and b.card_share({"유형": "체험단", "분야": "맛집"}) == "맛집 찾는 친구에게 보내기"
 assert sum(x["sec"] for x in _vd["blocks"]) >= 12, "영상 재료가 있으면 영상 컷을 늘려 20초 쪽으로"
 _many = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": t, "sec": 1.5, "text": str(t)} for t in (1, 4, 7, 10, 13)]}, {}, _vm, False)
 assert sum(x["media"] == 2 for x in _many["blocks"]) == 4, "한 영상 최대 4컷"
@@ -419,7 +420,24 @@ _subs = "세부 바다에서 만난 니모 최대 시야 15m 맑은 바다 물�
 assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋음)"], ["수온", "따뜻함"], ["장비", "상태 좋음"]], _subs) == []
 assert b.card_rows([["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"], ["웨이팅", "20분"]], "20분 기다릴 만함") == [["메뉴", "돈코츠 라멘"], ["가격", "1.2만원"]]
 assert "최대 40초" in b.build_reels_prompt({"분야": "맛집"}, [{"kind": "사진"}] * 3)
-print("끝 카드 중복·40초 점검 통과")
+# 2026-12-20 끝 카드 저장·공유 (11명 회의): 카드가 빠져 권유 없이 끝나지 않게, 추천 줄은 작성자 답이 있을 때만
+_dv = {"유형": "내돈내산", "분야": "다이빙", "대상": "세부 스노쿨링"}
+assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋음)"]], _subs, _dv, "세부") == [["위치", "세부"], ["이름", "세부 스노쿨링"]], "줄이 모자라면 위치·이름으로"
+assert b.card_head(_dv, "세부") == "세부 가기 전에 저장" and b.card_head(_dv, "판교역 근처") == "판교역 가기 전에 저장" and b.card_head(_dv, "서울 성동구 성수동") == "다이빙 가기 전에 저장"
+assert b.card_rows([], "", {"분야": "맛집", "지도": "경기 성남시 분당구 판교역로 1"}) == [["위치", "분당구"]], "주소는 구·동까지, 번지 없음"
+assert b.card_rows([], "", {"분야": "육아 일상", "대상": "우리 아들", "지도": "서울 강남구 역삼동 1"}) == [], "육아 일상은 이름·주소를 넣지 않음"
+_ad = {"유형": "체험단", "분야": "맛집", "한줄평": "다시 갈지, 누구에게 추천할지: 데이트로 또 갈래요"}
+assert b.card_rows([["추천", "데이트 강추"], ["메뉴", "파스타"], ["가격", "1.8만원"]], "", _ad) == [["메뉴", "파스타"], ["가격", "1.8만원"]], "추천·강추 낱말은 버림"
+assert b.card_rows([["이런 분께", "데이트할 때"], ["메뉴", "파스타"]], "", _ad)[0] == ["이런 분께", "데이트할 때"]
+assert b.card_rows([["이런 분께", "아이랑 가는 분"], ["메뉴", "파스타"]], "", _ad)[0] == ["메뉴", "파스타"], "답에 없는 대상은 버림"
+assert not any(r[0] == "이런 분께" for r in b.card_rows([["이런 분께", "데이트할 때"]], "", {"분야": "맛집"})), "답이 없으면 추천 줄 없음"
+assert b.card_rows([["이런 분께", "3~6세"], ["놀거리", "모래놀이"]], "", {"분야": "아이랑 갈 곳", "한줄평": "몇 살에게 추천할지: 3~6세"})[0] == ["이런 분께", "3~6세"]
+assert b.card_cta("좋았어요", _dv).endswith("같이 갈 사람에게 보내 두세요") and b.card_cta("좋았어요\n세부 갈 때 꺼내 보게 저장해 두세요", _dv).count("저장") == 1
+assert b.card_cta(b.card_cta("[광고]\n좋았어요", _ad), _ad).startswith("[광고]") and b.card_cta(b.card_cta("x", _ad), _ad).count("저장") == 1
+_vd2 = b.assemble_reels({**_va, "card": [], "pin": "세부"}, _dv, _vm, True)
+assert _vd2["card"] and _vd2["cardHead"] == "세부 가기 전에 저장" and _vd2["cardShare"], "다이빙 릴스도 끝 카드와 권유가 나옴"
+assert "이런 분께" in b.reels_rules({})
+print("끝 카드 중복·40초·저장·공유 점검 통과")
 # 평가 V02 3단계: 같은 길이 사진 장면은 짧게·길게 번갈아 (합은 그대로, 첫 장면·영상은 그대로)
 _vm = [{"file": f"{i}.jpg", "kind": "사진"} for i in range(1, 6)] + [{"file": "v.mp4", "kind": "영상", "dur": 10}]
 _vb = [{"media": 1, "sec": 2.5}, {"media": 2, "sec": 2.5}, {"media": 3, "sec": 2.5}, {"media": 4, "sec": 2.5}, {"media": 6, "sec": 2.0}, {"media": 5, "sec": 2.5}]
@@ -434,3 +452,66 @@ assert _g["blocks"][0]["media"] == 2 and _g["blocks"][0]["x"] == .7, _g["blocks"
 _gv = [x for x in _g["blocks"] if x["media"] == 3]
 assert 8.5 in [x["start"] for x in _gv], _gv   # AI 가 빠뜨린 영상은 가운데 구간 (20초 채우기 컷이 더 붙을 수 있음)
 print("릴스 구도 점검 통과")
+
+# 평가 V03 P0-6: AI 가 틀리게 쓴 'YYYY년 (M월) (방문) 기준'은 방문일로 바뀐다
+_i = {"분야": "맛집", "유형": "체험단", "방문일": "2026-12-03"}
+assert b.tidy("2024년 방문 기준 가격이며", _i).startswith("2026년 12월 방문 기준")
+assert b.tidy("2025년 3월 기준 14,000원", _i).startswith("2026년 12월 방문 기준")
+assert b.tidy("2024년에 처음 갔어요", _i) == "2024년에 처음 갔어요"
+assert b.tidy("2023년 기준 누적 판매 100만 대", _i) == "2023년 기준 누적 판매 100만 대", "가격·방문이 아닌 연도는 그대로 (평가 V04 P0-2)"
+assert b.tidy("가격은 2024년 기준 9,900원. 2023년 기준 매장은 30곳", _i) == "가격은 2026년 12월 방문 기준 9,900원. 2023년 기준 매장은 30곳"
+assert b.tidy("2025년 기준 14,000원", {**_i, "소개": "런치 2025년 기준 14,000원"}) == "2025년 기준 14,000원", "가이드에 적힌 연도는 그대로"
+for _t in ("국밥은 1만 2천 원 (2024년 기준)", "수육은 3.5만원(2024년 기준)이에요", "2024년 기준으로 성인 입장료는 12,000원이에요", "2024년 기준 메뉴판에 적힌 국밥은 9,000원"):
+    assert "2026년 12월 방문 기준" in b.tidy(_t, _i), _t
+for _t in ("수육 25,000원, 2023년 기준 전국 30개 매장", "2023년 기준 가격 만족도 1위 브랜드", "2023년 기준 매출 5억 원"):
+    assert b.tidy(_t, _i) == _t, _t
+print("방문 연도 바로잡기 점검 통과")
+
+# 평가 V04: 소제목과 본문이 한 줄로 오면 나눈다 (문단 전체가 사진 위로 올라가던 것)
+_long = "소금빵은 3,500원이고 함께 곁들인 아이스 라떼는 5,500원이었어요. 하얀 접시 위에 담겨 나왔어요."
+assert b.split_head("☕ 소금빵 가격·버터 풍미. " + _long) == "☕ 소금빵 가격·버터 풍미\n" + _long
+assert b.split_head("☕ " + _long) == _long, "앞부분이 문장이면 소제목이 아니라 본문"
+assert b.split_head("📍 위치·분위기\n" + _long) == "📍 위치·분위기\n" + _long and b.split_head("✔ 좋았던 점: " + _long) == "✔ 좋았던 점: " + _long
+assert b.split_head(b.split_head("☕ 소금빵 가격. " + _long)) == b.split_head("☕ 소금빵 가격. " + _long), "다시 검사해도 그대로"
+assert b.split_head("☕ [확인 필요: 가격] " + _long) == "[확인 필요: 가격] " + _long, "확인 필요 표시는 그대로"
+assert b.split_head("☕️ '소금빵'과 " + _long) == "'소금빵'과 " + _long
+assert b.split_head("✅ 한눈에 정리 - " + _long) == "✅ 한눈에 정리\n" + _long
+assert b.split_head("🍞 1. 소금빵 가격. " + _long) == "🍞 1. 소금빵 가격\n" + _long
+assert not b.split_head("☕ 소금빵 vs. 크루아상 무엇이 더 나을지 고민하다 " + _long).startswith("☕ 소금빵 vs\n")
+_d = b.assemble({"title": "t", "blocks": [{"media": None, "text": None}, {"media": 1, "text": "☕ 소금빵 가격. " + _long}], "hashtags": []}, _i, [{"kind": "사진", "file": "a"}])
+assert b.head_of(_d["blocks"][0]["text"]) == ("☕ 소금빵 가격", _long)
+
+# 평가 V04 P0-3: 놓치던 지어낸 말 잡기, 헛경고 빼기, 4개 넘게도 모두
+assert b.untold("아삭한 식감과 깊은 맛, 든든하고 훌륭한 서비스", {"한줄평": "맛있었어요"}) == "아삭·깊은 맛·훌륭·든든·서비스"
+assert b.untold("✔ 주차·웨이팅: 건물 주차 2시간 무료", {"한줄평": "건물 주차 2시간 무료"}) == "", "우리 틀의 줄 이름은 헛경고"
+assert b.untold("제 입맛에는 간이 조금 셌어요", {"한줄평": "간이 셌어요"}) == ""
+assert b.untold("위례 가성비 맛집", {"필수키워드": "위례 가성비 맛집"}) == "", "가이드가 넣으라는 말"
+for _t in ("주신 선물 덕분에", "겉은 말랑하고 소금빵은", "먹고 소파에 앉았어요", "생후 3주차 아기"):
+    assert b.untold(_t, {"한줄평": "좋았어요"}) == "", _t
+assert b.untold("주차 공간이 있고 기대이상이에요", {"한줄평": "좋았어요"}) == "주차·기대 이상"
+print("소제목 나누기·지어낸 말 점검 통과")
+
+# 평가 V05 P0-2: 고칠 때 AI 는 사진을 못 보므로 사진 번호는 원래 글에서만 가져온다
+_pm = [{"kind": "사진", "file": f"f{i}"} for i in range(1, 5)]
+_pd = b.assemble({"title": "t", "best": 3, "blocks": [{"media": 3, "cap": "반찬", "text": "반찬 이야기"}, {"media": 1, "cap": "외관", "text": "외관 이야기"}, {"media": 2, "text": ""}, {"media": 4, "cap": "계란찜", "text": "계란찜 이야기"}, {"media": None, "text": "총평"}], "hashtags": []}, {}, _pm)
+_fix = lambda bl, **k: b.assemble(b.carry({"title": "t", "blocks": bl, "hashtags": [], **k}, _pd), {}, _pm, fill_missing=False)
+_is = lambda d: [(x["media"], x.get("cap", ""), x["text"]) for x in d["blocks"]]
+_all = [{"문단": 1, "cap": "반찬", "text": "반찬 고침"}, {"문단": 2, "text": "외관 이야기"}, {"문단": 3, "text": ""}, {"문단": "4", "cap": "계란찜", "text": "계란찜 이야기"}, {"문단": 5, "text": "총평"}]
+_want = [(3, "반찬", "반찬 고침"), (1, "외관", "외관 이야기"), (2, "", ""), (4, "계란찜", "계란찜 이야기"), (None, "", "총평")]
+assert _is(_fix(_all)) == _want, _is(_fix(_all))
+_bad = _fix([{**x, "media": 5 - i, "사진": 5 - i} for i, x in enumerate(_all, 1)], best=1)   # AI 가 사진 번호·대표 사진을 틀리게 적어 보내도
+assert _is(_bad) == _want and _bad["best"] == 3, "사진·대표 사진은 원래 글 것"
+assert [x["media"] for x in _fix([_all[3], _all[0], {"문단": None, "text": "새 문단"}, {"문단": 1, "text": "나눈 문단"}, {"문단": 99, "text": "없는 번호"}])["blocks"]] == [4, 3, None, None, None], "순서를 바꾸거나 빼거나 더해도 짝은 그대로"
+assert _is(_fix([{k: v for k, v in x.items() if k != "문단"} for x in _all])) == _want, "번호를 안 적었으면 문단 수가 같을 때만 순서대로"
+assert _is(_fix([{**x, "문단": f} for x, f in zip(_all, ("1번", "문단 2", 3.0, "4", None))])) == _want, "번호를 조금 다르게 적어도 읽음"
+for _x in ([{"text": "하나뿐"}], None, ["글"]):
+    try: _fix(_x)
+    except RuntimeError: pass
+    else: raise AssertionError(_x)
+_pr = b.build_revise_prompt({}, _pd, "맛 표현 빼 줘")
+assert '"문단": 1, "cap"' in _pr and '"best"' not in _pr and '"media"' not in _pr and '"best"' in b.rules({}), "고칠 때는 사진 번호를 묻지 않음"
+# 실제로 있었던 일 (2026-12-23 채점, 아기랑 맛집): 메뉴판 사진에 계란찜 설명이 붙은 글
+_was = [{"media": 3, "cap": "갈비정식 반찬", "text": "14개월 아기와 편안하게 한정식을 즐기고 싶은 분들에게 권하고 싶어요. 독립적인 공간이 있어서 아이와 함께 가도 주변 눈치 보"}, {"media": 1, "cap": "가게 외관", "text": "📍 올림픽로 무료 주차 3시간\n갈색 벽면에 하얀색 간판이 길게 붙어 있고 검은색 글자로 이름이 적혀 있어요. 아래쪽으로는 짙은"}, {"media": 2, "cap": "식당 로고", "text": "베이지색 원 안에 노란색으로 알파벳 C를 형상화한 로고가 그려져 있어요. 매장에 들어서니 외부만큼이나 내부 인테리어도 정갈하고"}, {"media": 6, "cap": "프라이빗 룸", "text": "👶 14개월 아기 의자와 룸 식당\n베이지색 바탕에 세 개의 점과 선이 나란히 배치되어 좌석 구조를 상징적으로 보여주고 있어요."}, {"media": 4, "cap": "부드러운 계란찜", "text": "🍽️ 갈비정식 18,000원 구성\n노란색 원형 그릇 안에 붉은색 고명이 다섯 군데 올라가 있는 계란찜의 모습이에요. 몽글몽글해"}, {"media": 5, "cap": "정식 메뉴판", "text": "분홍색 배경 중앙에 붉은 점이 찍힌 하얀 사각형이 메뉴판처럼 놓여 있어요. 자리에 앉아 메뉴를 고를 때도 정식 종류가 명확해서"}]
+_now = [{"media": 4, "cap": "갈비정식 반찬", "text": "프라이빗한 룸에서 14개월 아기와 편안하게 식사하고 싶은 분들에게 권하고 싶은 곳이에요. 하얀 접시 위에 초록색, 빨간색, 노"}, {"media": 1, "cap": "가게 외관", "text": "📍 올림픽로 무료 주차 3시간\n갈색 벽면에 하얀색 간판이 길게 붙어 있고 검은색 글자로 이름이 적힌 깔끔한 외관이에요. 아래쪽"}, {"media": 2, "cap": "식당 로고", "text": "베이지색 원 안에 노란색으로 알파벳 C를 형상화한 로고가 그려져 있는 모습이에요. 매장 내부도 외부만큼이나 정갈하고 따뜻한 인"}, {"media": 6, "cap": "프라이빗 룸", "text": "👶 아기 의자와 룸 식당\n베이지색 바탕에 세 개의 점과 선이 나란히 배치되어 좌석 구조를 상징적으로 보여주는 안내판이 보여요."}, {"media": 5, "cap": "부드러운 계란찜", "text": "🍽️ 갈비정식 18,000원 구성\n노란색 원형 그릇 안에 붉은색 고명이 다섯 군데 올라가 있는 계란찜의 모습이에요. 몽글몽글해"}, {"media": 3, "cap": "정식 메뉴판", "text": "분홍색 배경 중앙에 붉은 점이 찍힌 하얀 사각형이 메뉴판처럼 놓여 있어요. 자리에 앉아 메뉴를 고를 때도 정식 종류가 명확해서"}]
+assert b.mixed({"blocks": _was}, {"blocks": _now}) and not b.mixed({"blocks": _was}, {"blocks": _was}) and not b.mixed(_pd, _fix(_all)), "짝이 바뀐 글을 알아봄"
+print("사진과 설명의 짝 점검 통과")

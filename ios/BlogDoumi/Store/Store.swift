@@ -67,6 +67,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var igMsg: String? = nil
     var igVideo: URL? = nil        // 확인 창에 띄울 영상 (초안이 그대로면 다시 열 때 재사용)
     var igDraft: Draft? = nil
+    var igAsked = ""               // 팔로워를 오늘 이미 물어봤으면 그날 (화면을 켤 때마다 묻지 않게)
+    var igFor: String? = nil       // igVideo 를 만든 글 id. 다른 글을 보고 있으면 확인 창을 열지도, 올리지도 않는다 (평가 V04 P0-1)
+    var igFiles: [String] = []     // 그 영상에 넣은 사진·영상 파일 (얼굴 흐리게를 하면 파일이 바뀐다 → 흐리기 전 영상을 다시 쓰지 않게)
     var igMusic: String? = nil     // 그 영상에 넣은 배경 음악 파일 (다른 기기에서 곡을 바꿔도 옛 영상을 다시 쓰지 않게, 웹 reelKey)
     var pendingOpen: String? = nil                     // twin 이 만든 글, 시트가 닫힌 뒤 openPending() 이 연다
     // 앱 업데이트·서명 만료·연결·알림 (Store+App.swift)
@@ -127,6 +130,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         saveTasks[id]?.cancel()
         saveTasks[id] = nil
         guard let i = posts.firstIndex(where: { $0.id == id }) else { return }
+        posts[i] = reblur(posts[i])   // 늦게 온 초안이 흐리기 전 사진 번호를 되살리지 않게
         posts[i].updated = nowMs
         syncMark(&posts[i])   // 기기 간 동기화: 내용이 바뀌었으면 3초 뒤 내 계정으로 (Store+Sync.swift)
         do { try Disk.write(posts[i]) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000) }
@@ -213,6 +217,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         guard id != curID else { return }
         if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { syncDrop(p); removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
         let target = id.flatMap { post($0) }
+        if igMsg == nil { igReviewOpen = false }   // 앞 글의 '올리기 전에 확인' 창이 이 글 위에 남지 않게 (평가 V04 P0-1)
         curID = target?.id
         if target == nil, let b = perfBack { perfBack = nil; monthOpen = b }   // 성과 보기에서 연 글을 닫으면 성과 보기로
         sel = nil
@@ -662,7 +667,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             self.show(r.kept > 0 ? "\(r.kept)장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)" : "위치정보를 지웠어요", 4000)
             do {
                 try await Saver.toPhotos(r.urls)
-                self.edit(id) { $0.savedPhotos = true }
+                if !self.blurredSince(p.media.map { $0.id }) { self.edit(id) { $0.savedPhotos = true } }
             } catch {
                 self.failStep("photo", "사진 저장이 막혔어요. 다시 눌러 주세요")
             }
@@ -729,23 +734,28 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
                 Task { @MainActor in self.reelProgress = v }
             })
         } catch {
-            failStep("reel", "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요", 6000)
+            let msg = "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+            if curID == id { failStep("reel", msg, 6000) } else { show(msg, 6000) }   // 다른 글 창에 표시하지 않게
             return
         }
         // 만든 영상을 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel). Saver 는 파일을 복사해 넣어 원본이 남는다
         igVideo = url
         igDraft = d
+        igFor = id
+        igFiles = sources.map { $0?.file ?? "" }
         igMusic = music?.path ?? ""
         guard await Saver.canSave() else {
-            failStep("reel", "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요")
+            let msg = "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요"
+            if curID == id { failStep("reel", msg) } else { show(msg, 6000) }
             return
         }
         do {
             try await Saver.toPhotos([url])
+            if blurredSince(d.media.map { $0.file }) { return }
             edit(id) { $0.savedPhotos = true }
             show("릴스 영상을 저장했어요", 6000)
         } catch {
-            failStep("reel", "사진 저장이 막혔어요. 다시 눌러 주세요")
+            if curID == id { failStep("reel", "사진 저장이 막혔어요. 다시 눌러 주세요") } else { show("사진 저장이 막혔어요. 다시 눌러 주세요", 6000) }
         }
     }
 
