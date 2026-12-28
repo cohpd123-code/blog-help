@@ -330,7 +330,7 @@ private struct ShipWarnLines: View {
         let ad = !(draft.ad ?? "").isEmpty
         let making = store.reelProgress != nil
         ShipStep(1, done: post.savedPhotos, title: "릴스 영상 만들기 (약 \(Rules.secs(draft))초)") {
-            ShipNote(text: "자막\(ad ? "과 [광고] 표시" : "")를 넣은 세로 영상을 저장해요. **만드는 동안 화면을 켜 두세요.**")
+            ShipNote(text: "자막\(ad ? "과 [광고] 표시를" : "을") 넣은 세로 영상을 저장해요. **만드는 동안 화면을 켜 두세요.**")
             if let v = store.reelProgress {
                 let f: Double = min(max(v, 0), 1)
                 VStack(alignment: .leading, spacing: 6) {
@@ -561,7 +561,7 @@ private struct ShipCheck: View {
                 .inputBox()
             Flow(spacing: 8) {
                 ShipSheet.act("저장", icon: nil, strong: false) { store.saveViews(views) }
-                if reels && post.igPosted != nil && store.igOn {
+                if store.igOn && Rules.igHas(post) {
                     ShipSheet.act("인스타 성과 불러오기", icon: nil, strong: false) { store.igStats() }
                 }
                 if Rules.GUIDE.contains(post.info["유형"]) {
@@ -580,7 +580,7 @@ private struct ShipCheck: View {
                 let shares: String = s.shares.map { (v: Int) -> String in String(v) } ?? "-"
                 ShipNote(text: "도달 " + reach + " · 저장 " + saved + " · 보내기 " + shares + watch + at)
             }
-            ShipNote(text: "발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.")
+            ShipNote(text: "발행 7일 뒤 " + (store.igOn && Rules.igHas(post) ? "[인스타 성과 불러오기]를 한 번 더 누르면" : "조회수를 적어 두면") + " [성과 보기]가 잘 되는 분야를 알려 줘요.")
         }
         .onAppear { views = post.stats?.views.map { (v: Int) -> String in String(v) } ?? "" }
         .onChange(of: post.stats?.views) { _, v in views = v.map { (n: Int) -> String in String(n) } ?? "" }

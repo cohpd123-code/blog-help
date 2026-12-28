@@ -97,6 +97,10 @@ extension Store {
         if let id = env["SHOT_OPEN"] { open(id) }
         if let id = curID {   // 8.5 묶음 견본 (열린 글에만, 촬영용 시뮬레이터 데이터라 저장돼도 됨)
             let now = nowMs
+            if env["SHOT_IGSTATS"] != nil {   // 직접 올리고 링크만 넣은 릴스: 올리기 창 [인스타 성과 불러오기] + 불러온 성과 (SHOT_PUBLISHED·SHOT_ATTACH·SHOT_SHIP 와 함께)
+                igUser = "mukno_test"
+                edit(id) { q in q.stats = Stats(); q.stats?.views = 1520; q.stats?.reach = 1210; q.stats?.saved = 38; q.stats?.shares = 12; q.stats?.watch = 8.4; q.stats?.at = now }
+            }
             if let a = env["SHOT_ATTACH"] {   // 가이드 필수 첨부 칸 + 첫 항목만 체크 (올리기 창 B-04)
                 edit(id) { q in q.info["필수첨부"] = a; q.attached = Array(Rules.attachList(q.info).prefix(1)) }
             }

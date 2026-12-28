@@ -868,6 +868,17 @@ same(Rules.reblur(oldPost, blurMap) { _ in nil }, oldPost, "reblur 흐린 사진
 blurred.file = ""; blurred.remote = true
 check(blurred.needFetch, "실패: 흐린 사진은 다른 기기가 새로 받아야 해요")
 
+// 직접 올린 릴스 링크 (웹 igCode·igHas, 서버 ig_code 와 같게)
+for u in ["https://www.instagram.com/p/Hand_My-1/?igsh=x", "https://instagram.com/reel/Hand_My-1/", "https://www.instagram.com/mukno/reel/Hand_My-1", "https://www.instagram.com/reels/Hand_My-1/"] {
+    same(Rules.igCode(u), "Hand_My-1", "igCode \(u)")
+}
+for u in ["https://www.instagram.com/share/reel/Hand_My-1/", "https://www.instagram.com/mukno/", ""] { same(Rules.igCode(u), "", "igCode 없음 \(u)") }
+var lk = gp
+lk.draft = Draft(kind: "reels", title: "t"); lk.url = "https://www.instagram.com/p/Hand_My-1/"; lk.igPosted = nil
+check(Rules.igHas(lk), "실패: 링크를 넣은 릴스는 성과를 불러올 수 있어야 해요")
+lk.url = ""
+check(!Rules.igHas(lk), "실패: 주소가 없으면 성과 단추도 없어야 해요")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

@@ -131,17 +131,39 @@ extension Store {
         }
     }
 
+    /// 성과를 20개씩 불러와 글에 적는다 (웹 igFetch). 링크만 있는 글은 서버가 게시물 번호를 찾아 준다 → (불러온 수, 못 불러온 까닭)
+    func igFetch(_ token: String, _ list: [Post]) async throws -> (n: Int, err: String) {
+        var n = 0, err = ""
+        for i in stride(from: 0, to: list.count, by: 20) {
+            let part: [Post] = Array(list[i..<min(i + 20, list.count)])
+            let ids: [String] = part.compactMap { ($0.igPosted ?? "").isEmpty ? nil : $0.igPosted }
+            let urls: [String] = part.filter { ($0.igPosted ?? "").isEmpty }.map { $0.url }
+            let r = try await API.json("/api/ig/insights", ["token": token, "ids": ids, "urls": urls])
+            let got = r["insights"] as? [String: Any] ?? [:], found = r["found"] as? [String: Any] ?? [:]
+            for x in part {
+                let mine: String = x.igPosted ?? ""
+                let mid: String = mine.isEmpty ? (found[x.url] as? String ?? "") : mine
+                guard !mid.isEmpty, let m = got[mid] as? [String: Any] else {
+                    if err.isEmpty { err = "@\(igUser) 계정에서 이 게시물을 못 찾았어요. 릴스의 [⋯] → [링크 복사]로 가져온 주소인지 확인해 주세요" }
+                    continue
+                }
+                guard posts.first(where: { $0.id == x.id })?.url == x.url else { continue }   // 기다리는 동안 주소를 바꿨으면 적지 않는다
+                edit(x.id) { q in q.igPosted = mid }
+                if let e = m["error"] as? String { err = e + " (토큰을 만들 때 인사이트 권한도 체크해야 해요)"; continue }
+                keepInsights(x.id, m)
+                n += 1
+            }
+        }
+        return (n, err)
+    }
+
     /// [인스타 성과 불러오기] (R-04): 조회·도달·저장·보내기·평균 시청
     func igStats() {
-        guard let p = cur, let mid = p.igPosted, let token = Keychain.read("igToken") else { return }
-        let id = p.id
+        guard let p = cur, let token = Keychain.read("igToken") else { return }
         Task {
             do {
-                let r = try await API.json("/api/ig/insights", ["token": token, "ids": [mid]])
-                let m = (r["insights"] as? [String: Any])?[mid] as? [String: Any] ?? [:]
-                if let e = m["error"] as? String { throw API.Fail(status: 400, message: e + " (토큰을 만들 때 인사이트 권한도 체크해야 해요)") }
-                self.keepInsights(id, m)
-                self.show("인스타 성과를 불러왔어요")
+                let r = try await self.igFetch(token, [p])
+                if r.n > 0 { self.show("인스타 성과를 불러왔어요") } else { self.show(r.err, 7000) }
             } catch {
                 self.show((error as? API.Fail)?.message ?? "불러오지 못했어요", 7000)
             }
@@ -166,23 +188,9 @@ extension Store {
     /// 성과 보기 [릴스 성과 모두 불러오기] (평가 V02 3단계, 웹 igStatsAll): 올린 릴스 성과를 20개씩 한 번에
     func igStatsAll() async {
         guard let token = Keychain.read("igToken") else { show("먼저 인스타를 연결해 주세요"); return }
-        let list: [Post] = posts.filter { !($0.igPosted ?? "").isEmpty && !$0.url.isEmpty }
-        let ids: [String] = list.compactMap { $0.igPosted }
-        var n = 0, err = ""
         do {
-            for i in stride(from: 0, to: ids.count, by: 20) {
-                let part: [String] = Array(ids[i..<min(i + 20, ids.count)])
-                let r = try await API.json("/api/ig/insights", ["token": token, "ids": part])
-                let got = r["insights"] as? [String: Any] ?? [:]
-                for x in list {
-                    guard let mid = x.igPosted, let m = got[mid] as? [String: Any] else { continue }
-                    if let e = m["error"] as? String { err = e; continue }
-                    keepInsights(x.id, m)
-                    n += 1
-                }
-            }
-            show(n > 0 ? "릴스 \(n)편의 성과를 불러왔어요" + (err.isEmpty ? "" : " (일부는 못 불러왔어요)")
-                       : err + " (토큰을 만들 때 인사이트 권한도 체크해야 해요)", 6000)
+            let r = try await igFetch(token, posts.filter { Rules.igHas($0) })
+            show(r.n > 0 ? "릴스 \(r.n)편의 성과를 불러왔어요" + (r.err.isEmpty ? "" : " (일부는 못 불러왔어요)") : r.err, 6000)
         } catch {
             show((error as? API.Fail)?.message ?? "불러오지 못했어요", 7000)
         }

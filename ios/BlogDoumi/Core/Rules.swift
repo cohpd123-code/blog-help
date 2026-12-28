@@ -672,6 +672,14 @@ enum Rules {
 
     static func isNaverURL(_ s: String) -> Bool { s.range(of: NAVER_URL, options: .regularExpression) != nil }
     static func isInstaURL(_ s: String) -> Bool { s.range(of: INSTA_URL, options: .regularExpression) != nil }
+    /// 인스타 링크의 게시물 글자 (웹 igCode, 서버 ig_code). /p/ 와 /reel/ 이 달라도 같은 게시물이면 같다. 공유 링크(/share/…)는 빈 글자
+    static func igCode(_ s: String) -> String {
+        groups("instagram\\.com/(?!share/)(?:[\\w.]+/)?(?:p|reels?|tv)/([\\w-]{5,40})", s).first ?? ""
+    }
+    /// 인스타 성과를 불러올 수 있는 글: 앱이 올렸거나, 직접 올리고 링크를 넣은 릴스 (웹 igHas)
+    static func igHas(_ p: Post) -> Bool {
+        !p.url.isEmpty && (!(p.igPosted ?? "").isEmpty || (p.draft?.isReels == true && isInstaURL(p.url)))
+    }
     static func isNaverUrl(_ s: String) -> Bool { isNaverURL(s) }   // 설계 §5.8 표기
     static func isInstaUrl(_ s: String) -> Bool { isInstaURL(s) }
 

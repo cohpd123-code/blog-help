@@ -609,11 +609,24 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             return
         }
         let now = nowMs
-        edit(p.id) { q in q.url = t; q.doneAt = now }
+        // 다른 게시물로 바꿨으면 번호도 새로 찾는다 (성과가 예전 게시물 것이 되지 않게)
+        let other = !p.url.isEmpty && Rules.igCode(p.url) != Rules.igCode(t)
+        edit(p.id) { q in q.url = t; q.doneAt = now; if other { q.igPosted = nil } }
         scheduleDue()
         let miss = Rules.attachList(p.info).filter { !(p.attached ?? []).contains($0) }   // B-04 가이드 필수 첨부 빠짐
-        show(miss.isEmpty ? "발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요"
-                          : "발행 완료로 표시했어요 · 가이드 필수 첨부(\(miss.joined(separator: ", ")))를 넣었는지 확인해 주세요", miss.isEmpty ? 4000 : 7000)
+        let msg: String = miss.isEmpty ? "발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요"
+                                       : "발행 완료로 표시했어요 · 가이드 필수 첨부(\(miss.joined(separator: ", ")))를 넣었는지 확인해 주세요"
+        let ms = miss.isEmpty ? 4000 : 7000
+        show(msg, ms)
+        guard igOn, let q = posts.first(where: { $0.id == p.id }), Rules.igHas(q), let token = Keychain.read("igToken") else { return }
+        Task {   // 링크를 넣으면 성과도 바로 (2026-12-28 사용자 요청, 웹 saveUrl)
+            do {
+                let r = try await self.igFetch(token, [q])
+                if r.n > 0 { self.show("성과도 불러왔어요 · " + msg, ms) } else { self.show("주소는 저장했어요 · " + r.err, 8000) }
+            } catch {
+                self.show("주소는 저장했어요 · 성과는 못 불러왔어요: " + ((error as? API.Fail)?.message ?? "잠시 뒤 다시 눌러 주세요"), 8000)
+            }
+        }
     }
 
     func copyUrl() {

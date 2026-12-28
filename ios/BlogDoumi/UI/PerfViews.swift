@@ -169,7 +169,7 @@ struct Perf: Decodable {
                     Button { store.copyPortfolio() } label: { Label("포트폴리오 복사", systemImage: "doc.on.doc") }
                         .frame(minHeight: 44)
                     // 평가 V02 3단계: 올린 릴스 성과를 한 번에 (인스타를 연결했고 올린 릴스가 있을 때만)
-                    if store.igOn && store.posts.contains(where: { (p: Post) -> Bool in !(p.igPosted ?? "").isEmpty && !p.url.isEmpty }) {
+                    if store.igOn && store.posts.contains(where: { (p: Post) -> Bool in Rules.igHas(p) }) {
                         Button {
                             statsBusy = true
                             Task { await store.igStatsAll(); statsBusy = false }
