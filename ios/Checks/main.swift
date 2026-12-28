@@ -709,6 +709,17 @@ if let sy = expTop["sync"] as? [String: Any], let cases = sy["cases"] as? [[Stri
 } else {
     fails.append("실패: expected.json 에 sync.cases 가 없어요 (tools\\golden.bat 다시 실행)")
 }
+// ---------- 릴스 명암 펴기 golden: 웹 rules.js 의 toneOf 와 Aim.tone 이 같은 값 (2026-12-28) ----------
+if let ts = expTop["tone"] as? [[String: Any]], !ts.isEmpty {
+    for t in ts {
+        let name: String = t["name"] as? String ?? "", px: [UInt8] = (t["px"] as? [NSNumber] ?? []).map { $0.uint8Value }
+        let got: [Double]? = Aim.tone(px, video: t["video"] as? Bool ?? false), want: [Double]? = (t["want"] as? [NSNumber])?.map { $0.doubleValue }
+        check(got == nil ? want == nil : (want != nil && zip(got!, want!).allSatisfy { abs($0 - $1) < 1e-9 }), "실패: tone \(name) 이 웹과 달라요")
+    }
+} else {
+    fails.append("실패: expected.json 에 tone 이 없어요 (tools\\golden.bat 다시 실행)")
+}
+
 // ---------- 릴스 주인공 따라가기 golden: 웹 rules.js 의 aimCols·aimAt·aimPath 와 Core/Aim.swift 가 같은 값 (2026-12-20) ----------
 func dnum(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
 func near(_ a: Double?, _ b: Double?) -> Bool { a == nil ? b == nil : (b != nil && abs(a! - b!) < 1e-9) }
