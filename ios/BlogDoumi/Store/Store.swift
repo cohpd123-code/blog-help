@@ -701,7 +701,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         UIApplication.shared.isIdleTimerDisabled = true
         bgBegin("reel")   // 잠깐 다른 앱을 봐도 영상 만들기가 이어지게 (시간이 다 되면 시스템이 멈춤)
         Task {
-            await self.makeReel(id, d, sources: sources, music: music, name: Rules.reelFileName(p.info))
+            await self.makeReel(id, d, sources: sources, music: music, name: Rules.reelFileName(Rules.titleOf(p)))
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
             self.bgEnd("reel")

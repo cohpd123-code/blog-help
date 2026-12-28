@@ -236,7 +236,7 @@ private struct ShipWarnLines: View {
         let used: [MediaItem?] = Rules.usedMedia(draft).map { (mm: DraftMedia) -> MediaItem? in post.media.first(where: { $0.id == mm.file }) }
         let vids = used.contains(where: { $0?.kind == "영상" })
         ShipStep(1, done: post.savedPhotos, title: "사진 \(used.count)개 저장") {
-            ShipNote(text: "글 순서대로 01, 02… 번호가 붙어요.")
+            ShipNote(text: "파일 이름은 '글 제목_01, 02…'(글 순서)예요.")
             strip(used)
             ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos && post.url.isEmpty) { store.savePhotos() }
                 .disabled(used.isEmpty)
@@ -348,7 +348,7 @@ private struct ShipWarnLines: View {
             if let f = store.stepFail["reel"] { StepFailLine(text: f) { store.reelSave() } }
             if let f = store.stepFail["photo"] { StepFailLine(text: f) { store.savePhotos() } }
             ShipMore {
-                ShipNote(text: "보통 몇 초~1분 걸려요. 음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.")
+                ShipNote(text: "보통 몇 초~1분 걸려요. 음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 이름은 '글 제목_01, 02…'(장면 순서)예요.")
                 CoverRow()
             }
         }

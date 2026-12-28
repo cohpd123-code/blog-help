@@ -645,25 +645,20 @@ enum Rules {
         return lines
     }
 
-    static func saveName(_ k: Int, _ name: String, jpeg: Bool) -> String {
-        guard jpeg else { return "\(pad(k))_\(name)" }
-        return "\(pad(k))_\(name.replacingOccurrences(of: "\\.[^.]+\\z", with: "", options: .regularExpression)).jpg"
+    /// 저장 파일 이름 앞부분: 글 제목 (웹 fileStem 과 같게)
+    static func fileStem(_ title: String) -> String {
+        let bad = Set("\\/:*?\"<>|".unicodeScalars)
+        let clean = String(String.UnicodeScalarView(title.unicodeScalars.map { bad.contains($0) || isJSSpace($0) || $0.value < 32 ? " " : $0 }))
+        let one = clean.split(separator: " ").joined(separator: " ")
+        let cut = String(one.prefix(40).drop { $0 == "." }).trimmingCharacters(in: .whitespaces)
+        return cut.isEmpty ? "먹놀키" : cut
     }
 
-    static func reelFileName(_ info: Info) -> String {   // 릴스_<대상>.mp4, [\\/:*?"<>|\s]+ → _
-        let name = info["대상"].isEmpty ? "reel" : info["대상"]
-        let bad = Set("\\/:*?\"<>|".unicodeScalars)
-        var out = String.UnicodeScalarView()
-        var inRun = false
-        for u in name.unicodeScalars {
-            if isJSSpace(u) || bad.contains(u) {
-                if !inRun { out.append("_"); inRun = true }
-            } else {
-                out.append(u); inRun = false
-            }
-        }
-        return "릴스_" + String(out) + ".mp4"
+    static func saveName(_ title: String, _ k: Int, _ name: String, jpeg: Bool) -> String {   // 제목_순서.확장자
+        "\(fileStem(title))_\(pad(k))." + (jpeg ? "jpg" : (name as NSString).pathExtension)
     }
+
+    static func reelFileName(_ title: String) -> String { fileStem(title) + "_릴스.mp4" }
 
     static func calTitle(_ info: Info) -> String {
         let name = info["대상"].isEmpty ? "체험단" : info["대상"]

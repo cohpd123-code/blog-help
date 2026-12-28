@@ -26,7 +26,7 @@ enum Saver {
             let name = m.name.replacingOccurrences(of: "/", with: "_")
             if m.kind == "사진" {
                 if let data = try? await MediaTools.jpeg(m, side: 4096, q: 0.92) {
-                    let u = dir.appendingPathComponent(Rules.saveName(k, name, jpeg: true))
+                    let u = dir.appendingPathComponent(Rules.saveName(Rules.titleOf(p), k, name, jpeg: true))
                     if (try? data.write(to: u, options: .atomic)) != nil {
                         urls.append(u)
                         continue
@@ -34,7 +34,7 @@ enum Saver {
                 }
                 kept += 1
             }
-            let u = dir.appendingPathComponent(Rules.saveName(k, name, jpeg: false))
+            let u = dir.appendingPathComponent(Rules.saveName(Rules.titleOf(p), k, name, jpeg: false))
             if (try? fm.copyItem(at: Disk.url(m.file), to: u)) != nil { urls.append(u) }
         }
         return (urls, kept)

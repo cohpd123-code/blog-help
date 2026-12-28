@@ -81,7 +81,7 @@ extension Store {
         let id = p.id
         Task {
             do {
-                let url = try await Reel.makeMP4(d, sources: sources, music: music, name: Rules.reelFileName(p.info), progress: { v in
+                let url = try await Reel.makeMP4(d, sources: sources, music: music, name: Rules.reelFileName(Rules.titleOf(p)), progress: { v in
                     Task { @MainActor in self.reelProgress = v }
                 })
                 self.igVideo = url

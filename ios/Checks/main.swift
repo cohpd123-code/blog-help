@@ -506,10 +506,10 @@ same(sent.s["내인스타"], "", "실패: infoFor 내인스타 꺼 두면 빈 �
 same(Rules.SHOW.first { $0.type == "쿠팡" }?.keys ?? [], ["쿠팡링크", "사용기간", "제공받은것"], "실패: 쿠팡 칸 (웹 SHOW)")
 check(Rules.FIELDS.contains { $0.key == "필수첨부" } && (Rules.SHOW.first { $0.type == "체험단" }?.keys.contains("필수첨부") ?? false), "실패: 필수첨부 칸 (웹 FIELDS·SHOW)")
 
-same(Rules.saveName(3, "IMG_1.HEIC", jpeg: true), "03_IMG_1.jpg", "실패: saveName 사진")
-same(Rules.saveName(12, "a.b.mov", jpeg: false), "12_a.b.mov", "실패: saveName 원본")
-same(Rules.reelFileName(post("rf", ["대상": "판교 OO/파스타  집?"]).info), "릴스_판교_OO_파스타_집_.mp4", "실패: reelFileName")
-same(Rules.reelFileName(Info()), "릴스_reel.mp4", "실패: reelFileName 빈 대상")
+same(Rules.saveName("판교 파스타", 3, "IMG_1.HEIC", jpeg: true), "판교 파스타_03.jpg", "실패: saveName 사진")
+same(Rules.saveName("글", 12, "a.b.mov", jpeg: false), "글_12.mov", "실패: saveName 원본")
+same(Rules.reelFileName("판교 OO/파스타  집?"), "판교 OO 파스타 집_릴스.mp4", "실패: reelFileName")
+same(Rules.reelFileName("..."), "먹놀키_릴스.mp4", "실패: reelFileName 빈 제목")
 same(Rules.calTitle(post("c1", ["플랫폼": "레뷰"]).info), "[리뷰 마감] 체험단 · 레뷰", "실패: calTitle")
 same([Rules.isNaverURL("https://m.blog.naver.com/a/1"), Rules.isNaverURL("https://naver.me/x"),
       Rules.isNaverURL("https://blog.naver.com.evil.com/"), Rules.isInstaURL("https://www.instagram.com/reel/x"),
