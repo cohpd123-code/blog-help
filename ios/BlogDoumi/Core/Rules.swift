@@ -920,6 +920,55 @@ enum Rules {
         published(p) && now - (p.doneAt ?? 0) > 7 * 86_400_000 && (p.stats?.views ?? 0) == 0
     }
 
+    // ---------- 목록 나눠 보기 (웹 inChan·listArea·shownPosts, 2026-12-28 요청) ----------
+    static func listArea(_ p: Post) -> String { let a = areaOf(p.info); return a.isEmpty ? "기타" : a }
+    static func nameOf(_ p: Post) -> String { let n = p.info["대상"]; return n.isEmpty ? titleOf(p) : n }   // 목록에서는 검색용 긴 제목보다 가게 이름을 먼저
+    static func chanOf(_ p: Post) -> String {
+        if p.draft?.kind == "reels" || isReels(p) { return "릴스" }
+        return both(p) ? "블로그+릴스" : "블로그"
+    }
+    static func doneTime(_ p: Post) -> Int { if let t = p.doneAt, t > 0 { return t }; return p.created }
+    /// c = ""(전체) / 블로그 / 인스타. 둘 다 만들 글은 양쪽에
+    static func inChan(_ p: Post, _ c: String) -> Bool {
+        if c.isEmpty { return true }
+        if chanOf(p) == "릴스" { return c == "인스타" }
+        return c == "블로그" || both(p)
+    }
+    /// 진행 중(마감 가까운 순) 또는 발행 완료(최근 발행 순) 가운데 그 채널·분야 글. 골라 지우기는 늘 이 안에서만
+    static func listOfTab(_ posts: [Post], done: Bool, chan: String, area: String, today: Date) -> [Post] {
+        let l: [Post] = posts.filter { p in !p.url.isEmpty == done && inChan(p, chan) && (area.isEmpty || listArea(p) == area) }
+        if done { return l.sorted { doneTime($0) > doneTime($1) } }
+        return l.sorted { byDeadline($0, $1, today: today) }
+    }
+    /// 그 채널에 글이 있는 분야 (순서는 늘 같게: AREAS → 모르는 분야 → 기타)
+    static func listAreas(_ posts: [Post], _ chan: String) -> [String] {
+        let has: Set<String> = Set(posts.filter { inChan($0, chan) }.map { listArea($0) })
+        let more: [String] = has.subtracting(AREAS).subtracting(["기타"]).sorted()
+        return (AREAS + more + ["기타"]).filter { has.contains($0) }
+    }
+    /// 화면 읽어 주기 한 문장 (웹 sayPost): 'D-2'·'4/6'·'12/28' 이 빼기·분수로 읽히지 않게
+    static func say(_ p: Post, today: Date, now ms: Int) -> String {
+        let t = p.info["유형"], plat = p.info["플랫폼"], now = steps(p).now
+        var a: [String] = [nameOf(p)]
+        if t != "내돈내산" { a.append(t + (t == "체험단" && !plat.isEmpty ? " " + plat : "")) }
+        if let n = dday(p, today: today) { a.append(n < 0 ? "마감 지남" : n == 0 ? "오늘 마감" : "마감까지 \(n)일") }
+        a.append(listArea(p))
+        a.append(chanOf(p))
+        if !p.error.isEmpty { a.append("오류가 났어요, 열어서 확인") }
+        else if !p.url.isEmpty { a.append(monthDay(doneTime(p), "월 ") + "일 발행") }
+        else if p.igJob != nil { a.append("인스타에 올리는 중") }
+        else if now >= 0 && now < STEPS.count { a.append("\(STEPS.count)단계 중 \(now + 1)단계 \(STEPS[now])" + (p.job != nil ? " 중" : "")) }
+        if p.url.isEmpty { a.append("사진 \(p.media.count)장") }
+        else if needViews(p, now: ms) { a.append("조회수 적기") }
+        else if let v = p.stats?.views, v > 0 { a.append("조회 \(v)") }
+        return a.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    /// '12/28' (한국 날짜). sep 을 '월 ' 로 주면 '12월 28'
+    static func monthDay(_ ms: Int, _ sep: String = "/") -> String {
+        let d = kst(ms).split(separator: "-").compactMap { Int($0) }
+        return d.count == 3 ? "\(d[1])\(sep)\(d[2])" : ""
+    }
+
     // ---------- 가이드 결과로 칸 채우기 (화면명세 4장 finish guide) ----------
     static func applyGuide(_ p: inout Post, _ r: [String: String]) -> Int {
         var n = 0

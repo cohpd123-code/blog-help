@@ -1,5 +1,5 @@
 // 화면 A — 목록 (확정_V01 2-5, 아이폰 V01 A1~A16). 큰 제목 「먹놀키」, 오른쪽 위 [?]·[⋯] 메뉴,
-// 인셋 그룹 List: 서명 만료·새 버전 카드 → 서버 실패 카드 → 진행 중 → 발행 완료(접기) → 백업 묶음.
+// 인셋 그룹 List: 서명 만료·새 버전 카드 → 서버 실패 카드 → 진행/발행 + 블로그·인스타 + 분야 고르기 → 글(발행은 달별) → 백업 묶음 (웹 목록 1번 목업, 2026-12-28).
 // 아래 고정 [새 글] (따라하기 new, List 밖), 휴지통으로 옮긴 뒤 8초는 그 위에 '휴지통으로 옮겼어요 [되돌리기]' 띠.
 // 오른쪽 위 [선택] → 시스템 편집 모드로 여러 글 골라 휴지통으로 (2일 뒤 자동 삭제)
 import SwiftUI
@@ -23,7 +23,7 @@ import UniformTypeIdentifiers
             .toolbar { bar }
             .safeAreaInset(edge: .bottom, spacing: 0) { if !editing { newButton } }   // 고르는 중엔 아래 도구 막대(PostList)
             .onChange(of: store.posts.isEmpty) { _, empty in if empty { setEditing(false) } }
-            .onAppear { if editing && picked.isEmpty { picked = Set(store.posts.prefix(2).map { $0.id }) } }   // 촬영(SHOT_PICK): 앞 2개 고른 모습
+            .onAppear { if editing && picked.isEmpty { picked = Set(store.shownPosts().prefix(2).map { $0.id }) } }   // 촬영(SHOT_PICK): 앞 2개 고른 모습
             .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: false) }
             .transformPreference(CoachKey.self) { $0 = [:] }   // 위(루트)에서 한 번 더 그리지 않게
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { result in
@@ -192,22 +192,20 @@ import UniformTypeIdentifiers
     }
 }
 
-// 진행 중(마감 가까운 순) + 발행 완료 n(접기) + 휴지통 n(접기) + 백업 묶음.
-// [선택] 중엔 글 묶음만 남기고 시스템 체크(EditMode, 사진·메일 앱 방식)로 여러 개 골라 아래 [휴지통으로]
+// 고르기 줄(ListNav) + 진행 중 카드 또는 발행 완료 달별 한 줄 + 휴지통 n(접기) + 백업 묶음.
+// [선택] 중엔 시스템 체크(EditMode, 사진·메일 앱 방식)로 여러 개 골라 아래 [휴지통으로]. 고르기·지우기는 늘 지금 보이는 글만
 @MainActor private struct PostList: View {
     @EnvironmentObject var store: Store
     @Binding var editMode: EditMode
     @Binding var picked: Set<String>
     let askServer: () -> Void
-    @State private var doneOpen: Bool? = nil
+
+    private struct Month: Identifiable { let id: String; let posts: [Post] }
 
     var body: some View {
-        let today = Date()
-        let doing: [Post] = store.posts.filter { $0.url.isEmpty }.sorted { Rules.byDeadline($0, $1, today: today) }
-        let done: [Post] = store.posts.filter { !$0.url.isEmpty }.sorted { ($0.doneAt ?? 0) > ($1.doneAt ?? 0) }
-        let open: Bool = doneOpen ?? doing.isEmpty
+        let list: [Post] = store.shownPosts()
         let editing: Bool = editMode == .active
-        let shown: Set<String> = Set((doing + (open ? done : [])).map { $0.id })   // 지금 보이는 글만 (접은 묶음 안 글은 빼고)
+        let shown: Set<String> = Set(list.map { $0.id })
         let chosen: Set<String> = picked.intersection(shown)
         let all: Bool = !shown.isEmpty && chosen.count == shown.count
         let sel: Binding<Set<String>>? = editing ? $picked : nil
@@ -224,25 +222,27 @@ import UniformTypeIdentifiers
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 }
-                if !done.isEmpty { Section { RhythmBoard() } }   // G-02 발행 리듬 (발행한 글이 있을 때만)
+                if store.posts.contains(where: { !$0.url.isEmpty }) { Section { RhythmBoard() } }   // G-02 발행 리듬 (발행한 글이 있을 때만)
             }
-            if !doing.isEmpty {
-                Section {
-                    ForEach(doing) { p in row(p, editing) }
-                } header: {
-                    HStack {
-                        Text("진행 중")
-                        Spacer()
-                        Text("\(doing.count)").monospacedDigit()
+            if !store.posts.isEmpty {
+                Section { ListNav(shown: list, editing: editing) }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()   // 고르는 중에 이 줄 옆엔 체크 동그라미가 없게
+            }
+            if store.listDone {
+                ForEach(months(list)) { m in
+                    let open: Bool = isOpen(m.id, list.count, editing)
+                    Section {
+                        if open { ForEach(m.posts) { p in row(p, editing) } }
+                    } header: {
+                        if editing { Text(title(m.id) + " · \(m.posts.count)") }
+                        else { FoldHeader(title: title(m.id), n: m.posts.count, open: open) { withAnimation { store.listMonths[m.id] = !open } } }
                     }
                 }
-            }
-            if !done.isEmpty {
-                Section {
-                    if open { ForEach(done) { p in row(p, editing) } }
-                } header: {
-                    FoldHeader(title: "발행 완료", n: done.count, open: open) { withAnimation { doneOpen = !open } }
-                }
+            } else if !list.isEmpty {
+                Section { ForEach(list) { p in row(p, editing) } }
             }
             if !editing {
                 if !store.bin.isEmpty { BinSection() }
@@ -250,11 +250,16 @@ import UniformTypeIdentifiers
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .environment(\.editMode, $editMode)
+        .onChange(of: "\(store.listDone)|\(store.listChan)|\(store.listArea)") { _, _ in   // 보이는 글이 바뀌면 고른 것을 비운다 (안 보이는 글이 지워지지 않게)
+            if !picked.isEmpty { picked = []; store.show("보이는 글이 바뀌어서 고른 것을 비웠어요", 4000) }
+        }
         .toolbar {
             if editing {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(all ? "선택 해제" : "모두 선택") { picked = all ? [] : shown }
+                        .disabled(shown.isEmpty)
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Text(chosen.isEmpty ? "글을 골라 주세요" : "\(chosen.count)개 골랐어요")
@@ -272,14 +277,26 @@ import UniformTypeIdentifiers
         }
     }
 
+    private func months(_ list: [Post]) -> [Month] {   // 최근 달부터 (list 가 이미 최근 발행 순)
+        let g: [String: [Post]] = Dictionary(grouping: list) { String(Rules.kst(Rules.doneTime($0)).prefix(7)) }
+        return g.keys.sorted(by: >).map { Month(id: $0, posts: g[$0] ?? []) }
+    }
+
+    // 가장 최근 달만 펼친다. 20개 이하이거나 고르는 중이면 모두 펼침 (안 보이는 글이 골라지지 않게)
+    private func isOpen(_ ym: String, _ n: Int, _ editing: Bool) -> Bool {
+        if editing { return true }
+        if let v = store.listMonths[ym] { return v }
+        return n <= 20 || ym == store.shownPosts().first.map { String(Rules.kst(Rules.doneTime($0)).prefix(7)) }
+    }
+
+    private func title(_ ym: String) -> String { "\(ym.prefix(4))년 \(Int(ym.suffix(2)) ?? 0)월" }
+
     // 평소: 누르면 열기 + 왼쪽으로 밀면 [휴지통으로](확인 없이, 아래 띠로 되돌리기). 고르는 중: 체크만 (화면 이동 없음)
     @ViewBuilder private func row(_ p: Post, _ editing: Bool) -> some View {
         if editing {
-            PostRow(post: p)
-                .accessibilityElement(children: .combine)
-                .tag(p.id)
+            line(p).tag(p.id)
         } else {
-            NavigationLink(value: p.id) { PostRow(post: p) }
+            NavigationLink(value: p.id) { line(p) }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(role: .destructive) { store.toBin([p.id]) } label: { Label("휴지통으로", systemImage: "trash") }
                 }
@@ -287,7 +304,13 @@ import UniformTypeIdentifiers
         }
     }
 
-    // 초안 만드는 중인 글이 섞였을 때만 확인 (웹 pickTrash 와 같게)
+    private func line(_ p: Post) -> some View {
+        Group { if p.url.isEmpty { PostRow(post: p) } else { DoneRow(post: p, now: store.nowMs) } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: Rules.say(p, today: Date(), now: store.nowMs)))
+    }
+
+    // 많이 고르거나 발행한 글·작업 중인 글이 들어 있으면 한 번 묻는다 (웹 pickTrash 와 같게)
     private func trash(_ ids: [String]) {
         let s: Store = store
         let em = $editMode, pk = $picked
@@ -298,15 +321,143 @@ import UniformTypeIdentifiers
                 s.toBin(ids)
             }
         }
-        if ids.contains(where: { s.post($0)?.job != nil }) {
-            store.confirm = ConfirmMsg(text: "초안을 만드는 중인 글이 있어요. 그래도 휴지통으로 옮길까요?", yes: "휴지통으로", danger: true, action: go)
+        let list: [Post] = ids.compactMap { s.post($0) }
+        let pub: Int = list.filter { !$0.url.isEmpty }.count
+        var why: [String] = []
+        if list.contains(where: { $0.job != nil }) { why.append("초안을 만드는 중인 글이 있어요.") }
+        if pub > 0 { why.append("발행한 글 \(pub)개가 들어 있어요. 네이버·인스타에 올린 글은 그대로 있어요.") }
+        if !s.listChan.isEmpty && list.contains(where: { Rules.both($0) }) { why.append("블로그와 인스타를 함께 만들 글은 양쪽에서 사라져요.") }
+        if !why.isEmpty || list.count >= 10 {
+            why.append("글 \(list.count)개를 휴지통으로 옮길까요? 2일 뒤 지워져요.")
+            store.confirm = ConfirmMsg(text: why.joined(separator: "\n"), yes: "휴지통으로", danger: true, action: go)
         } else {
             go()
         }
     }
 }
 
-// 접는 묶음 머리 (발행 완료·휴지통 공통): '제목 ›   n'
+// 고르기 줄: 진행 중·발행 완료 → 전체·블로그·인스타 → 분야 → (숨은 급한 글) → 지금 보이는 것. 목록과 함께 스크롤.
+// 아주 큰 글씨에서는 채널·분야를 메뉴로 (글자가 잘리지 않게)
+@MainActor private struct ListNav: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dynamicTypeSize) private var dts
+    let shown: [Post]
+    let editing: Bool
+
+    var body: some View {
+        let big: Bool = dts.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 12) {
+            tabs(big)
+            if hasChans { chans(big) }
+            if areas.count > 1 || !store.listArea.isEmpty { areaRow(big) }
+            if !editing && !hidden.isEmpty { near }
+            head
+        }
+        .padding(.bottom, 4)
+    }
+
+    private var areas: [String] { Rules.listAreas(store.posts, store.listChan) }
+    private var hasChans: Bool {
+        !store.listChan.isEmpty || ["블로그", "인스타"].allSatisfy { c in store.posts.contains { Rules.inChan($0, c) } }
+    }
+    private var tabPosts: [Post] { store.posts.filter { !$0.url.isEmpty == store.listDone } }
+    private var filter: String { [store.listChan, store.listArea].filter { !$0.isEmpty }.joined(separator: " · ") }
+
+    @ViewBuilder private func tabs(_ big: Bool) -> some View {
+        let n: Int = store.posts.filter { !$0.url.isEmpty }.count
+        let pick = Picker("글 상태", selection: Binding(get: { store.listDone }, set: { store.showList(done: $0) })) {
+            Text(verbatim: "진행 중 \(store.posts.count - n)").tag(false)
+            Text(verbatim: "발행 완료 \(n)").tag(true)
+        }
+        if big { pick.pickerStyle(.menu).labelsHidden() } else { pick.pickerStyle(.segmented) }
+    }
+
+    // 2026-12-28 요청: 블로그·인스타 나눠 보기. 숫자는 헷갈리지 않게 위 줄과 분야에만
+    @ViewBuilder private func chans(_ big: Bool) -> some View {
+        let pick = Picker("올릴 곳", selection: Binding(get: { store.listChan }, set: { store.showList(chan: $0) })) {
+            Text(big ? "블로그·인스타 모두" : "전체").tag("")
+            Text("블로그").tag("블로그")
+            Text("인스타").tag("인스타")
+        }
+        if big { pick.pickerStyle(.menu).labelsHidden() } else { pick.pickerStyle(.segmented) }
+    }
+
+    @ViewBuilder private func areaRow(_ big: Bool) -> some View {
+        let src: [Post] = tabPosts.filter { Rules.inChan($0, store.listChan) }
+        let all: [String] = [""] + areas
+        if big {
+            Picker("분야", selection: Binding(get: { store.listArea }, set: { store.showList(area: $0) })) {
+                ForEach(all, id: \.self) { a in Text(verbatim: areaText(a, src, "모든 분야")).tag(a) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+        } else {
+            ScrollViewReader { sv in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(all, id: \.self) { a in
+                            ChipToggle(text: areaText(a, src, "전체"), on: store.listArea == a) { store.showList(area: a) }.id(a)
+                        }
+                    }
+                }
+                .onAppear { sv.scrollTo(store.listArea) }
+                .onChange(of: store.listArea) { _, a in withAnimation { sv.scrollTo(a) } }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("분야 고르기")
+        }
+    }
+
+    private func areaText(_ a: String, _ src: [Post], _ all: String) -> String {
+        let n: Int = a.isEmpty ? src.count : src.filter { Rules.listArea($0) == a }.count
+        return "\(a.isEmpty ? all : a) \(n)"
+    }
+
+    // 지금 안 보이는 글 가운데 마감이 3일 안이거나 지난 글
+    private var hidden: [Post] {
+        guard store.listDone || !filter.isEmpty else { return [] }
+        let ids: Set<String> = Set(shown.map { $0.id }), today = Date()
+        return store.posts.filter { p in (Rules.dday(p, today: today) ?? 99) <= 3 && !ids.contains(p.id) }
+    }
+
+    private var near: some View {
+        let today = Date(), n: Int = hidden.count
+        let late: Bool = hidden.contains { (Rules.dday($0, today: today) ?? 0) < 0 }
+        let t = "\(store.listDone ? "진행 중" : "안 보이는 글 중")에 마감이 \(late ? "지났거나 " : "")가까운 글 \(n)개"
+        return Button { store.showList(done: false, chan: "", area: "") } label: {
+            HStack(spacing: 10) {
+                Text(verbatim: t).font(.subheadline).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text("보기").font(.subheadline.weight(.bold))
+            }
+            .foregroundStyle(Theme.warn)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.warn, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var head: some View {
+        let what: String = !store.listArea.isEmpty ? filter : filter.isEmpty ? "모든 분야" : filter + " · 모든 분야"
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: "\(what) \(shown.count)").font(.subheadline.weight(.semibold)).monospacedDigit().accessibilityAddTraits(.isHeader)
+            if shown.isEmpty {
+                VStack(spacing: 6) {
+                    Text(store.listDone ? "발행한 글이 없어요" : "진행 중인 글이 없어요").foregroundStyle(.secondary)
+                    if !filter.isEmpty { Button("전체 보기") { store.showList(chan: "", area: "") }.buttonStyle(.borderless).frame(minHeight: 44) }
+                }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+            }
+        }
+    }
+}
+
+// 접는 묶음 머리 (발행 완료 달별·휴지통 공통): '제목 ›   n'
 private struct FoldHeader: View {
     let title: String
     let n: Int
@@ -401,7 +552,83 @@ private struct FoldHeader: View {
     }
 }
 
-// 목록 한 줄 (P1-6, 웹 card): 테이프(글 종류) + 회색 채널·사이트 · 오른쪽 D-day 배지만 / 썸네일 56 + 제목 2줄 + 「분야 · 사진 N장」 /
+// 올릴 곳 표시 (블로그 = 테두리, 릴스 = 회색 바탕)
+private struct ChanTag: View {
+    let post: Post
+
+    var body: some View {
+        let c: String = Rules.chanOf(post)
+        let box = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        Text(verbatim: c)
+            .font(.caption.weight(.bold))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(box.fill(c == "릴스" ? Color(uiColor: .systemFill) : Color.clear))
+            .overlay(box.strokeBorder(c == "릴스" ? Color.clear : Color.secondary, lineWidth: 1))
+            .fixedSize()
+    }
+}
+
+// 광고 표시가 필요한 글(내돈내산 아님)만 테이프. 늘 보이게
+private struct AdTape: View {
+    let post: Post
+
+    var body: some View {
+        let t = post.info["유형"], plat = post.info["플랫폼"]
+        if t != "내돈내산" {
+            TapeLabel(t)
+            if t == "체험단" && !plat.isEmpty { Text(verbatim: plat).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+        }
+    }
+}
+
+private struct Thumb: View {
+    let post: Post
+    var size: CGFloat = 56
+
+    var body: some View {
+        let m: MediaItem? = post.media.first
+        let rel: String? = m.flatMap { $0.thumb ?? ($0.kind == "사진" ? $0.file : nil) }
+        ZStack {
+            Theme.fill
+            if rel != nil { FileImage(rel: rel, maxSide: 168) } else { Image(systemName: "photo").foregroundStyle(.secondary) }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// 발행 완료 한 줄 (웹 row): 작은 대표 사진 + 이름 + (광고 테이프 · 조회수) + 올린 곳 + 날짜. 아주 큰 글씨면 아래로 쌓기
+@MainActor private struct DoneRow: View {
+    @Environment(\.dynamicTypeSize) private var dts
+    let post: Post
+    let now: Int
+
+    var body: some View {
+        let big: Bool = dts.isAccessibilitySize
+        let layout: AnyLayout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        layout {
+            Thumb(post: post, size: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: Rules.nameOf(post)).font(.body.weight(.semibold)).lineLimit(big ? 3 : 1)
+                HStack(spacing: 8) {
+                    AdTape(post: post)
+                    if Rules.needViews(post, now: now) { Text("조회수 적기").font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
+                    else if let v = post.stats?.views, v > 0 { Text(verbatim: "조회 \(v)").font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
+                    else if post.info["유형"] == "내돈내산" { Text(verbatim: Rules.listArea(post)).font(.footnote).foregroundStyle(.secondary) }
+                }
+                .lineLimit(1)
+            }
+            if !big { Spacer(minLength: 0) }
+            HStack(spacing: 8) {
+                ChanTag(post: post)
+                Text(verbatim: Rules.monthDay(Rules.doneTime(post))).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// 진행 중 한 칸 (웹 card): (광고 테이프 · D-day) / 썸네일 56 + 가게 이름 2줄 + 분야·올릴 곳·사진 수 /
 // '4/6 검사' + 막대 하나 (6단계 칸은 글 화면 머리에만). 아주 큰 글씨면 썸네일 위·글자 아래
 @MainActor private struct PostRow: View {
     @Environment(\.dynamicTypeSize) private var dts
@@ -410,18 +637,18 @@ private struct FoldHeader: View {
     var body: some View {
         let layout: AnyLayout = dts.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let d: Int? = Rules.dday(post, today: Date())
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                TapeLabel(post.info["유형"])
-                Text(verbatim: chan).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                Spacer(minLength: 8)
-                if let d = Rules.dday(post, today: Date()) { DdayBadge(n: d) }
-                ViewsBadge(post: post)
-            }
             layout {
-                thumb
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(Rules.titleOf(post)).font(.headline).lineLimit(2)
+                Thumb(post: post)
+                VStack(alignment: .leading, spacing: 4) {
+                    if post.info["유형"] != "내돈내산" || d != nil {
+                        HStack(alignment: .center, spacing: 8) {
+                            AdTape(post: post)
+                            if let d { DdayBadge(n: d) }
+                        }
+                    }
+                    Text(verbatim: Rules.nameOf(post)).font(.headline).lineLimit(2)
                     note
                 }
             }
@@ -430,34 +657,18 @@ private struct FoldHeader: View {
         .padding(.vertical, 6)
     }
 
-    private var thumb: some View {
-        let m: MediaItem? = post.media.first
-        let rel: String? = m.flatMap { $0.thumb ?? ($0.kind == "사진" ? $0.file : nil) }
-        return ZStack {
-            Theme.fill
-            if rel != nil {
-                FileImage(rel: rel, maxSide: 168)
-            } else {
-                Image(systemName: "photo").foregroundStyle(.secondary)
-            }
+    // 분야 · 올릴 곳 · 사진 수. 한 줄에 안 들어가면 두 줄로
+    private var line: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { area; ChanTag(post: post); photos }
+            VStack(alignment: .leading, spacing: 4) { HStack(spacing: 8) { area; ChanTag(post: post) }; photos }
+            VStack(alignment: .leading, spacing: 4) { area; ChanTag(post: post); photos }
         }
-        .frame(width: 56, height: 56)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityHidden(true)
+        .font(.footnote)
+        .foregroundStyle(.secondary)
     }
-
-    // '인스타 · 리뷰노트 · 발행 완료' (채널은 테이프가 아니라 회색 글자, 확정 D3)
-    private var chan: String {
-        let plat = post.info["플랫폼"]
-        let site: String = post.info["유형"] == "체험단" && !plat.isEmpty ? " · \(plat)" : ""
-        return (Rules.isReels(post) ? "인스타" : "블로그") + site + (post.url.isEmpty ? "" : " · 발행 완료")
-    }
-
-    // 「분야 · 사진 N장」 (분야가 없으면 사진 수만). 할 일 안내는 글 화면 머리에서
-    private var line: AttributedString {
-        let area = Rules.areaOf(post.info)
-        return AttributedString((area.isEmpty ? "" : area + " · ") + "사진 \(post.media.count)장")
-    }
+    private var area: some View { Text(verbatim: Rules.listArea(post)).fixedSize() }
+    private var photos: some View { Text(verbatim: "사진 \(post.media.count)장").fixedSize() }
 
     @ViewBuilder private var note: some View {
         if !post.error.isEmpty {
@@ -468,10 +679,10 @@ private struct FoldHeader: View {
         } else if post.job != nil {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini).tint(Theme.brand)
-                Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                line
             }
         } else {
-            Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            line
         }
     }
 }

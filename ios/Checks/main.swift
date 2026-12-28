@@ -879,6 +879,20 @@ check(Rules.igHas(lk), "실패: 링크를 넣은 릴스는 성과를 불러올 �
 lk.url = ""
 check(!Rules.igHas(lk), "실패: 주소가 없으면 성과 단추도 없어야 해요")
 
+// 목록 나눠 보기 (웹 inChan·listAreas·sayPost, 2026-12-28 요청)
+func lp(_ id: String, _ ch: String, _ a: String, url: String = "", at: Int? = nil) -> Post {
+    var p = post(id); p.media = []; p.draft = nil; p.url = url; p.doneAt = at; p.created = 1
+    p.info["채널"] = ch; p.info["분야"] = a; p.info["대상"] = id; p.info["유형"] = "내돈내산"; p.info["마감일"] = ""
+    return p
+}
+let ll = [lp("블1", "블로그", "맛집"), lp("인1", "인스타", "제품"), lp("둘1", "둘다", "다이빙"), lp("끝1", "블로그", "", url: "u", at: 5), lp("끝2", "블로그", "맛집", url: "u", at: 9)]
+let ld = Date()
+same(Rules.listOfTab(ll, done: false, chan: "인스타", area: "", today: ld).map { $0.id }.sorted(), ["둘1", "인1"], "목록: 둘 다 만들 글은 인스타에도")
+same(Rules.listOfTab(ll, done: false, chan: "블로그", area: "맛집", today: ld).map { $0.id }, ["블1"], "목록: 블로그 맛집")
+same(Rules.listOfTab(ll, done: true, chan: "", area: "", today: ld).map { $0.id }, ["끝2", "끝1"], "목록: 최근 발행 순")
+same(Rules.listAreas(ll, "블로그"), ["맛집", "다이빙", "기타"], "목록: 그 채널 분야만, 순서 고정")
+same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 릴스, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

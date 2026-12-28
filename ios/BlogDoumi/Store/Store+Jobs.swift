@@ -165,6 +165,22 @@ extension Store {
         if env["SHOT_RULES"] != nil {   // 3.7 rules.js 가 앱에 들어가 켜졌는지 (안 켜지면 이유가 보이게)
             show(RulesJS.ready ? "규칙 엔진 준비됨 · 웹과 같은 rules.js 로 내보내요" : "규칙 엔진 꺼짐 — \(RulesJS.lastError) · 예전 규칙으로 내보내요", 600_000)
         }
+        if let v = env["SHOT_LDEMO"] {   // 목록 나눠 보기 견본 (저장하지 않음): 'done|채널|분야' 또는 '|채널|분야'
+            let names: [(String, String, String, String)] = [("견본 OO초밥", "맛집", "인스타", "내돈내산"), ("견본 OO초밥 위례 본점", "맛집", "블로그", "내돈내산"), ("견본 OO카페", "카페·디저트", "블로그", "체험단"),
+                ("견본 스노쿨링", "다이빙", "인스타", "내돈내산"), ("견본 OO키즈카페", "아이랑 갈 곳", "블로그", "내돈내산"), ("견본 유아 식판", "육아템", "둘다", "제품리뷰")]
+            let ph: [MediaItem] = posts.first { !$0.media.isEmpty }?.media ?? []
+            for i in 0..<30 {
+                let x = names[i % names.count]
+                var p = Post(id: "ldemo\(i)", created: nowMs - (i + 1) * 5 * 86_400_000, updated: nowMs, media: ph)
+                p.info["대상"] = x.0; p.info["분야"] = x.1; p.info["채널"] = x.2; p.info["유형"] = x.3
+                if x.3 == "체험단" { p.info["플랫폼"] = "리뷰노트" }
+                if i >= 6 { p.url = "https://example.com/\(i)"; p.doneAt = p.created; if i % 2 == 0 { p.stats = Stats(); p.stats?.views = 300 + i * 41 } }
+                else if i == 2 { p.info["마감일"] = Rules.kst(nowMs + 2 * 86_400_000) }
+                posts.append(p)
+            }
+            let a = v.components(separatedBy: "|")
+            showList(done: a[0] == "done", chan: a.count > 1 ? a[1] : "", area: a.count > 2 ? a[2] : "")
+        }
         if env["SHOT_IGSETUP"] != nil { igSetupOpen = true }   // 인스타 연결 안내 창
         if env["SHOT_BIN"] != nil {   // 휴지통 견본: 마지막 글 2개를 휴지통으로 (펼침은 BinSection, 띠는 숨김)
             toBin(posts.suffix(2).map { $0.id })

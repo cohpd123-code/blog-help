@@ -9,36 +9,27 @@ import Charts
 
     var body: some View {
         let r = Rules.rhythm(store.posts, now: store.nowMs)
-        let last: [(String, String)] = r.last.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {   // 평가 V02 3단계: 블로그·릴스 나눠서
-                Text(weekLine(r)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: "마지막 블로그 \(ago(r.gapBlog)) · 릴스 \(ago(r.gapReels))").font(.footnote).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack { Text(weekLine(r)).font(.subheadline).fixedSize(); Spacer(minLength: 8); perfButton }
+                VStack(alignment: .leading, spacing: 8) { Text(weekLine(r)).font(.subheadline).fixedSize(horizontal: false, vertical: true); perfButton }
             }
             if r.warnBlog {
                 Text("블로그를 2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.warn)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if r.blog < 2 {
-                Text("블로그 주 2편이 목표예요").font(.footnote).foregroundStyle(.secondary)
-            }
-            Button { store.monthOpen = String(Rules.kst(store.nowMs).prefix(7)) } label: {
-                Label("성과 보기", systemImage: "chart.bar")
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            DisclosureGroup {
-                Text(verbatim: last.map { a, d in "\(a) \(d.dropFirst(5).replacingOccurrences(of: "-", with: "/"))" }.joined(separator: " · "))
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            } label: {
-                Text("분야별 마지막 발행일").font(.footnote.weight(.semibold)).foregroundStyle(Color.primary).frame(minHeight: 44)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
         .listRowBackground(r.warnBlog ? Theme.warn.opacity(0.10) : nil)
+    }
+
+    private var perfButton: some View {
+        Button { store.monthOpen = String(Rules.kst(store.nowMs).prefix(7)) } label: { Label("성과 보기", systemImage: "chart.bar") }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+            .frame(minHeight: 44)
     }
 
     private func weekLine(_ r: Rules.Rhythm) -> AttributedString {
@@ -53,10 +44,6 @@ import Charts
         return a
     }
 
-    private func ago(_ g: Int?) -> String {   // 웹 rhythmHtml ago
-        guard let g = g else { return "없음" }
-        return g != 0 ? "\(g)일 전" : "오늘"
-    }
 }
 
 // ---------- 성과 보기 (웹 perfPage 와 같은 내용): 최근 6개월 자동 집계 + 막대 그래프 + 분석. 계산은 rules.js perf ----------
@@ -146,6 +133,14 @@ struct Perf: Decodable {
                     }
                 } else {
                     Text("계산하지 못했어요. 앱을 다시 열어 주세요.").foregroundStyle(.secondary)
+                }
+                let last: [(String, String)] = kind != "all" ? [] : Rules.rhythm(store.posts, now: store.nowMs).last.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+                if !last.isEmpty {   // 예전엔 목록 위 카드 안 (2026-12-28 옮김)
+                    Section("분야별 마지막 발행일") {
+                        ForEach(last, id: \.0) { x in
+                            LabeledContent(x.0) { Text(verbatim: x.1.dropFirst(5).replacingOccurrences(of: "-", with: "/")).monospacedDigit() }.font(.subheadline)
+                        }
+                    }
                 }
                 let weeks = kind == "blog" ? [] : Rules.followWeeks(store.monthAll, today: Rules.kst(store.nowMs))
                 if !weeks.isEmpty { followers(weeks) }
@@ -305,23 +300,6 @@ struct Perf: Decodable {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
                 .accessibilityLabel(Text(verbatim: label))
-        }
-    }
-}
-
-// ---------- 목록 줄: 발행 7일 지났는데 조회수 없음 → '조회수 적기' / 있으면 '조회 N' ----------
-struct ViewsBadge: View {
-    let post: Post
-
-    var body: some View {
-        if Rules.needViews(post, now: Int(Date().timeIntervalSince1970 * 1000)) {
-            Text("조회수 적기")
-                .font(.caption.weight(.bold))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(Theme.warn.opacity(0.15)))
-                .foregroundStyle(Theme.warn)
-        } else if let v = post.stats?.views, v != 0 {
-            Text(verbatim: "조회 \(v)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
     }
 }

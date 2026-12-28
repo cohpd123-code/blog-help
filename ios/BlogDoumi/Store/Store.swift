@@ -14,6 +14,28 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 @MainActor final class Store: ObservableObject {
     @Published var posts: [Post] = []
     @Published var curID: String? = nil
+    // 목록 나눠 보기 (웹 lTab·lChan·lArea·lMonths). 앱을 새로 켜면 진행 중 + 전체
+    @Published private(set) var listDone = false
+    @Published private var chanSet = ""
+    @Published private var areaSet = ""
+    @Published var listMonths: [String: Bool] = [:]   // 'YYYY-MM' → 펼침 (직접 누른 달만)
+    /// 고른 채널·분야. 그 글이 모두 없어지면 저절로 전체
+    var listChan: String { chanSet.isEmpty || !posts.contains { Rules.inChan($0, chanSet) } ? "" : chanSet }
+    var listArea: String {
+        let c = listChan
+        return areaSet.isEmpty || !posts.contains { Rules.inChan($0, c) && Rules.listArea($0) == areaSet } ? "" : areaSet
+    }
+    func shownPosts() -> [Post] { Rules.listOfTab(posts, done: listDone, chan: listChan, area: listArea, today: Date()) }
+    func showList(done: Bool? = nil, chan: String? = nil, area: String? = nil) {
+        let d = done ?? listDone, c = chan ?? listChan, a = area ?? listArea
+        listDone = d; chanSet = c; areaSet = a
+    }
+    /// 방금 보던 글이 목록에 보이게: 발행했거나 채널·분야를 바꿨으면 그 탭으로, 안 맞는 고르기는 전체로 (웹 followCur)
+    private func follow(_ p: Post) {
+        listDone = !p.url.isEmpty
+        if !Rules.inChan(p, listChan) { chanSet = "" }
+        if !listArea.isEmpty, listArea != Rules.listArea(p) { areaSet = "" }
+    }
     @Published var tab: PostTab = .info
     @Published var sel: Int? = nil
     @Published var mSel: Int? = nil
@@ -196,9 +218,9 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let last = posts.first?.info ?? Info()
         let lc = defaults.string(forKey: "lastChannel") ?? ""
         var info = Info()
-        info["채널"] = !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
+        info["채널"] = !listChan.isEmpty ? listChan : !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
         info["유형"] = last["유형"].isEmpty ? "체험단" : last["유형"]
-        info["분야"] = last["분야"]
+        info["분야"] = listArea.isEmpty ? last["분야"] : listArea == "기타" ? "" : listArea   // 고른 분야로 시작 (새 글이 숨지 않게)
         info["플랫폼"] = last["플랫폼"]
         let now = nowMs
         return Post(id: Rules.uid(), created: now, updated: now, info: info)
@@ -218,6 +240,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { syncDrop(p); removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
         let target = id.flatMap { post($0) }
         if igMsg == nil { igReviewOpen = false }   // 앞 글의 '올리기 전에 확인' 창이 이 글 위에 남지 않게 (평가 V04 P0-1)
+        if target == nil, let c = curID, let p = post(c) { follow(p) }
         curID = target?.id
         if target == nil, let b = perfBack { perfBack = nil; monthOpen = b }   // 성과 보기에서 연 글을 닫으면 성과 보기로
         sel = nil
