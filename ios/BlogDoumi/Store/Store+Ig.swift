@@ -290,7 +290,7 @@ extension Store {
             if st == "error" {
                 show("\(name)릴스를 올리지 못했어요: \(s["error"] as? String ?? "")", 9000)
             } else if !done {   // 404·15분 넘음·알 수 없는 답
-                show("\(name)릴스 결과를 받지 못했어요 · 올리기 창 ④의 [올라갔는지 확인]을 눌러 주세요", 9000)
+                show("\(name)릴스 결과를 받지 못했어요 · 올리기 창 ⑤의 [올라갔는지 확인]을 눌러 주세요", 9000)
             } else if res["already"] as? Bool == true {   // 같은 캡션이 이미 올라가 있으면 서버가 다시 올리지 않음
                 show("\(name)릴스는 이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요", 6000)
             } else {

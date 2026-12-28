@@ -219,8 +219,9 @@ class Store(val app: Application) {
         if (i < 0) return null
         // 동기화 칸(판 번호·안 보낸 수정)은 늘 지금 저장된 값 그대로 (오래 걸린 작업이 예전 글로 덮어써도 되돌아가지 않게. 바꾸는 건 Sync 만)
         val old = posts[i]
-        val p1 = if (p.syncRev == old.syncRev && p.syncDirty == old.syncDirty && p.syncSig == old.syncSig) p
-            else p.copy(syncRev = old.syncRev, syncDirty = old.syncDirty, syncSig = old.syncSig)
+        val p0 = reblur(p)
+        val p1 = if (p0.syncRev == old.syncRev && p0.syncDirty == old.syncDirty && p0.syncSig == old.syncSig) p0
+            else p0.copy(syncRev = old.syncRev, syncDirty = old.syncDirty, syncSig = old.syncSig)
         val q = if (write) p1.copy(updated = now()) else p1
         posts = posts.toMutableList().also { it[i] = q }
         if (write) {
@@ -475,22 +476,47 @@ class Store(val app: Application) {
         save(p.copy(media = list, mediaChanged = p.mediaChanged || p.draft != null))
     }
 
-    /** [얼굴 흐리게]: 고른 사진의 얼굴을 모자이크한 새 파일로 바꿔 끼운다 (원본 파일은 남김) */
+    /** [얼굴 흐리게]: 고른 사진을 얼굴이 모자이크된 새 사진으로 바꿔 끼운다 (원본 파일은 남김). 같은 사진을 쓰는 다른 글(블로그·릴스 짝)도 함께 */
     fun blurFace() {
         if (blocked("blurFace")) return
         val p = cur ?: return
         val i = mSel ?: return
         val m = p.media.getOrNull(i)?.takeIf { it.kind == "사진" } ?: return
+        if (m.file.isEmpty()) { toast("이 폰에 아직 없는 사진이에요. 사진이 보인 뒤 다시 눌러 주세요", 5000); return }   // 작은 미리보기로 원본을 덮지 않게
         mSel = null
         toast("얼굴을 찾는 중…", 20000)
         scope.launch {
             val nm = try { Photo.blurFaces(app, m) } catch (e: Throwable) { null }
             if (nm == null) { toast("얼굴을 찾지 못했어요", 4000); return@launch }
-            val q = get(p.id) ?: return@launch
-            // 흐린 사진을 내 계정에도 다시 올리게 (예전 줄인 사진·썸네일을 덮어씀)
-            save(q.copy(media = q.media.map { if (it.id == m.id && it.file == m.file) nm.copy(remote = false, th = false) else it }))
-            toast("얼굴을 흐리게 했어요 · 원본 사진은 폰 갤러리에 그대로 있어요", 5000)
+            val saved = get(p.id)?.savedPhotos == true
+            toast(if (!swapPhoto(m.id, nm)) "그사이 사진이 바뀌었어요. 다시 눌러 주세요"
+                else if (saved) "얼굴을 흐리게 했어요 · 올릴 사진을 다시 저장해 주세요 (갤러리에 저장해 둔 것은 흐리기 전 사진이에요)"
+                else "얼굴을 흐리게 했어요 · 원본 사진은 폰 갤러리에 그대로 있어요", 6000)
         }
+    }
+
+    /** 흐리게 한 사진의 예전 번호 → 새 번호. 늦게 온 초안·다른 기기의 예전 글이 흐리기 전 사진을 되살리지 않게 기억한다 */
+    private var blurred: Map<String, String>
+        get() = prefs.getString("blurred", null)?.let { s -> JSONObject(s).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.orEmpty()
+        set(v) = prefs.edit().putString("blurred", JSONObject(v).toString()).apply()
+    private fun reblur(p: Post): Post = Rules.reblur(p, blurred) { id -> (posts + bin).firstNotNullOfOrNull { q -> q.media.find { it.id == id } } }
+
+    /** 그 사진을 쓰는 모든 글(휴지통도)에서 새 사진으로 바꾼다. 그 사진이 없으면 false */
+    internal fun swapPhoto(old: String, nm: Media): Boolean {
+        val uses = (posts + bin).filter { p -> p.media.any { it.id == old } }
+        if (uses.isEmpty()) return false
+        blurred = blurred + (old to nm.id)
+        for (p in uses) if (p.trashed == null) save(Rules.swapMedia(p, old, nm)) else syncUpdate(p.id) { Rules.swapMedia(it, old, nm) }?.let { sync.mark(it) }
+        return true
+    }
+
+    /** 갤러리에 저장하는 사이 얼굴을 흐리게 했으면 '저장 끝'으로 하지 않고 알린다 (p = 저장을 시작할 때의 글) */
+    private fun blurredSince(p: Post): Boolean = p.media.any { it.id in blurred }.also { if (it) toast("저장하는 동안 얼굴을 흐리게 해서, 저장된 것은 흐리기 전 모습이에요. 지우고 다시 저장해 주세요", 8000) }
+
+    /** 4.10 까지는 흐린 사진이 예전 번호를 그대로 썼다(파일 이름에만 새 번호) → 켤 때 새 번호로 옮겨 다른 기기도 받게 */
+    private fun oldBlurs() {
+        for ((id, m) in (posts + bin).flatMap { it.media }.mapNotNull { m -> Regex("media/(.+)_blur\\.jpg").matchEntire(m.file)?.let { it.groupValues[1] to m } })
+            if (id != m.id) swapPhoto(m.id, m.copy(id = id, remote = false, th = false, gone = false, noUp = false))
     }
 
     fun mdel() {
@@ -1192,6 +1218,7 @@ class Store(val app: Application) {
         scope.launch {
             try {
                 val kept = Gallery.savePhotos(app, items)
+                if (blurredSince(p)) return@launch
                 edit(p.id) { it.copy(savedPhotos = true) }
                 toast(if (kept > 0) "${kept}장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)" else "위치정보를 지웠어요", 4000)
             } catch (e: Exception) {
@@ -1250,6 +1277,7 @@ class Store(val app: Application) {
                 }
                 Gallery.saveVideo(app, f, Rules.reelFileName(p.info))
                 igKeep(f, igKeyOf(p))   // 지우지 않고 남겨 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel)
+                if (blurredSince(p)) return@launch
                 edit(p.id) { it.copy(savedPhotos = true) }
                 toast("릴스 영상을 저장했어요" + Reel.note, 6000)
             } catch (e: Exception) {
@@ -1600,14 +1628,32 @@ class Store(val app: Application) {
     fun coachOffNow() {
         coachOff = true
         prefs.edit().putString("coach", "off").apply()
+        sync.coachKeep()
         toast("따라하기를 껐어요. 목록 오른쪽 위 [?]에서 다시 볼 수 있어요", 4000)
     }
 
-    /** 따라하기 다시 보기: 기록·끄기 모두 지우고 목록에서 처음부터 */
+    /** 끈 것을 로그인한 계정에 기억한다 (웹 coachAcct). Sync.setAuth 가 로그인·연장 때마다 부른다. 돌려주는 값 = 계정에 적어야 하는지 */
+    fun coachAcct(uid: String, off: Boolean): Boolean {
+        val was = prefs.getString("coachUid", null)
+        if (was != null && was != uid) {   // 다른 계정
+            coachDone = emptySet()
+            coachOff = false
+            prefs.edit().remove("coachDone").remove("coach").apply()
+        }
+        prefs.edit().putString("coachUid", uid).apply()
+        val mine = prefs.getString("coach", null) == "off"
+        if (off && !mine) {
+            coachOff = true
+            prefs.edit().putString("coach", "off").apply()
+        }
+        return mine && !off
+    }
+
+    /** 따라하기 다시 보기: 목록에서 처음부터. 끈 기록은 그대로라 앱을 새로 켜면 다시 안 나온다 */
     fun tour() {
         coachDone = emptySet()
         coachOff = false
-        prefs.edit().remove("coachDone").remove("coach").apply()
+        prefs.edit().remove("coachDone").apply()
         shipOpen = false
         if (cur != null) open(null)
     }
@@ -1726,6 +1772,7 @@ class Store(val app: Application) {
             }
             val have = posts.map { it.id }.toSet()   // 읽는 사이 새로 만든 글(공유받기 등)은 그대로 둔다
             posts = (posts + stored.filter { it.id !in have }).sortedByDescending { it.created }
+            oldBlurs()
             loaded.complete(Unit)
             restoreScreen()
             exitReport()
@@ -1783,7 +1830,8 @@ class Store(val app: Application) {
     }
 
     internal fun syncPut(q: Post, front: Boolean = false) {
-        val p = heal(q)
+        val b = reblur(q)   // 다른 기기의 예전 글이 흐리기 전 사진을 되살리지 않게
+        val p = heal(b)
         val old = syncFind(p.id)
         val rest = posts.filter { it.id != p.id }
         bin = bin.filter { it.id != p.id }
@@ -1791,6 +1839,7 @@ class Store(val app: Application) {
         else posts = if (front) listOf(p) + rest else (rest + p).sortedByDescending { it.created }
         syncDue()
         saveNow(p)
+        if (b !== q) sync.mark(p)   // 바로잡은 글을 다른 기기에도
         val gone = old?.media.orEmpty().filter { m -> p.media.none { it.id == m.id } }
         if (gone.isNotEmpty()) { val all = posts + bin; scope.launch(disk) { runCatching { repo.deleteMediaFiles(gone, all) } } }
     }
@@ -2214,7 +2263,7 @@ class Store(val app: Application) {
                     val name = p.i("대상").let { if (it.isNotEmpty()) "'$it' " else "" }
                     val paid = (p.draft?.notice?.isNotEmpty() == true) && p.i("유형") != "쿠팡"
                     when {
-                        status == "lost" -> toast("${name}릴스 결과를 받지 못했어요 · 올리기 창 ④의 [올라갔는지 확인]을 눌러 주세요", 9000)
+                        status == "lost" -> toast("${name}릴스 결과를 받지 못했어요 · 올리기 창 ⑤의 [올라갔는지 확인]을 눌러 주세요", 9000)
                         status != "done" -> toast("${name}릴스를 올리지 못했어요: ${s.str("error")}", 9000)
                         r?.bool("already") == true -> toast("${name}릴스는 이미 올라가 있어서 다시 올리지 않았어요 · 게시 완료로 표시했어요", 6000)
                         else -> toast("@${r?.str("username").orEmpty()}에 ${name}릴스를 올렸어요${if (paid) " · 인스타 앱에서 유료 파트너십 레이블을 켜 주세요" else ""}", 9000)

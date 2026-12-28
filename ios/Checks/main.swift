@@ -709,6 +709,17 @@ if let sy = expTop["sync"] as? [String: Any], let cases = sy["cases"] as? [[Stri
 } else {
     fails.append("실패: expected.json 에 sync.cases 가 없어요 (tools\\golden.bat 다시 실행)")
 }
+// ---------- 릴스 명암 펴기 golden: 웹 rules.js 의 toneOf 와 Aim.tone 이 같은 값 (2026-12-28) ----------
+if let ts = expTop["tone"] as? [[String: Any]], !ts.isEmpty {
+    for t in ts {
+        let name: String = t["name"] as? String ?? "", px: [UInt8] = (t["px"] as? [NSNumber] ?? []).map { $0.uint8Value }
+        let got: [Double]? = Aim.tone(px, video: t["video"] as? Bool ?? false), want: [Double]? = (t["want"] as? [NSNumber])?.map { $0.doubleValue }
+        check(got == nil ? want == nil : (want != nil && zip(got!, want!).allSatisfy { abs($0 - $1) < 1e-9 }), "실패: tone \(name) 이 웹과 달라요")
+    }
+} else {
+    fails.append("실패: expected.json 에 tone 이 없어요 (tools\\golden.bat 다시 실행)")
+}
+
 // ---------- 릴스 주인공 따라가기 golden: 웹 rules.js 의 aimCols·aimAt·aimPath 와 Core/Aim.swift 가 같은 값 (2026-12-20) ----------
 func dnum(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
 func near(_ a: Double?, _ b: Double?) -> Bool { a == nil ? b == nil : (b != nil && abs(a! - b!) < 1e-9) }
@@ -833,6 +844,29 @@ same(Rules.followWeeks(["2026-12": ["followersr": "100", "followersza": "110"], 
 let vmd = Draft(title: "세부 스노쿨링 솔직후기", hashtags: ["#세부", "#스노쿨링!", "#a_b", "#세부", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"])
 same(Rules.videoMeta(vmd, cap: ""), Rules.VideoMeta(title: "세부 스노쿨링 솔직후기", info: "세부 스노쿨링 솔직후기", tags: "세부, 스노쿨링, ab, 1, 2, 3, 4, 5, 6, 7"), "videoMeta 태그")
 same(Rules.videoMeta(vmd, cap: "거북이").info, "거북이", "videoMeta 정보 = 사진 설명")
+
+// 얼굴 흐리게 = 새 번호의 사진으로 바꿔 끼우기 (평가 V05 P0-3): 초안들도 새 번호를 가리키고, 흐리기 전 사진을 가진 기기는 새로 받는다
+var bp = post("blur")
+bp.media = [MediaItem(id: "m1", name: "a.jpg", kind: "사진", t: "", file: "media/m1.jpg", thumb: "thumbs/m1.jpg"), MediaItem(id: "m2", name: "b.jpg", kind: "사진", t: "", file: "media/m2.jpg", thumb: nil)]
+bp.draft = Draft(title: "t", media: [DraftMedia(file: "m2", kind: "사진"), DraftMedia(file: "m1", kind: "사진")])
+bp.prevDraft = Draft(title: "예전", media: [DraftMedia(file: "m1", kind: "사진")])
+var blurred = MediaItem(id: "m9", name: "a.jpg", kind: "사진", t: "", file: "media/m9.jpg", thumb: nil)
+Rules.swapMedia(&bp, "m1", blurred)
+same(bp.media.map { $0.id }, ["m9", "m2"], "swapMedia 사진")
+same(bp.draft?.media.map { $0.file } ?? [], ["m2", "m9"], "swapMedia 초안")
+same(bp.prevDraft?.media.map { $0.file } ?? [], ["m9"], "swapMedia 되돌리기 초안")
+// 늦게 온 초안·다른 기기의 예전 글도 흐린 사진으로 (두 번 흐리게 한 것까지)
+var late = bp
+late.draft = Draft(title: "늦게 온 초안", media: [DraftMedia(file: "m1", kind: "사진")])
+let blurMap = ["m1": "m8", "m8": "m9"]
+same(Rules.reblur(late, blurMap) { _ in nil }.draft?.media.map { $0.file } ?? [], ["m9"], "reblur 늦게 온 초안")
+var oldPost = post("other")
+oldPost.media = [MediaItem(id: "m1", name: "a.jpg", kind: "사진", t: "", file: "", thumb: nil)]
+let kept = blurred
+same(Rules.reblur(oldPost, blurMap) { $0 == "m9" ? kept : nil }.media.map { $0.id }, ["m9"], "reblur 다른 기기의 예전 글")
+same(Rules.reblur(oldPost, blurMap) { _ in nil }, oldPost, "reblur 흐린 사진이 없으면 그대로")
+blurred.file = ""; blurred.remote = true
+check(blurred.needFetch, "실패: 흐린 사진은 다른 기기가 새로 받아야 해요")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

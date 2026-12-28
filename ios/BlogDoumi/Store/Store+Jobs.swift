@@ -68,6 +68,7 @@ extension Store {
             }
             if ok { UserDefaults.standard.set(true, forKey: "fieldsV2") }
         }
+        oldBlurs()
         syncBoot()   // 동기화 로그인 표 읽기 (네트워크 안 씀)
         #if DEBUG
         if shot() { return }

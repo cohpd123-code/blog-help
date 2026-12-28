@@ -241,6 +241,14 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
         ).takeIf { UID.matches(it.uid) }
     }
 
+    /** 따라하기를 껐다고 계정에 적기 (웹 coachKeep). 못 적으면 다음 로그인 연장 때 다시 */
+    fun coachKeep() {
+        if (auth == null) return
+        scope.launch {
+            try { sbJson("/auth/v1/user", "PUT", JSONObject().put("data", JSONObject().put("coach", "off"))) } catch (e: SyncErr) { }
+        }
+    }
+
     private fun setAuth(j: JSONObject?) {
         val a = j?.let { authOf(it, auth) }
         if (a?.uid != auth?.uid) {   // 로그아웃·다른 계정: 돌던 맞추기가 예전 계정 글·사진을 새 표로 올리지 않게 멈춘다
@@ -257,6 +265,7 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
             // 키 저장소가 고장 나면 저장하지 않고 이번 실행 동안만 (평문으로 남기지 않음)
             secret.put("sbAuth", JSONObject().put("access_token", a.access).put("refresh_token", a.refresh).put("expires_at", a.exp)
                 .put("uid", a.uid).put("email", a.email).put("url", a.url).toString())
+            j.obj("user")?.let { if (s.coachAcct(a.uid, it.obj("user_metadata")?.str("coach") == "off")) coachKeep() }
             sb?.let { prefs.edit().putString("sbKey", it.key).apply() }   // 공개 키 (비밀 아님). 서버보다 먼저 표를 새로 받을 때
         }
         signedIn = a != null
@@ -680,7 +689,10 @@ class Sync(private val s: Store, private val scope: CoroutineScope) {
     }
 
     private suspend fun pushOne(id: String, uid: String) {
-        upMedia(id, uid)   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
+        do {   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게. 올리는 사이에 사진이 바뀌면(얼굴 흐리게) 그것까지
+            val ids = s.syncFind(id)?.media?.map { it.id }
+            upMedia(id, uid)
+        } while (s.syncFind(id)?.media?.map { it.id } != ids)
         val p = s.syncFind(id) ?: return
         if (!p.syncDirty) return
         val pj = Json.postToJson(p)

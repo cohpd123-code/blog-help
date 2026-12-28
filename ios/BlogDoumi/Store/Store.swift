@@ -130,6 +130,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         saveTasks[id]?.cancel()
         saveTasks[id] = nil
         guard let i = posts.firstIndex(where: { $0.id == id }) else { return }
+        posts[i] = reblur(posts[i])   // 늦게 온 초안이 흐리기 전 사진 번호를 되살리지 않게
         posts[i].updated = nowMs
         syncMark(&posts[i])   // 기기 간 동기화: 내용이 바뀌었으면 3초 뒤 내 계정으로 (Store+Sync.swift)
         do { try Disk.write(posts[i]) } catch { show("기기 저장 공간이 부족해요. 끝난 글을 지워 주세요", 5000) }
@@ -666,7 +667,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             self.show(r.kept > 0 ? "\(r.kept)장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)" : "위치정보를 지웠어요", 4000)
             do {
                 try await Saver.toPhotos(r.urls)
-                self.edit(id) { $0.savedPhotos = true }
+                if !self.blurredSince(p.media.map { $0.id }) { self.edit(id) { $0.savedPhotos = true } }
             } catch {
                 self.failStep("photo", "사진 저장이 막혔어요. 다시 눌러 주세요")
             }
@@ -750,6 +751,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         }
         do {
             try await Saver.toPhotos([url])
+            if blurredSince(d.media.map { $0.file }) { return }
             edit(id) { $0.savedPhotos = true }
             show("릴스 영상을 저장했어요", 6000)
         } catch {
@@ -800,9 +802,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     // ---------- 따라하기 (§5.11) ----------
     func tour() {
         coachDone = []
-        coachOff = false
+        coachOff = false   // 끈 기록은 그대로라 앱을 새로 켜면 다시 안 나온다
         defaults.removeObject(forKey: "coachDone")
-        defaults.removeObject(forKey: "coach")
         if curID != nil { back() }
     }
 
@@ -815,6 +816,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     func coachOffNow() {
         coachOff = true
         defaults.set("off", forKey: "coach")
+        coachKeep()
         show("따라하기를 껐어요. 목록 오른쪽 위 [?]에서 다시 볼 수 있어요", 4000)
     }
 

@@ -44,6 +44,7 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
     var src by remember { mutableStateOf<Bitmap?>(null) }
     var isVideo by remember { mutableStateOf(false) }
     var cx by remember { mutableStateOf<Float?>(null) }
+    var tone by remember { mutableStateOf<DoubleArray?>(null) }
     val key = store.playKey
     val startKey = remember(p.id, d, p.media) { key }                        // 처음 그릴 때·초안이 바뀔 때는 재생하지 않음
 
@@ -54,7 +55,7 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
             val bmp = (if (m?.kind == "영상" && m.file.isNotEmpty() && b != null && (b.start ?: 0.0) > 0.0)   // 영상은 고른 시작 지점 그림
                 withContext(Dispatchers.IO) { Reel.startFrame(java.io.File(ctx.filesDir, m.file).path, b, m.off) } else null)
                 ?: m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, 1440) }   // 다른 기기 사진은 썸네일로
-            scene = i; t = 0f; src = bmp; cx = Reel.aimSee(bmp, Reel.aimX(d.blocks.getOrNull(i))); isVideo = m?.kind == "영상" && m.file.isNotEmpty()
+            scene = i; t = 0f; src = bmp; cx = Reel.aimSee(bmp, Reel.aimX(d.blocks.getOrNull(i))); isVideo = m?.kind == "영상" && m.file.isNotEmpty(); tone = Reel.toneSee(bmp, isVideo)
         }
         show(0)
         if (key == startKey) return@LaunchedEffect
@@ -94,7 +95,7 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
             val nc = c.nativeCanvas
             nc.save()
             nc.scale(k, k)
-            Reel.frame(nc, d, scene, src, t, sec, isVideo, cx)
+            Reel.frame(nc, d, scene, src, t, sec, isVideo, cx, tone)
             nc.restore()
         }
     }

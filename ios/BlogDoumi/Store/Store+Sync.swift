@@ -183,7 +183,33 @@ extension Store {
         if cloud.auth?.user.id != id { stopSync() }   // 계정이 바뀜: 예전 계정으로 돌던 맞추기를 멈춤
         cloud.auth = a
         if let d = try? JSONEncoder().encode(a) { Keychain.write("sbAuth", String(decoding: d, as: UTF8.self)) }
+        if let u = u { coachAcct(id, off: (u["user_metadata"] as? [String: Any])?["coach"] as? String == "off") }
         return true
+    }
+
+    /// 따라하기를 끈 것을 로그인한 계정에 기억한다 (웹 coachAcct). 로그인·연장 때마다 부른다
+    private func coachAcct(_ uid: String, off: Bool) {
+        let ud = UserDefaults.standard
+        if let was = ud.string(forKey: "coachUid"), was != uid {   // 다른 계정
+            coachDone = []
+            coachOff = false
+            ud.removeObject(forKey: "coachDone")
+            ud.removeObject(forKey: "coach")
+        }
+        ud.set(uid, forKey: "coachUid")
+        let mine: Bool = ud.string(forKey: "coach") == "off"
+        if off && !mine {
+            coachOff = true
+            ud.set("off", forKey: "coach")
+        } else if mine && !off {
+            coachKeep()
+        }
+    }
+
+    /// 따라하기를 껐다고 계정에 적기 (웹 coachKeep). 못 적으면 다음 로그인 연장 때 다시
+    func coachKeep() {
+        guard !shooting, cloud.auth != nil else { return }
+        Task { _ = try? await sb("/auth/v1/user", method: "PUT", json: ["data": ["coach": "off"]] as [String: Any]) }
     }
 
     /// 이 기기에서만 로그아웃 상태로 (글은 그대로)
@@ -587,7 +613,9 @@ extension Store {
 
     /// 받은 글·동기화 표시만 바뀐 글을 그대로 저장 (updated 를 바꾸지 않음 — 웹 putLocal). 휴지통 글(trashed)은 휴지통으로
     func putLocal(_ q: Post) {
-        let p: Post = heal(q, among: posts + bin) ?? q   // 원본 없이 받은 글도 이 폰의 같은 사진·영상 파일을 쓰게
+        let b = reblur(q)   // 다른 기기의 예전 글이 흐리기 전 사진을 되살리지 않게
+        var p: Post = heal(b, among: posts + bin) ?? b
+        if b != q { syncMark(&p) }   // 바로잡은 글을 다른 기기에도 · 원본 없이 받은 글도 이 폰의 같은 사진·영상 파일을 쓰게
         if p.trashed == nil {
             if let i = posts.firstIndex(where: { $0.id == p.id }) {
                 posts[i] = p
@@ -705,7 +733,11 @@ extension Store {
     }
 
     private func pushOne(_ id: String, _ uid: String) async throws {
-        try await upMedia(id, uid)   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게
+        while true {   // 사진 먼저: 다른 기기가 글을 받았을 때 사진이 이미 있게. 올리는 사이에 사진이 바뀌면(얼굴 흐리게) 그것까지
+            let ids = find(id)?.media.map { $0.id }
+            try await upMedia(id, uid)
+            if find(id)?.media.map({ $0.id }) == ids { break }
+        }
         guard let p = find(id) else { return }
         guard let sig = Store.sigOf(p), let data = RulesJS.raw("syncData", [p]) else { throw bad("규칙 엔진이 꺼져 있어 맞추지 못했어요") }
         let body = "{\"p_id\":\(Supa.quote(id)),\"p_data\":\(data),\"p_updated\":\(p.updated),\"p_deleted\":false,\"p_base_rev\":\(p.syncRev ?? 0)}"

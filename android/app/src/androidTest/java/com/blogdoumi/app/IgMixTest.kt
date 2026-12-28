@@ -79,7 +79,7 @@ class IgMixTest {
         }
     }
 
-    /** 얼굴 흐리게 = 사진 id 는 그대로, 파일만 바뀜 → 흐리기 전 영상은 올리지도 다시 쓰지도 않는다. 사본 표시(vr)만 바뀐 것은 괜찮다 */
+    /** 얼굴 흐리게 = 사진 파일이 바뀜 → 흐리기 전 영상은 올리지도 다시 쓰지도 않는다. 사본 표시(vr)만 바뀐 것은 괜찮다 */
     @Test fun blurredPhotoNeedsNewVideo() {
         ui { store.open("igA"); store.igReview() }
         until(90, "영상 만들기 끝") { store.reelProgress == null }
@@ -101,6 +101,19 @@ class IgMixTest {
             until(90, "다시 만들기 끝") { store.reelProgress == null }
             ui { assertNotNull(store.igVideo) }
         } finally { pic2.delete() }
+    }
+
+    /** 평가 V05 P0-3: 흐린 사진은 새 번호로, 같은 사진을 쓰는 짝 글(블로그·릴스)까지. 뒤늦게 온 예전 글(다른 기기)도 흐린 사진으로 */
+    @Test fun blurGoesToEveryPostWithThatPhoto() = ui {
+        val shared = list.value.first { it.id == "igA" }.media[0]
+        list.value = list.value.map { if (it.id == "igB") it.copy(media = listOf(shared), draft = it.draft!!.copy(media = listOf(DMedia("migA", "사진")))) else it }
+        val nm = shared.copy(id = "migNew", file = "media/igmix_none.jpg")
+        val before = list.value.first { it.id == "igB" }
+        assertTrue(store.swapPhoto("migA", nm))
+        for (id in listOf("igA", "igB")) list.value.first { it.id == id }.let { assertTrue(it.media[0].id == "migNew" && it.draft!!.media[0].file == "migNew") }
+        store.syncPut(before)
+        for (id in listOf("igA", "igB")) list.value.first { it.id == id }.let { assertTrue(it.media[0].id == "migNew" && it.draft!!.media[0].file == "migNew") }
+        for (id in listOf("igA", "igB")) File(ins.targetContext.filesDir, "posts/$id.json").delete()
     }
 
     /** P0-4: 성과 보기를 열어 둔 사이 다른 기기의 숫자가 와도, 고친 칸만 저장 */

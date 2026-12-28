@@ -76,6 +76,24 @@ object Rules {
     fun needPhotos(p: Post): Int = maxOf(0, num(p.info["최소사진수"]) - p.media.size)
     fun isEmpty(p: Post): Boolean = p.media.isEmpty() && p.draft == null && p.i("대상").isEmpty() && feeling(p).isEmpty()
 
+    /** 사진 한 장(old)을 새 사진으로 바꿔 끼운다. 초안들도 사진을 id 로 가리키므로 함께 바꾼다 (얼굴 흐리게, 평가 V05 P0-3). 갤러리에 저장한 사진은 예전 것이므로 '사진 저장'도 다시 */
+    fun swapMedia(p: Post, old: String, new: Media): Post {
+        fun fix(d: Draft?) = d?.copy(media = d.media.map { if (it.file == old) it.copy(file = new.id) else it })
+        return p.copy(media = p.media.map { if (it.id == old) new else it }.distinctBy { it.id }, draft = fix(p.draft), prevDraft = fix(p.prevDraft), savedPhotos = false)
+    }
+
+    /** 흐리기 전 사진 번호가 남은 글(늦게 온 초안, 다른 기기의 예전 글)을 흐린 사진으로. blurred = 예전 번호 → 새 번호. 바뀐 게 없으면 같은 객체 */
+    fun reblur(p: Post, blurred: Map<String, String>, find: (String) -> Media?): Post {
+        if (blurred.isEmpty()) return p
+        var q = p
+        for (old in (p.media.map { it.id } + listOfNotNull(p.draft, p.prevDraft).flatMap { d -> d.media.map { it.file } }).distinct()) {
+            var id = blurred[old] ?: continue
+            while (true) id = blurred[id] ?: break   // 흐린 사진을 또 흐리게 한 것
+            q = swapMedia(q, old, q.media.find { it.id == id } ?: find(id) ?: continue)
+        }
+        return q
+    }
+
     /** 초안에 실제로 들어간 사진 (글 순서) */
     fun usedMedia(d: Draft): List<DMedia> = d.blocks.mapNotNull { b -> b.media?.takeIf { it != 0 }?.let { d.media.getOrNull(it - 1) } }
 

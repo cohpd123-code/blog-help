@@ -37,6 +37,22 @@ class RulesTest {
             media = (1..media).map { Media("m$it", "IMG_$it.jpg", "사진", "2026:12:18 10:00:0$it", "media/m$it.jpg", null) },
             draft = draft, warns = warns, url = url, copied = copied, job = job)
 
+    /** 얼굴 흐리게 = 새 번호의 사진으로 (평가 V05 P0-3): 초안들도 새 번호를 가리키고, 그 사진이 없는 글은 그대로 */
+    @Test fun swapMediaMovesDraftsToo() {
+        val d = Draft(title = "t", blocks = listOf(Block(2, "글")), media = listOf(DMedia("m2", "사진"), DMedia("m1", "사진")))
+        val p = post(media = 2, draft = d).copy(prevDraft = d.copy(title = "예전", media = listOf(DMedia("m1", "사진"))))
+        val q = Rules.swapMedia(p, "m1", p.media[0].copy(id = "m9", file = "media/m9_blur.jpg"))
+        assertEquals(listOf("m9", "m2"), q.media.map { it.id })
+        assertEquals(listOf("m2", "m9"), q.draft!!.media.map { it.file })
+        assertEquals(listOf("m9"), q.prevDraft!!.media.map { it.file })
+        assertEquals("m9", Rules.usedMedia(q.draft!!).single().file)
+        // 늦게 온 초안·다른 기기의 예전 글도 흐린 사진으로 (두 번 흐리게 한 것까지). 바꿀 게 없으면 같은 객체
+        val map = mapOf("m1" to "m8", "m8" to "m9")
+        assertEquals(listOf("m2", "m9"), Rules.reblur(q.copy(draft = d), map) { null }.draft!!.media.map { it.file })
+        assertEquals(listOf("m9", "m2"), Rules.reblur(p, map) { id -> q.media.find { it.id == id } }.media.map { it.id })
+        assertTrue(Rules.reblur(q, map) { null } === q && Rules.reblur(p, map) { null } === p)
+    }
+
     // ---------- 공통 정답 견본 (9.1) ----------
     // 3.7: exportText·exportCaption·pieces·categoryOf·rhythm·monthly·portfolio·resultReport 는 앱이 rules.js 로 돌린다.
     // 그 정답 비교는 가상 폰 시험 RulesJsTest(다리 golden), 여기서는 rules.js 판 확인과 결과 해석만 본다. 예전 Kotlin 은 얼려서 비교하지 않음
@@ -119,7 +135,7 @@ class RulesTest {
     @Test fun goldenBundlesAllChecked() {   // 정답 묶음이 늘면 여기서 알림 (13개 + rulesSha + sync. JS 로 옮긴 8개와 sync 는 RulesJsTest 가 비교)
         val names = expected.keys().asSequence().toSet()
         assertEquals(setOf("exportText", "pieces", "exportCaption", "categoryOf", "wrapText", "questions", "feeling",
-            "attachList", "rhythm", "monthly", "portfolio", "resultReport", "numParts", "rulesSha", "sync", "aim"), names)
+            "attachList", "rhythm", "monthly", "portfolio", "resultReport", "numParts", "rulesSha", "sync", "aim", "tone"), names)
     }
 
     @Test fun needViewsAndInfoFor() {

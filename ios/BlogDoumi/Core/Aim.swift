@@ -21,6 +21,27 @@ enum Aim {
         return cols
     }
 
+    /// 명암 펴기 (웹 rules.js toneOf 와 같게, golden tone): px = RGBA → [b, g], 화소마다 (x - b) × g. 이미 또렷하면 nil
+    static func tone(_ px: [UInt8], video: Bool) -> [Double]? {
+        let n: Int = px.count / 4
+        if n == 0 { return nil }
+        var lo = [Int](repeating: 0, count: 256), hi = lo
+        for i in stride(from: 0, to: n * 4, by: 4) {
+            let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+            lo[(r * 77 + g * 150 + b * 29) >> 8] += 1
+            hi[max(r, max(g, b))] += 1
+        }
+        func at(_ h: [Int], _ q: Double) -> Double {
+            var s = 0
+            for v in 0..<256 { s += h[v]; if Double(s) >= q * Double(n) { return Double(v) } }
+            return 255
+        }
+        let b: Double = min(at(lo, 0.02), 46) * 0.7
+        let w: Double = 255 - (255 - max(at(hi, 0.99), 185)) * 0.7
+        let g: Double = min(video ? 1.25 : 1.35, 255 / (w - b))
+        return g >= 1.03 ? [b, g] : nil
+    }
+
     /// 화면 폭(원본의 frac)만한 창 중 가장 튀는 곳의 무게중심 0~1. 고르게 퍼진 풍경이면 nil
     /// AI 가 본 주인공 위치(near) ± 이만큼만 화면이 보정 (웹 AIM_NEAR)
     static let nearBy: Double = 0.08

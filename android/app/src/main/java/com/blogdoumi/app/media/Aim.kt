@@ -70,4 +70,19 @@ object Aim {
         return a + ((xs.getOrNull(j + 1) ?: a) - a) * min(1f, f - j)
     }
 
+    /** 명암 펴기 (웹 rules.js toneOf 와 같게, golden tone): px = ARGB → [b, g], 화소마다 (x - b) × g. 이미 또렷하면 null */
+    fun tone(px: IntArray, video: Boolean): DoubleArray? {
+        val n = px.size
+        if (n == 0) return null
+        val lo = IntArray(256); val hi = IntArray(256)
+        for (v in px) {
+            val r = (v shr 16) and 255; val g = (v shr 8) and 255; val b = v and 255
+            lo[(r * 77 + g * 150 + b * 29) shr 8]++; hi[max(r, max(g, b))]++
+        }
+        fun at(h: IntArray, q: Double): Int { var s = 0; for (v in 0..255) { s += h[v]; if (s >= q * n) return v }; return 255 }
+        val b = min(at(lo, 0.02), 46) * 0.7
+        val w = 255 - (255 - max(at(hi, 0.99), 185)) * 0.7
+        val g = min(if (video) 1.25 else 1.35, 255 / (w - b))
+        return if (g >= 1.03) doubleArrayOf(b, g) else null
+    }
 }

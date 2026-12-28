@@ -63,7 +63,8 @@ object Photo {
 
     /**
      * 사진 속 얼굴을 찾아 그 자리를 모자이크로 덮은 새 JPG 를 만든다 (원본 파일은 그대로 둠).
-     * 돌려줌 = 같은 id 에 새 파일·썸네일을 가리키는 Media (초안이 사진 id 로 가리키므로 id 는 유지). 얼굴이 없으면 null.
+     * 돌려줌 = 새 id 의 새 사진 (id 가 같으면 흐리기 전 사진을 이미 받은 다른 기기가 다시 받지 않는다, 평가 V05 P0-3).
+     * 글과 초안에는 Rules.swapMedia 로 바꿔 끼운다. 얼굴이 없으면 null.
      */
     suspend fun blurFaces(ctx: Context, m: Media): Media? = withContext(Dispatchers.Default) {
         val img = decode(Images.jpeg(ctx, m, 2400, 95))
@@ -103,7 +104,7 @@ object Photo {
             val f = File(ctx.filesDir, rel)
             f.parentFile?.mkdirs()
             f.writeBytes(jpg(img, 92))
-            val nm = m.copy(file = rel, thumb = null)
+            val nm = m.copy(id = id, file = rel, thumb = null, remote = false, th = false, gone = false, noUp = false)
             val thumb = "thumbs/${id}_blur.jpg"
             File(ctx.filesDir, thumb).apply { parentFile?.mkdirs() }.writeBytes(Images.jpeg(ctx, nm, 360, 72))
             nm.copy(thumb = thumb)

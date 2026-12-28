@@ -291,6 +291,36 @@ enum Rules {
         return out
     }
 
+    /// 사진 한 장(old)을 새 사진으로 바꿔 끼운다. 초안들도 사진을 id 로 가리키므로 함께 바꾼다 (얼굴 흐리게, 안드로이드 Rules.swapMedia 와 같게)
+    static func swapMedia(_ p: inout Post, _ old: String, _ new: MediaItem) {
+        if let i = p.media.firstIndex(where: { $0.id == old }) {
+            if p.media.contains(where: { $0.id == new.id }) { p.media.remove(at: i) } else { p.media[i] = new }
+        }
+        p.savedPhotos = false   // 갤러리에 저장한 사진은 예전 것
+        func fix(_ d: Draft?) -> Draft? {
+            guard var d = d else { return nil }
+            for k in d.media.indices where d.media[k].file == old { d.media[k].file = new.id }
+            return d
+        }
+        p.draft = fix(p.draft)
+        p.prevDraft = fix(p.prevDraft)
+    }
+
+    /// 흐리기 전 사진 번호가 남은 글(늦게 온 초안, 다른 기기의 예전 글)을 흐린 사진으로. blurred = 예전 번호 → 새 번호 (안드로이드 Rules.reblur 와 같게)
+    static func reblur(_ p: Post, _ blurred: [String: String], find: (String) -> MediaItem?) -> Post {
+        if blurred.isEmpty { return p }
+        var q = p
+        var ids: [String] = p.media.map { $0.id }
+        for d in [p.draft, p.prevDraft] { ids += (d?.media ?? []).map { $0.file } }
+        for old in Set(ids) {
+            guard var id = blurred[old] else { continue }
+            while let next = blurred[id] { id = next }   // 흐린 사진을 또 흐리게 한 것
+            guard let nm = q.media.first(where: { $0.id == id }) ?? find(id) else { continue }
+            swapMedia(&q, old, nm)
+        }
+        return q
+    }
+
     static let VID_MAX = 60.0   // 영상 사본 최대 길이 초 (웹 sync.js VID_MAX, 영상공유설계안_V01)
 
     /// 60초 넘는 영상 사본: 초안 장면들이 이 영상에서 쓰는 시작점 중 가장 이른 것 1초 앞부터 자른다 (없으면 처음부터, 웹 vidFrom)

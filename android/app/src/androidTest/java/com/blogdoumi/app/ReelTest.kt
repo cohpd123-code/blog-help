@@ -65,6 +65,19 @@ class ReelTest {
     }
 
     /** t 초 프레임의 평균 밝기 (0~255) */
+    /** 명암 펴기 (2026-12-28): 그림 화소가 (x - b) × g, 값이 없으면 그대로 */
+    @Test fun toneStretchesPicture() {
+        val src = Bitmap.createBitmap(90, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(150, 150, 150)) }
+        val p = post(Media(id = "m", name = "a.jpg", kind = "사진", t = "", file = "", thumb = ""), "사진")
+        fun px(tone: DoubleArray?): Int {
+            val b = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+            Reel.frame(android.graphics.Canvas(b), p.draft!!, 0, src, 1f, 2f, false, null, tone)
+            return android.graphics.Color.red(b.getPixel(20, 1200))
+        }
+        org.junit.Assert.assertEquals(150, px(null))
+        org.junit.Assert.assertEquals(162.0, px(doubleArrayOf(20.0, 1.25)).toDouble(), 2.0)
+    }
+
     private fun brightness(f: File, us: Long): Double {
         val r = MediaMetadataRetriever()
         try {

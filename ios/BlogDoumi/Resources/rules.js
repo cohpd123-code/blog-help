@@ -313,6 +313,17 @@ function aimPath(xs, r = 3) {   // 영상: 0.2초마다 잡은 위치를 잇는�
   return v;
 }
 
+// ---------- 릴스 명암 펴기 (사용자 2026-12-28 '영상 퀄리티 높여 줘') ----------
+// 뿌옇거나 어두운 장면을 또렷하게: 가장 어두운 곳을 검정 쪽으로, 가장 밝은 곳을 흰색 쪽으로 70%만 당긴다. 색조는 건드리지 않는다 (음식·화장품 색이 달라 보이지 않게).
+// px = aimSee 와 같은 가로 64칸 RGBA. 돌려주는 [b, g] → 화소마다 (x - b) × g. 이미 또렷하면 null. 영상은 첫 그림으로 정해 끝까지 같은 값(깜빡임 없음)이라 더 약하게
+function toneOf(px, video) {
+  const n = px.length >> 2, lo = new Array(256).fill(0), hi = new Array(256).fill(0);
+  for (let i = 0; i < n * 4; i += 4) { lo[(px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8]++; hi[Math.max(px[i], px[i + 1], px[i + 2])]++; }
+  const at = (h, q) => { let s = 0; for (let v = 0; v < 256; v++) { s += h[v]; if (s >= q * n) return v; } return 255; };
+  const b = Math.min(at(lo, .02), 46) * .7, w = 255 - (255 - Math.max(at(hi, .99), 185)) * .7, g = Math.min(video ? 1.25 : 1.35, 255 / (w - b));
+  return n && g >= 1.03 ? [b, g] : null;
+}
+
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------
 // 달별 숫자(monthly) 계정 동기화 (평가 V02 3단계, 수파베이스 push_kv 와 같은 규칙): 'YYYY-MM' 달 → {칸: 숫자 글자}. 합칠 때는 over 의 칸이 이김
 function monthlyClean(m) {
@@ -342,6 +353,6 @@ function followWeeks(all, today, n) {   // 토~금 한 주(인스타 12주 챌�
   }
   return out.reverse().slice(0, n || 12);
 }
-const RULES = { followKey, followWeeks, exportText, videoMeta, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath,
+const RULES = { followKey, followWeeks, exportText, videoMeta, monthlyClean, monthlyMerge, exportCaption, categoryOf, resultReport, portfolio, rhythm, monthly, perf, syncData, syncSig, syncMerge, syncConflict, aimCols, aimAt, aimPath, toneOf,
   pieces: d => pieces(d).map(c => ({ ...c, name: pieceName(c) })) };
 function rulesCall(name, json) { return JSON.stringify(RULES[name](...JSON.parse(json))); }

@@ -64,9 +64,10 @@ object Reel {
     }
 
     /** 장면 i, 장면 시작 후 t초 한 프레임 (720×1280 좌표). 순서: 배경 → 사진/영상 → 커버 → 자막 → [광고] 배지(맨 위) */
-    fun frame(c: Canvas, d: Draft, i: Int, src: Bitmap?, t: Float, sec: Float, isVideo: Boolean, cx: Float? = null) {
+    fun frame(c: Canvas, d: Draft, i: Int, src: Bitmap?, t: Float, sec: Float, isVideo: Boolean, cx: Float? = null, tone: DoubleArray? = null) {
         c.drawColor(INK)
-        if (i == d.blocks.size) return card(c, d, src, t, cx ?: 0.5f)                         // 마지막 정보 카드 (i = 장면 수)
+        val pic = picPaint(tone)
+        if (i == d.blocks.size) return card(c, d, src, t, cx ?: 0.5f, pic)                         // 마지막 정보 카드 (i = 장면 수)
         // 릴스화면개선안_V01: 1.8배 디테일 컷은 뺐다. 릴스첫게시_점검보고_V01 (2026-12-20, 웹 reelFrame): 가로·정사각 사진과 메뉴판처럼
         // 끝까지 읽어야 하는 장면(whole)은 화면을 꽉 채우고 끝에서 끝까지 천천히 훑는다(pan). 가로 2.2배 넘는 파노라마만 전체 보기 + 흐린 배경(fit)
         val fit = pano(src)
@@ -84,23 +85,23 @@ object Reel {
                 val dh = sh * s
                 val drift = if (isVideo) 0f else (if (i % 2 == 1) -1 else 1) * (k - 0.5f) * 0.06f * W
                 val x = min(0f, max(W - dw, W / 2 - aim * dw + drift))
-                c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+                c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), pic)
             } else if (pan && !isVideo) {   // 주인공이 없는 가로 사진(풍경)·메뉴판만 끝에서 끝까지 훑음. 가로 영상은 이미 움직이니 가운데 고정
                 val s = max(W / sw, H / sh) * punch
                 val e = k * k * (3 - 2 * k)                                       // 처음·끝은 천천히
                 val q = if (i % 2 == 1) 1 - e else e                               // 장면마다 방향을 번갈아
                 val x = -(sw * s - W) * q
                 val y = -(sh * s - H) * q
-                c.drawBitmap(src, null, RectF(x, y, x + sw * s, y + sh * s), Paint(Paint.FILTER_BITMAP_FLAG))
+                c.drawBitmap(src, null, RectF(x, y, x + sw * s, y + sh * s), pic)
             } else if (fit) {
                 val bg = max(W / sw, H / sh) * 1.1f
                 c.drawBitmap(blur(src, bg), null, RectF((W - sw * bg) / 2, (H - sh * bg) / 2, (W + sw * bg) / 2, (H + sh * bg) / 2), dim)
                 c.drawColor(Color.argb(64, 0, 0, 0))                               // rgba(0,0,0,.25)
                 val s = W / sw * FIT_ZOOM * punch * move
-                c.drawBitmap(src, null, RectF((W - sw * s) / 2, H * FIT_Y - sh * s / 2, (W + sw * s) / 2, H * FIT_Y + sh * s / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+                c.drawBitmap(src, null, RectF((W - sw * s) / 2, H * FIT_Y - sh * s / 2, (W + sw * s) / 2, H * FIT_Y + sh * s / 2), pic)
             } else {
                 val s = max(W / sw, H / sh) * punch * move                       // cover: 꽉 채우고 넘치는 부분은 잘림
-                c.drawBitmap(src, null, RectF((W - sw * s) / 2, (H - sh * s) / 2, (W + sw * s) / 2, (H + sh * s) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+                c.drawBitmap(src, null, RectF((W - sw * s) / 2, (H - sh * s) / 2, (W + sw * s) / 2, (H + sh * s) / 2), pic)
             }
         }
         // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 26% 또는 60%, 광고 93u)
@@ -117,6 +118,14 @@ object Reel {
             pill(c, "📍 " + d.pin, y + (if (up) -1 else 1) * (tall / 2 + 24 * U), a)
         }
         adMark(c, d)
+    }
+
+    /** 사진·영상을 그리는 붓. tone = 명암 펴기 [b, g] → (x - b) × g (웹 toneOn) */
+    private fun picPaint(tone: DoubleArray?) = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        if (tone != null) {
+            val g = tone[1].toFloat(); val o = (-tone[0] * tone[1]).toFloat()
+            colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(g, 0f, 0f, 0f, o, 0f, g, 0f, 0f, o, 0f, 0f, g, 0f, o, 0f, 0f, 0f, 1f, 0f))
+        }
     }
 
     private fun ok(src: Bitmap?) = src != null && !src.isRecycled && src.width > 0 && src.height > 0
@@ -201,14 +210,14 @@ object Reel {
     }
 
     /** 마지막 정보 카드 (웹 reelCard): 마지막 장면 사진을 어둡게 깔고 '가기 전에 저장해 두세요' + [이름, 값] 줄 */
-    private fun card(c: Canvas, d: Draft, src: Bitmap?, t: Float, cx: Float) {
+    private fun card(c: Canvas, d: Draft, src: Bitmap?, t: Float, cx: Float, pic: Paint) {
         val a = (t / 0.25f).coerceAtMost(1f)
         if (ok(src)) {
             val s = max(W / src!!.width.toFloat(), H / src.height.toFloat()) * 1.05f
             val dw = src.width * s
             val dh = src.height * s
             val x = min(0f, max(W - dw, W / 2 - cx * dw))                        // 마지막 장면처럼 주인공을 가운데에
-            c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), pic)
         }
         c.drawColor(Color.argb((0.62f * a * 255).roundToInt(), 12, 13, 15))
         // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare, 0.6초 뒤 떠오르고 1.4초에 한 번 톡). 웹 reelCard 와 같게 (2026-12-20 11명 회의)
@@ -552,12 +561,12 @@ object Reel {
         var f = 0
         var lastPct = -1
         var posted = 0L
-        suspend fun put(i: Int, src: Bitmap?, j: Int, sec: Float, isVideo: Boolean, cx: Float? = null) {
+        suspend fun put(i: Int, src: Bitmap?, j: Int, sec: Float, isVideo: Boolean, cx: Float? = null, tone: DoubleArray? = null) {
             currentCoroutineContext().ensureActive()
             val c = surface.lockHardwareCanvas()
             try {
                 if (big) c.scale(1.5f, 1.5f)                                       // 720×1280 좌표로 그려 1080×1920 에 (글씨는 선명하게 다시 그려짐)
-                frame(c, d, i, src, j.toFloat() / FPS, sec, isVideo, cx)
+                frame(c, d, i, src, j.toFloat() / FPS, sec, isVideo, cx, tone)
             } finally {
                 // HWUI 는 앞 프레임과 2ms 안에 들어온 프레임을 (줄이 밀려 있으면) 버린다 → 올리는 간격을 4ms 이상으로 (영상 13초에 최대 약 1.6초 늘어남)
                 val gap = (if (safe) 20_000_000L else 4_000_000L) - (System.nanoTime() - posted)   // 다시 만들 때는 20ms (인코더가 받을 틈)
@@ -578,11 +587,13 @@ object Reel {
         val decode = testDecode ?: { path, n, rot, us, rate, side, on -> Clip.decode(path, n, rot, us, rate, side, on) }
         var last: Bitmap? = null                                                   // 마지막 장면 그림 (정보 카드 바탕)
         var lastCx: Float? = null                                                  // 마지막 장면 주인공 위치 (정보 카드도 같은 곳)
+        var tone: DoubleArray? = null                                              // 장면마다 명암 펴기 값 (영상은 첫 그림으로 정해 끝까지 같게, 정보 카드는 마지막 장면 것)
         try {
             for ((i, b) in d.blocks.withIndex()) {
                 val n = counts[i]
                 last = null
                 lastCx = null
+                tone = null
                 if (n == 0) continue
                 val sec = secOf(b)
                 val m = sceneMedia(p, d, b)
@@ -603,8 +614,8 @@ object Reel {
                         var cur: Bitmap? = null
                         var still: Float? = null
                         try {
-                            decode(file, minOf(n, Clip.MAX_FRAMES), rot, startUs, rate, if (big) 1920 else 1280) { b -> cur = b; put(i, b, j, sec, true, cxAt(j)); j++ }
-                            while (j < n) { put(i, cur, j, sec, true, cxAt(j)); j++ }   // 8초 넘는 장면은 마지막 그림 유지
+                            decode(file, minOf(n, Clip.MAX_FRAMES), rot, startUs, rate, if (big) 1920 else 1280) { b -> cur = b; if (j == 0) tone = toneSee(b, true); put(i, b, j, sec, true, cxAt(j), tone); j++ }
+                            while (j < n) { put(i, cur, j, sec, true, cxAt(j), tone); j++ }   // 8초 넘는 장면은 마지막 그림 유지
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: ReelError) {
@@ -613,8 +624,8 @@ object Reel {
                             Log.w("Reel", "영상 풀기 실패(${j}프레임, 천천히=$safe): ${e.message}")
                             if (!safe) throw e
                             stills++
-                            if (cur == null) { cur = grab(r, startUs, if (big) 1920 else 1280); still = aimSee(cur, aimX(b)) }
-                            while (j < n) { put(i, cur, j, sec, true, cxAt(j) ?: still); j++ }
+                            if (cur == null) { cur = grab(r, startUs, if (big) 1920 else 1280); still = aimSee(cur, aimX(b)); tone = toneSee(cur, true) }
+                            while (j < n) { put(i, cur, j, sec, true, cxAt(j) ?: still, tone); j++ }
                         }
                         last = cur
                         lastCx = cxAt(n - 1) ?: still   // 마지막으로 보인 그림의 위치 (느린 장면은 원본 0.7×sec 시점)
@@ -624,12 +635,13 @@ object Reel {
                 } else {
                     val src = m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, if (big) 1920 else 1440) }   // 사진은 장면마다 한 번 읽어 재사용
                     val cx = aimSee(src, aimX(b))
-                    for (j in 0 until n) put(i, src, j, sec, false, cx)
+                    tone = toneSee(src, false)
+                    for (j in 0 until n) put(i, src, j, sec, false, cx, tone)
                     last = src
                     lastCx = cx
                 }
             }
-            for (j in 0 until cardN) put(d.blocks.size, last, j, Rules.CARD_SEC.toFloat(), false, lastCx)
+            for (j in 0 until cardN) put(d.blocks.size, last, j, Rules.CARD_SEC.toFloat(), false, lastCx, tone)
             enc.signalEndOfInputStream()
             drain(true, 0)
             return out
@@ -675,13 +687,22 @@ object Reel {
         if (!ok(src)) return null
         val frac = aimFrac(src!!.width, src.height)
         if (frac >= 0.95) return null
+        val px = aimPx(src)
+        Aim.at(Aim.cols(px, 64, px.size / 64), frac, near)?.toFloat()
+    }.getOrNull()
+
+    /** 가로 64칸으로 줄인 화소 (ARGB) */
+    private fun aimPx(src: Bitmap): IntArray {
         val w = 64
         val h = max(8, (64.0 * src.height / src.width).roundToInt())
         val sm = Bitmap.createScaledBitmap(src, w, h, true)
         val px = IntArray(w * h).also { sm.getPixels(it, 0, w, 0, 0, w, h) }
         if (sm !== src) sm.recycle()
-        Aim.at(Aim.cols(px, w, h), frac, near)?.toFloat()
-    }.getOrNull()
+        return px
+    }
+
+    /** 이 장면의 명암 펴기 값 (웹 toneSee) */
+    internal fun toneSee(src: Bitmap?, video: Boolean): DoubleArray? = runCatching { if (ok(src)) Aim.tone(aimPx(src!!), video) else null }.getOrNull()
 
     /** 인스타 표지 시각(ms) = 대표 사진(draft 의 best) 장면 가운데, 없으면 첫 장면 가운데 (웹 igPost 와 같게).
      *  첫 장면을 영상으로 열어도 표지는 먹음직한 사진 (전문가 검수 2026-12-20) */

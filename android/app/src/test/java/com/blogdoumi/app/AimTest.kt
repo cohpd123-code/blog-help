@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 릴스 주인공 따라가기: 웹 rules.js 의 aimCols·aimAt·aimPath 와 같은 값인지 (golden expected.json 의 aim, tools/make_golden.js) */
@@ -45,5 +46,17 @@ class AimTest {
             for (i in got.indices) assertEquals("path $k 칸 $i", want.getDouble(i), got[i], 1e-9)
         }
         assertEquals(0.5f, Aim.now(listOf(0.4f, 0.6f), 0.1f), 1e-6f)   // 0.2초 칸 사이는 선형
+    }
+
+    @Test fun toneMatchesWeb() {
+        val list = JSONObject(String(javaClass.classLoader!!.getResourceAsStream("golden/expected.json")!!.readBytes(), Charsets.UTF_8)).getJSONArray("tone")
+        assertTrue(list.length() > 0)
+        for (k in 0 until list.length()) {
+            val o = list.getJSONObject(k); val a = o.getJSONArray("px")
+            val px = IntArray(a.length() / 4) { (255 shl 24) or (a.getInt(it * 4) shl 16) or (a.getInt(it * 4 + 1) shl 8) or a.getInt(it * 4 + 2) }
+            val got = Aim.tone(px, o.getBoolean("video")); val want = o.optJSONArray("want")
+            assertEquals(o.getString("name"), want == null, got == null)
+            if (want != null) for (i in 0..1) assertEquals(o.getString("name"), want.getDouble(i), got!![i], 1e-9)
+        }
     }
 }
