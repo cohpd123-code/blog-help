@@ -59,8 +59,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -76,43 +78,68 @@ import androidx.compose.ui.unit.dp
 import com.blogdoumi.app.Store
 import com.blogdoumi.app.model.Post
 import com.blogdoumi.app.model.Rules
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-// 화면 A — 목록. 위 앱 바(먹놀키 · [?] · ⋮) + 글 카드 + 백업 묶음 + 오른쪽 아래 [새 글]
+// 화면 A — 목록. 위 앱 바(먹놀키 · [?] · ⋮) + 진행/발행 탭 + 블로그·인스타 + 분야 + 글 + 백업 묶음 + 오른쪽 아래 [새 글] (웹 목록 1번 목업, 2026-12-28)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListScreen(store: Store, listState: LazyListState) {
     var serverOpen by rememberSaveable { mutableStateOf(false) }
     val bar = TopAppBarDefaults.enterAlwaysScrollBehavior()
-    val wide by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }   // 내리면 [새 글] 이 아이콘만 남게
+    val wide by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 } }   // 내리면 [새 글] 이 아이콘만 남게
     // 서버 실패 안내 줄은 맨 위에 새로 끼어들므로, 생기면 맨 위로 올려 보이게
     LaunchedEffect(store.serverDown, store.update) { if (store.serverDown || store.update != null) listState.scrollToItem(0) }
+    // 동기화 줄은 켠 뒤 조금 늦게 끼어든다: 맨 위를 보던 중이면 계속 맨 위 (내려 보던 중이면 그대로)
+    val synced = store.sync.line() != null
+    val atTop = remember(synced) { Snapshot.withoutReadObservation { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 } }
+    LaunchedEffect(synced) { if (synced && atTop) listState.scrollToItem(0) }
     val today = LocalDate.now()
-    val doing = store.posts.filter { it.url.isEmpty() }.sortedWith(Rules.byDeadline(today))
-    val done = store.posts.filter { it.url.isNotEmpty() }.sortedByDescending { it.doneAt ?: 0L }
     val picking = store.picking
+    val done = store.listDone
+    val shown = store.shownPosts()   // 지금 보이는 글 (탭 + 블로그·인스타 + 분야). 고르기·지우기도 이 안에서만
+    val filter = listOf(store.listChan, store.listArea).filter { it.isNotEmpty() }.joinToString(" · ")
+    val scope = rememberCoroutineScope()
     Scaffold(
         Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
-            if (picking) PickBar(store, doing.size)   // 골라 지우기 중: 같은 높이의 앱 바로 바뀌어 목록이 밀리지 않는다 (Gmail·Files 방식)
-            else TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BrandMark(28.dp)
-                        Spacer(Modifier.size(10.dp))
-                        Text("먹놀키", fontWeight = FontWeight.W800)
-                    }
-                },
-                actions = {
-                    HelpMenu(store)
-                    ManageMenu(store) { serverOpen = true }
-                },
-                scrollBehavior = bar,
-            )
+            Column {
+                if (picking) PickBar(store, shown.size, shown.count { it.id in store.picked })   // 골라 지우기 중: 같은 높이의 앱 바로 바뀌어 목록이 밀리지 않는다 (Gmail·Files 방식)
+                else TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BrandMark(28.dp)
+                            Spacer(Modifier.size(10.dp))
+                            Text("먹놀키", fontWeight = FontWeight.W800)
+                        }
+                    },
+                    actions = {
+                        HelpMenu(store)
+                        ManageMenu(store) { serverOpen = true }
+                    },
+                    scrollBehavior = bar,
+                )
+                if (store.posts.isNotEmpty()) StateTabs(store) { scope.launch { listState.animateScrollToItem(0) } }
+            }
         },
         floatingActionButton = {
             if (!picking) ExtendedFloatingActionButton(
@@ -123,53 +150,62 @@ fun ListScreen(store: Store, listState: LazyListState) {
         },
         snackbarHost = { if (!store.needLogin) ToastSnack(store) },
     ) { pad ->
-        var open by remember(doing.isEmpty()) { mutableStateOf(doing.isEmpty()) }   // 진행 중이 0개면 펼친 채 시작
+        val top = pad.calculateTopPadding()
         LazyColumn(
             Modifier.page(), state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = pad.calculateBottomPadding() + 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             store.update?.let { u -> item("update") { UpdateCard(store, u) } }
             if (store.serverDown) item("server") { ServerDownCard(store) { serverOpen = true } }
             if (store.sync.line() != null) item("sync") { SyncLine(store) }   // ☁️ 동기화 상태 줄
-            if (!picking && store.posts.any { it.url.isNotEmpty() }) item("rhythm") { RhythmCard(store) }   // G-02 발행 리듬
             if (store.posts.isEmpty()) item("empty") { Column { Empty(); Spacer(Modifier.size(12.dp)); ConnectRow(store) } }
-            if (doing.isNotEmpty()) {
-                item("doingH") {
-                    // '발행 완료' 머리 줄과 같은 틀 (최소 48, 위 8). [선택] 이 숨어도 높이가 그대로
-                    Row(
-                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).padding(top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "진행 중 · ${doing.size}", Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (!picking) TextButton({ store.pickMode(true) }, Modifier.offset(x = 12.dp)) { Text("선택") }   // 글자 끝을 카드 오른쪽 끝선에 맞춤
-                    }
-                }
-                items(doing, key = { it.id }) { PostCard(store, it, today) }
-            }
-            if (!picking) {   // 고르는 동안에는 진행 중 글만 (발행 완료·휴지통·백업 숨김)
-                if (done.isNotEmpty()) {
-                    item("doneH") {
-                        Row(
-                            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(MaterialTheme.shapes.small)
-                                .clickable(role = Role.Button, onClickLabel = if (open) "접기" else "펼치기") { open = !open }
-                                .padding(top = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+            else {
+                // 한 덩어리로 둔다: 나누면 글이 늘어 단추 줄이 새로 생길 때 스크롤 위로 숨는다
+                item("nav") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (store.posts.any { it.url.isNotEmpty() }) RhythmCard(store, !picking)   // G-02 발행 리듬 (발행한 글이 있을 때만). 고르는 중에도 자리는 그대로 (목록이 밀리지 않게)
+                        if (store.listChan.isNotEmpty() || listOf("블로그", "인스타").all { c -> store.posts.any { Rules.inChan(it, c) } }) ChanRow(store)
+                        if (store.listArea.isNotEmpty() || Rules.listAreas(store.posts, store.listChan).size > 1) AreaRow(store)
+                        val hidden = if (done || filter.isNotEmpty()) store.posts.filter { p -> (Rules.dday(p, today) ?: 99) <= 3 && shown.none { it.id == p.id } } else emptyList()
+                        if (hidden.isNotEmpty()) NearNotice(store, hidden, today, !picking)
+                        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "발행 완료 · ${done.size}", Modifier.weight(1f),
+                                if (filter.isEmpty()) "글 ${shown.size}개" else "$filter ${shown.size}", Modifier.weight(1f).semantics { heading() },
                                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Icon(Ic.chevronDown, null, Modifier.rotate(if (open) 180f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!picking && shown.isNotEmpty()) TextButton({ store.pickMode(true) }, Modifier.offset(x = 12.dp)) { Text("선택") }   // 글자 끝을 카드 오른쪽 끝선에 맞춤
                         }
                     }
-                    if (open) items(done, key = { it.id }) { PostCard(store, it, today) }
                 }
+                if (shown.isEmpty()) item("none") {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        HintText((if (filter.isEmpty()) "" else "$filter — ") + if (done) "발행한 글이 없어요" else "진행 중인 글이 없어요")
+                        if (filter.isNotEmpty()) TextButton({ store.showList(chan = "", area = "") }) { Text("전체 보기") }
+                    }
+                } else if (!done) items(shown, key = { it.id }) { PostCard(store, it, today) }
+                else shown.groupBy { Rules.kst(Rules.doneTime(it)).take(7) }.entries.forEachIndexed { i, (ym, l) ->
+                    // 가장 최근 달만 펼친다. 20개 이하이거나 고르는 중이면 모두 펼침 (안 보이는 글이 골라지지 않게)
+                    val open = picking || (store.listMonths[ym] ?: (i == 0 || shown.size <= 20))
+                    item("m$ym") {
+                        MonthHead(ym, l.size, open, picking) { store.listMonths += ym to !open }
+                        if (open) Paper(pad = 0.dp) { l.forEachIndexed { k, p -> if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); PostLine(store, p, today) } }
+                    }
+                }
+            }
+            if (!picking) {   // 고르는 동안에는 휴지통·백업 숨김
                 if (store.bin.isNotEmpty()) item("bin") { BinCard(store) }
                 if (store.posts.isNotEmpty()) item("backup") { BackupCard(store) }
+            }
+        }
+        // 고르기 줄이 위로 올라가 안 보일 때만: 지금 무엇만 보고 있는지 한 줄
+        val away by remember(listState) { derivedStateOf { listState.layoutInfo.visibleItemsInfo.none { it.key == "nav" } } }
+        if (filter.isNotEmpty() && shown.isNotEmpty() && away) Surface(
+            Modifier.padding(top = top).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 2.dp,
+        ) {
+            Row(Modifier.page().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$filter ${shown.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton({ store.showList(chan = "", area = ""); scope.launch { listState.scrollToItem(0) } }) { Text("전체 보기") }
             }
         }
     }
@@ -177,12 +213,84 @@ fun ListScreen(store: Store, listState: LazyListState) {
     if (serverOpen) ServerDialog(store) { serverOpen = false }
 }
 
+/** 진행 중 · 발행 완료 (앱 바 아래 고정). 고른 탭을 다시 누르면 맨 위로 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Header(text: String) {
-    Text(
-        text, Modifier.padding(top = 8.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
-    )
+private fun StateTabs(store: Store, toTop: () -> Unit) {
+    val done = store.listDone
+    val n = store.posts.count { it.url.isNotEmpty() }
+    PrimaryTabRow(if (done) 1 else 0, containerColor = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
+        listOf(false to "진행 중 ${store.posts.size - n}", true to "발행 완료 $n").forEach { (d, t) ->
+            Tab(
+                d == done, { if (d == done) toTop() else store.showList(done = d) }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { Text(t, style = MaterialTheme.typography.titleSmall, fontWeight = if (d == done) FontWeight.W800 else FontWeight.W600, maxLines = 1) },
+            )
+        }
+    }
+}
+
+/** 전체 · 블로그 · 인스타 (2026-12-28 요청). 숫자는 지금 탭 기준. 둘 다 만들 글은 양쪽에 셈 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChanRow(store: Store) {
+    val src = store.posts.filter { it.url.isNotEmpty() == store.listDone }
+    val big = fontScale() > 1.3f   // 큰 글씨에서는 숫자를 뺀다 (잘리지 않게)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf("", "블로그", "인스타").forEachIndexed { i, c ->
+            SegmentedButton(store.listChan == c, { store.showList(chan = c) }, SegmentedButtonDefaults.itemShape(i, 3), icon = {},
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = MaterialTheme.colorScheme.primary, activeContentColor = MaterialTheme.colorScheme.onPrimary)) {
+                Text(c.ifEmpty { "전체" } + if (big) "" else " ${src.count { Rules.inChan(it, c) }}", maxLines = 1, fontWeight = if (store.listChan == c) FontWeight.W800 else null)
+            }
+        }
+    }
+}
+
+/** 분야 칩 한 줄 (옆으로 밀기). 고른 채널에 글이 있는 분야만, 숫자는 지금 탭 + 채널 기준 */
+@Composable
+private fun AreaRow(store: Store) {
+    val src = store.posts.filter { it.url.isNotEmpty() == store.listDone && Rules.inChan(it, store.listChan) }
+    val all = listOf("") + Rules.listAreas(store.posts, store.listChan)
+    val at = all.indexOf(store.listArea)
+    val row = rememberLazyListState(maxOf(0, at - 1))
+    LaunchedEffect(at) { if (at >= 0 && row.layoutInfo.visibleItemsInfo.none { it.index == at && it.offset >= 0 && it.offset + it.size <= row.layoutInfo.viewportEndOffset }) row.animateScrollToItem(maxOf(0, at - 1)) }
+    LazyRow(Modifier.bleed(16.dp), state = row, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(all, key = { it }) { a ->
+            Pick("${a.ifEmpty { "모든 분야" }} ${src.count { a.isEmpty() || Rules.listArea(it) == a }}", store.listArea == a, radio = true, onClick = { store.showList(area = a) })
+        }
+    }
+}
+
+/** 좌우 여백 밖까지 그리기 (옆으로 미는 줄이 화면 끝까지 닿아 더 있는 게 보이게) */
+private fun Modifier.bleed(d: Dp) = layout { m, c ->
+    val e = d.roundToPx()
+    val p = m.measure(c.copy(minWidth = c.maxWidth + 2 * e, maxWidth = c.maxWidth + 2 * e))
+    layout(c.maxWidth, p.height) { p.place(-e, 0) }
+}
+
+/** 지금 안 보이는 글 가운데 마감이 3일 안이거나 지난 글이 있을 때 */
+@Composable
+private fun NearNotice(store: Store, list: List<Post>, today: LocalDate, enabled: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val late = list.any { (Rules.dday(it, today) ?: 0) < 0 }
+    Paper(if (enabled) Modifier else Modifier.alpha(.45f), onClick = if (enabled) ({ store.showList(false, "", "") }) else null, pad = 0.dp, border = cs.error) {
+        Row(Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(boldText("${if (store.listDone) "진행 중" else "안 보이는 글 중"}에 마감이 ${if (late) "지났거나 " else ""}가까운 글 **${list.size}개**"), Modifier.weight(1f), color = cs.error, style = MaterialTheme.typography.bodyMedium)
+            Text("보기", Modifier.padding(start = 12.dp), color = cs.error, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.W800)
+        }
+    }
+}
+
+@Composable
+private fun MonthHead(ym: String, n: Int, open: Boolean, fixed: Boolean, toggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(MaterialTheme.shapes.small)
+            .clickable(enabled = !fixed, role = Role.Button, onClickLabel = if (open) "접기" else "펼치기", onClick = toggle)
+            .semantics { heading(); stateDescription = if (open) "펼침" else "접힘" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${ym.take(4)}년 ${ym.substring(5).toInt()}월 · $n", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        if (!fixed) Icon(Ic.chevronDown, null, Modifier.rotate(if (open) 180f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** [?] → 글자 메뉴 (바로 실행하지 않음) */
@@ -253,8 +361,8 @@ private fun ManageMenu(store: Store, onServer: () -> Unit) {
 private fun ConnectRow(store: Store) {
     if (store.igOn && !store.sync.on) return
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!store.igOn) OutlinedButton({ store.igSetupOpen = true }) { Text("인스타 연결") }
-        if (store.sync.on) OutlinedButton({ store.sync.openAcct() }) { Text(if (store.sync.signedIn) "☁️ 내 계정" else "☁️ 로그인·가입") }
+        if (!store.igOn) LineButton("인스타 연결") { store.igSetupOpen = true }
+        if (store.sync.on) LineButton(if (store.sync.signedIn) "☁️ 내 계정" else "☁️ 로그인·가입") { store.sync.openAcct() }
     }
 }
 
@@ -329,71 +437,113 @@ private fun Empty() {
     }
 }
 
-/** 글 카드(종이, 웹 card): 테이프(글 종류) · 회색 채널·사이트·발행 완료 · 마감 배지 / 썸네일 64 + 제목 2줄 + 사진 N장 / '4/6 검사' + 막대 하나 (P1-6).
- *  골라 지우기 중에는 썸네일 왼쪽 위에 선택 원(포토 앱 방식), 카드 전체가 체크박스. 진행 중 글을 길게 누르면 선택 시작 */
+/** 누르기·길게 누르기·읽어 주기 (카드와 한 줄이 같게). 고르는 중에는 전체가 체크박스, 길게 누르면 고르기 시작 */
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.postTap(store: Store, p: Post, today: LocalDate): Modifier {
+    val picking = store.picking
+    val on = picking && p.id in store.picked
+    return combinedClickable(
+        role = if (picking) Role.Checkbox else Role.Button,
+        onClickLabel = if (picking) null else "열기",
+        onLongClickLabel = if (picking) null else "여러 개 선택",
+        onLongClick = if (picking) null else ({ store.pickMode(true); store.pickOne(p.id) }),
+        onClick = { if (picking) store.pickOne(p.id) else store.open(p.id) },
+    ).semantics(mergeDescendants = true) { contentDescription = Rules.say(p, today); if (picking) toggleableState = ToggleableState(on) }
+}
+
+/** 대표 사진 + (고르는 중) 선택 원 */
+@Composable
+private fun PostThumb(store: Store, p: Post, size: Dp) {
+    val cs = MaterialTheme.colorScheme
+    val thumb = p.media.firstOrNull()?.thumb
+    Box(Modifier.size(size).clip(MaterialTheme.shapes.medium).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+        if (thumb != null) MediaImage(thumb, 240, Modifier.size(size), crop = true)
+        else if (!store.picking) Icon(Ic.image, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+        if (store.picking) PickMark(p.id in store.picked, Modifier.align(Alignment.TopStart).padding(4.dp))
+    }
+}
+
+/** 광고 표시가 필요한 글(내돈내산 아님)만 테이프. 늘 보이게 */
+@Composable
+private fun AdTape(p: Post, modifier: Modifier = Modifier) {
+    val t = p.i("유형")
+    if (t != "내돈내산") Tape(t.ifEmpty { "글 종류 없음" } + if (t == "체험단" && p.i("플랫폼").isNotEmpty()) " · " + p.i("플랫폼") else "", C.tape(t), modifier)
+}
+
+@Composable
+private fun ChanTag(p: Post) {
+    val c = Rules.chanOf(p)
+    val cs = MaterialTheme.colorScheme
+    Text(
+        c, Modifier.clip(MaterialTheme.shapes.extraSmall).background(if (c == "인스타") cs.surfaceContainerHighest else C.paper)
+            .border(1.dp, if (c == "인스타") cs.surfaceContainerHighest else cs.outline, MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.W700, color = cs.onSurface, maxLines = 1,
+    )
+}
+
+/** 진행 중 카드 (웹 card): 대표 사진 + (광고 테이프·마감) + 가게 이름 + 분야·올릴 곳·사진 수, 아래 '4/6 검사' + 막대 */
 @Composable
 private fun PostCard(store: Store, p: Post, today: LocalDate) {
     val cs = MaterialTheme.colorScheme
-    val t = p.i("유형")
-    val where = (if (Rules.isReels(p)) "인스타" else "블로그") + (if (t == "체험단" && p.i("플랫폼").isNotEmpty()) " · " + p.i("플랫폼") else "") +
-        (if (p.url.isNotEmpty()) " · 발행 완료" else "")
-    val note = if (p.error.isNotEmpty()) "오류가 났어요 — 열어서 확인" else "사진 ${p.media.size}장"
     val (step, fill) = Rules.progress(p)
-    val picking = store.picking
-    val on = picking && p.id in store.picked
     val shape = MaterialTheme.shapes.large
+    val on = store.picking && p.id in store.picked
     Paper(
-        Modifier
-            .then(if (on) Modifier.border(2.dp, cs.primary, shape) else Modifier)   // 덧그리기라 크기 변화 없음
-            .clip(shape)
-            .combinedClickable(
-                role = if (picking) Role.Checkbox else Role.Button,
-                onClickLabel = if (picking) null else "열기",
-                onLongClickLabel = if (picking || p.url.isNotEmpty()) null else "여러 개 선택",
-                onLongClick = if (picking || p.url.isNotEmpty()) null else ({ store.pickMode(true); store.pickOne(p.id) }),
-                onClick = { if (picking) store.pickOne(p.id) else store.open(p.id) },
-            )
-            .semantics(mergeDescendants = true) { if (picking) toggleableState = ToggleableState(on) },
+        Modifier.then(if (on) Modifier.border(2.dp, cs.primary, shape) else Modifier)   // 덧그리기라 크기 변화 없음
+            .clip(shape).postTap(store, p, today),
         pad = 14.dp,
-        color = C.paper,   // 고른 표시는 테두리 + 체크 원만 (회색 채움은 썸네일·막대를 지워서 뺌, 디자인 검토)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tape(t.ifEmpty { "글 종류 없음" }, C.tape(t), Modifier.widthIn(max = 168.dp))   // 줄의 60% 안 (R2)
-            Text(
-                where, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (p.url.isNotEmpty()) C.ok else cs.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-            )
-            DdayTag(p, today)
-            if (Rules.needViews(p)) Text(   // G-01: 발행 7일이 지났는데 조회수가 없음
-                "조회수 적기", Modifier.clip(MaterialTheme.shapes.extraSmall).background(C.noteBg).padding(horizontal = 6.dp, vertical = 1.dp),
-                color = C.note, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.W700, maxLines = 1,
-            ) else p.stats?.views?.takeIf { it > 0 }?.let { Text("조회 $it", style = MaterialTheme.typography.labelMedium, maxLines = 1) }
-        }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val thumb = p.media.firstOrNull()?.thumb
-            Box(Modifier.size(64.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
-                if (thumb != null) MediaImage(thumb, 240, Modifier.size(64.dp), crop = true)
-                else if (!picking) Icon(Ic.image, null, Modifier.size(24.dp), tint = cs.onSurfaceVariant)
-                if (picking) PickMark(on, Modifier.align(Alignment.TopStart).padding(6.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(Rules.titleOf(p), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    note, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = if (p.error.isNotEmpty()) cs.error else cs.onSurfaceVariant,
-                    fontWeight = if (p.error.isNotEmpty()) FontWeight.W700 else null,
-                )
+        Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {   // 읽어 주기는 카드가 한 문장으로
+            PostThumb(store, p, 60.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (p.i("유형") != "내돈내산" || Rules.dday(p, today) != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AdTape(p, Modifier.weight(1f, fill = false))
+                    DdayTag(p, today)
+                }
+                Text(Rules.nameOf(p), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (p.error.isNotEmpty()) Text("오류가 났어요 — 열어서 확인", style = MaterialTheme.typography.bodySmall, color = cs.error, fontWeight = FontWeight.W700)
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(Rules.listArea(p), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    ChanTag(p)
+                    Text("사진 ${p.media.size}장", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
             }
         }
-        // 진행: 글자로도 알린다 (색만으로 알리지 않게)
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 10.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(step, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.W700, maxLines = 1)
             LinearProgressIndicator(
                 { fill }, Modifier.weight(1f).height(6.dp), color = if (fill >= 1f) C.ok else cs.onSurface, trackColor = cs.outlineVariant,
                 strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {},
             )
         }
+    }
+}
+
+/** 발행 완료 한 줄 (웹 row): 작은 대표 사진 + 이름 + (광고 테이프 · 조회수) + 올린 곳 + 날짜 */
+@Composable
+private fun PostLine(store: Store, p: Post, today: LocalDate) {
+    val cs = MaterialTheme.colorScheme
+    val on = store.picking && p.id in store.picked
+    val big = fontScale() > 1.3f   // 큰 글씨에서는 올린 곳·날짜를 아래로 (광고 테이프가 잘리지 않게)
+    val date = Rules.kst(Rules.doneTime(p)).let { "${it.substring(5, 7).toInt()}/${it.substring(8, 10).toInt()}" }
+    val views = if (Rules.needViews(p)) "조회수 적기" else p.stats?.views?.takeIf { it > 0 }?.let { "조회 $it" }
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp).background(if (on) cs.surfaceContainerHigh else Color.Transparent)
+            .postTap(store, p, today).padding(horizontal = 12.dp, vertical = 8.dp).clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PostThumb(store, p, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(Rules.nameOf(p), style = MaterialTheme.typography.titleSmall, maxLines = if (big) 2 else 1, overflow = TextOverflow.Ellipsis)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                AdTape(p)
+                if (views != null) Text(views, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, fontWeight = if (Rules.needViews(p)) FontWeight.W700 else null)
+                else if (p.i("유형") == "내돈내산") Text(Rules.listArea(p), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+                if (big) { ChanTag(p); Text(date, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+            }
+        }
+        if (!big) { ChanTag(p); Text(date, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
     }
 }
 
@@ -414,9 +564,8 @@ private fun PickMark(on: Boolean, modifier: Modifier = Modifier) {
 /** 골라 지우기 중 위 앱 바 (Gmail·Files 방식): [X] N개 선택 · [모두/해제] [휴지통으로] (웹 pickBar) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickBar(store: Store, total: Int) {
+private fun PickBar(store: Store, total: Int, n: Int) {
     val cs = MaterialTheme.colorScheme
-    val n = store.picked.size
     val all = n > 0 && n >= total
     val big = fontScale() > 1.3f
     TopAppBar(

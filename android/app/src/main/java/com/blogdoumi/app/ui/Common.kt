@@ -95,6 +95,16 @@ import java.time.LocalDate
 internal fun Modifier.page(): Modifier = fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).fillMaxWidth()
 
 // ---------- 글자 ----------
+/** 흰 바탕 단추: 기본 OutlinedButton 은 글자·테두리가 흐려 꺼진 것처럼 보여서 진하게 (디자인 검수 2026-12-28) */
+@Composable
+internal fun LineButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.OutlinedButton(
+        onClick, enabled = enabled, border = androidx.compose.foundation.BorderStroke(1.dp, if (enabled) cs.outline else cs.outlineVariant),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
+    ) { Text(text) }
+}
+
 /** **굵게** 표시를 굵은 글자로 */
 internal fun boldText(s: String, boldColor: Color? = null): AnnotatedString = buildAnnotatedString {
     s.split("**").forEachIndexed { i, part ->
@@ -338,6 +348,13 @@ internal fun Flowing(modifier: Modifier = Modifier) {
 }
 
 // ---------- 입력칸 ----------
+/** 내가 친 글자가 저장돼 되돌아온 것인지 가린다. 빨리 치면 한 박자 늦은 값이 와서 새 글자를 지우거나 자리를 바꿨다 (2026-12-28 가상 폰 8번 중 2번) */
+internal class Echo {
+    private val q = ArrayDeque<String>()
+    fun sent(v: String) { if (q.lastOrNull() != v) q.addLast(v); if (q.size > 200) q.removeFirst() }
+    fun mine(v: String): Boolean { val k = q.lastIndexOf(v); if (k < 0) { q.clear(); return false }; repeat(k + 1) { q.removeFirst() }; return true }
+}
+
 /** 이름표 + 입력칸. 화면 글자는 이 칸 상태로 그대로, 저장값이 jsTrim(화면 글자) 와 다를 때만 화면 글자를 바꿈 */
 @Composable
 internal fun FieldInput(
@@ -345,9 +362,10 @@ internal fun FieldInput(
     number: Boolean = false, uri: Boolean = false, multiline: Boolean = false, supporting: String? = null,
 ) {
     var text by remember(resetKey) { mutableStateOf(saved) }
-    LaunchedEffect(saved, resetKey) { if (saved != Rules.jsTrim(text)) text = saved }
+    val echo = remember(resetKey) { Echo() }
+    LaunchedEffect(saved, resetKey) { if (!echo.mine(saved) && saved != Rules.jsTrim(text)) text = saved }
     OutlinedTextField(
-        text, { text = it; onText(it) }, modifier.fillMaxWidth(),
+        text, { text = it; echo.sent(Rules.jsTrim(it)); onText(it) }, modifier.fillMaxWidth(),
         label = if (label.isNotEmpty()) ({ Text(label) }) else null,
         placeholder = if (hint.isNotEmpty()) ({ Text(hint) }) else null,
         supportingText = supporting?.let { s -> { Text(s) } },

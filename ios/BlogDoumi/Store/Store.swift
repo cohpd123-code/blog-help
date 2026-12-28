@@ -14,6 +14,31 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 @MainActor final class Store: ObservableObject {
     @Published var posts: [Post] = []
     @Published var curID: String? = nil
+    // 목록 나눠 보기 (웹 lTab·lChan·lArea·lMonths). 앱을 새로 켜면 진행 중 + 전체
+    @Published private(set) var listDone = false
+    @Published private var chanSet = ""
+    @Published private var areaSet = ""
+    @Published var listJump = false   // 글에서 돌아올 때 탭이 바뀌었으면 목록을 고르기 줄부터 보여 준다 (예전 탭의 스크롤 위치가 남지 않게)
+    @Published var listMonths: [String: Bool] = [:]   // 'YYYY-MM' → 펼침 (직접 누른 달만)
+    /// 고른 채널·분야. 그 글이 모두 없어지면 저절로 전체
+    var listChan: String { chanSet.isEmpty || !posts.contains { Rules.inChan($0, chanSet) } ? "" : chanSet }
+    var listArea: String {
+        let c = listChan
+        return areaSet.isEmpty || !posts.contains { Rules.inChan($0, c) && Rules.listArea($0) == areaSet } ? "" : areaSet
+    }
+    func shownPosts() -> [Post] { Rules.listOfTab(posts, done: listDone, chan: listChan, area: listArea, today: Date()) }
+    func showList(done: Bool? = nil, chan: String? = nil, area: String? = nil) {
+        let d = done ?? listDone, c = chan ?? listChan, a = area ?? listArea
+        listDone = d; chanSet = c; areaSet = a
+    }
+    /// 방금 보던 글이 목록에 보이게: 발행했거나 채널·분야를 바꿨으면 그 탭으로, 안 맞는 고르기는 전체로 (웹 followCur)
+    private func follow(_ p: Post) {
+        let was: String = "\(listDone)|\(listChan)|\(listArea)"
+        defer { if was != "\(listDone)|\(listChan)|\(listArea)" { listJump = true } }
+        listDone = !p.url.isEmpty
+        if !Rules.inChan(p, listChan) { chanSet = "" }
+        if !listArea.isEmpty, listArea != Rules.listArea(p) { areaSet = "" }
+    }
     @Published var tab: PostTab = .info
     @Published var sel: Int? = nil
     @Published var mSel: Int? = nil
@@ -196,9 +221,10 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let last = posts.first?.info ?? Info()
         let lc = defaults.string(forKey: "lastChannel") ?? ""
         var info = Info()
-        info["채널"] = !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
+        let usual = !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
+        info["채널"] = listChan.isEmpty || usual == "둘다" ? usual : listChan   // 늘 '둘 다'로 만들던 사람은 그대로 (한쪽이 조용히 빠지지 않게)
         info["유형"] = last["유형"].isEmpty ? "체험단" : last["유형"]
-        info["분야"] = last["분야"]
+        info["분야"] = listArea.isEmpty ? last["분야"] : listArea == "기타" ? "" : listArea   // 고른 분야로 시작 (새 글이 숨지 않게)
         info["플랫폼"] = last["플랫폼"]
         let now = nowMs
         return Post(id: Rules.uid(), created: now, updated: now, info: info)
@@ -218,6 +244,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { syncDrop(p); removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
         let target = id.flatMap { post($0) }
         if igMsg == nil { igReviewOpen = false }   // 앞 글의 '올리기 전에 확인' 창이 이 글 위에 남지 않게 (평가 V04 P0-1)
+        if target == nil, perfBack == nil, let c = curID, let p = post(c) { follow(p) }   // 성과 보기에서 연 글이면 보던 목록 그대로
         curID = target?.id
         if target == nil, let b = perfBack { perfBack = nil; monthOpen = b }   // 성과 보기에서 연 글을 닫으면 성과 보기로
         sel = nil
@@ -609,11 +636,24 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             return
         }
         let now = nowMs
-        edit(p.id) { q in q.url = t; q.doneAt = now }
+        // 다른 게시물로 바꿨으면 번호도 새로 찾는다 (성과가 예전 게시물 것이 되지 않게)
+        let other = !p.url.isEmpty && Rules.igCode(p.url) != Rules.igCode(t)
+        edit(p.id) { q in q.url = t; q.doneAt = now; if other { q.igPosted = nil } }
         scheduleDue()
         let miss = Rules.attachList(p.info).filter { !(p.attached ?? []).contains($0) }   // B-04 가이드 필수 첨부 빠짐
-        show(miss.isEmpty ? "발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요"
-                          : "발행 완료로 표시했어요 · 가이드 필수 첨부(\(miss.joined(separator: ", ")))를 넣었는지 확인해 주세요", miss.isEmpty ? 4000 : 7000)
+        let msg: String = miss.isEmpty ? "발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요"
+                                       : "발행 완료로 표시했어요 · 가이드 필수 첨부(\(miss.joined(separator: ", ")))를 넣었는지 확인해 주세요"
+        let ms = miss.isEmpty ? 4000 : 7000
+        show(msg, ms)
+        guard igOn, let q = posts.first(where: { $0.id == p.id }), Rules.igHas(q), let token = Keychain.read("igToken") else { return }
+        Task {   // 링크를 넣으면 성과도 바로 (2026-12-28 사용자 요청, 웹 saveUrl)
+            do {
+                let r = try await self.igFetch(token, [q])
+                if r.n > 0 { self.show("성과도 불러왔어요 · " + msg, ms) } else { self.show("주소는 저장했어요 · " + r.err, 8000) }
+            } catch {
+                self.show("주소는 저장했어요 · 성과는 못 불러왔어요: " + ((error as? API.Fail)?.message ?? "잠시 뒤 다시 눌러 주세요"), 8000)
+            }
+        }
     }
 
     func copyUrl() {
@@ -688,7 +728,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         UIApplication.shared.isIdleTimerDisabled = true
         bgBegin("reel")   // 잠깐 다른 앱을 봐도 영상 만들기가 이어지게 (시간이 다 되면 시스템이 멈춤)
         Task {
-            await self.makeReel(id, d, sources: sources, music: music, name: Rules.reelFileName(p.info))
+            await self.makeReel(id, d, sources: sources, music: music, name: Rules.reelFileName(Rules.titleOf(p)))
             UIApplication.shared.isIdleTimerDisabled = false
             self.reelProgress = nil
             self.bgEnd("reel")

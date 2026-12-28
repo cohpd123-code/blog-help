@@ -161,6 +161,7 @@ fun PerfScreen(store: Store, ym: String) {
                             }
                         }
                     }
+                    if (kind == "all") LastByArea(store)
                     if (kind != "blog" && weeks.isNotEmpty()) Followers(weeks)
                     Inputs(store, ym) { saved++ }
                     Button({ store.copyPortfolio() }, Modifier.fillMaxWidth()) { Text("포트폴리오 복사") }

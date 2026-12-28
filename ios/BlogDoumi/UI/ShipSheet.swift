@@ -236,7 +236,7 @@ private struct ShipWarnLines: View {
         let used: [MediaItem?] = Rules.usedMedia(draft).map { (mm: DraftMedia) -> MediaItem? in post.media.first(where: { $0.id == mm.file }) }
         let vids = used.contains(where: { $0?.kind == "영상" })
         ShipStep(1, done: post.savedPhotos, title: "사진 \(used.count)개 저장") {
-            ShipNote(text: "글 순서대로 01, 02… 번호가 붙어요.")
+            ShipNote(text: "파일 이름은 '글 제목_01, 02…'(글 순서)예요.")
             strip(used)
             ShipSheet.act("사진 저장", icon: "arrow.down.to.line", strong: !post.savedPhotos && post.url.isEmpty) { store.savePhotos() }
                 .disabled(used.isEmpty)
@@ -330,7 +330,7 @@ private struct ShipWarnLines: View {
         let ad = !(draft.ad ?? "").isEmpty
         let making = store.reelProgress != nil
         ShipStep(1, done: post.savedPhotos, title: "릴스 영상 만들기 (약 \(Rules.secs(draft))초)") {
-            ShipNote(text: "자막\(ad ? "과 [광고] 표시" : "")를 넣은 세로 영상을 저장해요. **만드는 동안 화면을 켜 두세요.**")
+            ShipNote(text: "자막\(ad ? "과 [광고] 표시를" : "을") 넣은 세로 영상을 저장해요. **만드는 동안 화면을 켜 두세요.**")
             if let v = store.reelProgress {
                 let f: Double = min(max(v, 0), 1)
                 VStack(alignment: .leading, spacing: 6) {
@@ -348,7 +348,7 @@ private struct ShipWarnLines: View {
             if let f = store.stepFail["reel"] { StepFailLine(text: f) { store.reelSave() } }
             if let f = store.stepFail["photo"] { StepFailLine(text: f) { store.savePhotos() } }
             ShipMore {
-                ShipNote(text: "보통 몇 초~1분 걸려요. 음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.")
+                ShipNote(text: "보통 몇 초~1분 걸려요. 음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 이름은 '글 제목_01, 02…'(장면 순서)예요.")
                 CoverRow()
             }
         }
@@ -362,7 +362,7 @@ private struct ShipWarnLines: View {
 
     var body: some View {
         ShipStep(2, done: post.copiedText, title: "캡션 복사") {
-            ShipNote(text: "맨 앞 [광고] 줄은 지우지 마세요.")
+            if post.draft?.notice.isEmpty == false { ShipNote(text: "맨 앞 [광고] 줄은 지우지 마세요.") }
             ShipSheet.act(post.copiedText ? "캡션 다시 복사" : "캡션 복사", icon: "doc.on.doc",
                           strong: post.savedPhotos && !post.copiedText && post.url.isEmpty, wide: true) { store.copyText() }
         }
@@ -561,7 +561,7 @@ private struct ShipCheck: View {
                 .inputBox()
             Flow(spacing: 8) {
                 ShipSheet.act("저장", icon: nil, strong: false) { store.saveViews(views) }
-                if reels && post.igPosted != nil && store.igOn {
+                if store.igOn && Rules.igHas(post) {
                     ShipSheet.act("인스타 성과 불러오기", icon: nil, strong: false) { store.igStats() }
                 }
                 if Rules.GUIDE.contains(post.info["유형"]) {
@@ -580,7 +580,7 @@ private struct ShipCheck: View {
                 let shares: String = s.shares.map { (v: Int) -> String in String(v) } ?? "-"
                 ShipNote(text: "도달 " + reach + " · 저장 " + saved + " · 보내기 " + shares + watch + at)
             }
-            ShipNote(text: "발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.")
+            ShipNote(text: "발행 7일 뒤 " + (store.igOn && Rules.igHas(post) ? "[인스타 성과 불러오기]를 한 번 더 누르면" : "조회수를 적어 두면") + " [성과 보기]가 잘 되는 분야를 알려 줘요.")
         }
         .onAppear { views = post.stats?.views.map { (v: Int) -> String in String(v) } ?? "" }
         .onChange(of: post.stats?.views) { _, v in views = v.map { (n: Int) -> String in String(n) } ?? "" }

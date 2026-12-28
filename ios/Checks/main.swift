@@ -506,10 +506,10 @@ same(sent.s["내인스타"], "", "실패: infoFor 내인스타 꺼 두면 빈 �
 same(Rules.SHOW.first { $0.type == "쿠팡" }?.keys ?? [], ["쿠팡링크", "사용기간", "제공받은것"], "실패: 쿠팡 칸 (웹 SHOW)")
 check(Rules.FIELDS.contains { $0.key == "필수첨부" } && (Rules.SHOW.first { $0.type == "체험단" }?.keys.contains("필수첨부") ?? false), "실패: 필수첨부 칸 (웹 FIELDS·SHOW)")
 
-same(Rules.saveName(3, "IMG_1.HEIC", jpeg: true), "03_IMG_1.jpg", "실패: saveName 사진")
-same(Rules.saveName(12, "a.b.mov", jpeg: false), "12_a.b.mov", "실패: saveName 원본")
-same(Rules.reelFileName(post("rf", ["대상": "판교 OO/파스타  집?"]).info), "릴스_판교_OO_파스타_집_.mp4", "실패: reelFileName")
-same(Rules.reelFileName(Info()), "릴스_reel.mp4", "실패: reelFileName 빈 대상")
+same(Rules.saveName("판교 파스타", 3, "IMG_1.HEIC", jpeg: true), "판교 파스타_03.jpg", "실패: saveName 사진")
+same(Rules.saveName("글", 12, "a.b.mov", jpeg: false), "글_12.mov", "실패: saveName 원본")
+same(Rules.reelFileName("판교 OO/파스타  집?"), "판교 OO 파스타 집_릴스.mp4", "실패: reelFileName")
+same(Rules.reelFileName("..."), "먹놀키_릴스.mp4", "실패: reelFileName 빈 제목")
 same(Rules.calTitle(post("c1", ["플랫폼": "레뷰"]).info), "[리뷰 마감] 체험단 · 레뷰", "실패: calTitle")
 same([Rules.isNaverURL("https://m.blog.naver.com/a/1"), Rules.isNaverURL("https://naver.me/x"),
       Rules.isNaverURL("https://blog.naver.com.evil.com/"), Rules.isInstaURL("https://www.instagram.com/reel/x"),
@@ -867,6 +867,31 @@ same(Rules.reblur(oldPost, blurMap) { $0 == "m9" ? kept : nil }.media.map { $0.i
 same(Rules.reblur(oldPost, blurMap) { _ in nil }, oldPost, "reblur 흐린 사진이 없으면 그대로")
 blurred.file = ""; blurred.remote = true
 check(blurred.needFetch, "실패: 흐린 사진은 다른 기기가 새로 받아야 해요")
+
+// 직접 올린 릴스 링크 (웹 igCode·igHas, 서버 ig_code 와 같게)
+for u in ["https://www.instagram.com/p/Hand_My-1/?igsh=x", "https://instagram.com/reel/Hand_My-1/", "https://www.instagram.com/mukno/reel/Hand_My-1", "https://www.instagram.com/reels/Hand_My-1/"] {
+    same(Rules.igCode(u), "Hand_My-1", "igCode \(u)")
+}
+for u in ["https://www.instagram.com/share/reel/Hand_My-1/", "https://www.instagram.com/mukno/", ""] { same(Rules.igCode(u), "", "igCode 없음 \(u)") }
+var lk = gp
+lk.draft = Draft(kind: "reels", title: "t"); lk.url = "https://www.instagram.com/p/Hand_My-1/"; lk.igPosted = nil
+check(Rules.igHas(lk), "실패: 링크를 넣은 릴스는 성과를 불러올 수 있어야 해요")
+lk.url = ""
+check(!Rules.igHas(lk), "실패: 주소가 없으면 성과 단추도 없어야 해요")
+
+// 목록 나눠 보기 (웹 inChan·listAreas·sayPost, 2026-12-28 요청)
+func lp(_ id: String, _ ch: String, _ a: String, url: String = "", at: Int? = nil) -> Post {
+    var p = post(id); p.media = []; p.draft = nil; p.url = url; p.doneAt = at; p.created = 1
+    p.info["채널"] = ch; p.info["분야"] = a; p.info["대상"] = id; p.info["유형"] = "내돈내산"; p.info["마감일"] = ""
+    return p
+}
+let ll = [lp("블1", "블로그", "맛집"), lp("인1", "인스타", "제품"), lp("둘1", "둘다", "다이빙"), lp("끝1", "블로그", "", url: "u", at: 5), lp("끝2", "블로그", "맛집", url: "u", at: 9)]
+let ld = Date()
+same(Rules.listOfTab(ll, done: false, chan: "인스타", area: "", today: ld).map { $0.id }.sorted(), ["둘1", "인1"], "목록: 둘 다 만들 글은 인스타에도")
+same(Rules.listOfTab(ll, done: false, chan: "블로그", area: "맛집", today: ld).map { $0.id }, ["블1"], "목록: 블로그 맛집")
+same(Rules.listOfTab(ll, done: true, chan: "", area: "", today: ld).map { $0.id }, ["끝2", "끝1"], "목록: 최근 발행 순")
+same(Rules.listAreas(ll, "블로그"), ["맛집", "다이빙", "기타"], "목록: 그 채널 분야만, 순서 고정")
+same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 인스타, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

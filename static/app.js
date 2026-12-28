@@ -37,6 +37,7 @@ const SHOW = {
   내돈내산: ['지도', '필수키워드', '필수해시태그', '제공받은것'],
 };
 // 분야 = 내 블로그 카테고리 (카테고리안_V01.md). 서버 blog_draft.AREAS 와 같게
+const AREA_IC = { 맛집: 'bowl', '카페·디저트': 'cup', '아기랑 맛집': 'bottle', '아이랑 갈 곳': 'slide', 육아템: 'blocks', '육아 일상': 'book', 제품: 'box', 뷰티: 'drop', 다이빙: 'mask', 골프: 'flag' };   // 목록의 분야 그림
 const AREAS = ['맛집', '카페·디저트', '아기랑 맛집', '아이랑 갈 곳', '육아템', '육아 일상', '제품', '뷰티', '다이빙', '골프'];
 const PLATFORMS = ['리뷰노트', '레뷰', '디너의여왕', '리뷰플레이스', '서울오빠', '강남맛집', '미블', '링블', '태그바이', '투잡커넥트'];
 const FEEL = {
@@ -71,7 +72,7 @@ const QUICK = ['더 길게 써 줘', '더 짧게 줄여 줘', '말투를 더 친
 const JOB = { draft: '초안 쓰는 중', revise: '고치는 중', guide: '가이드 읽는 중' };
 const DATA_NOTE = '무료 제미나이로 보내는 사진과 글(느낀 점, 붙여넣은 가이드)은 구글이 서비스 개선에 쓰고 사람이 볼 수도 있어요. 얼굴·영수증·집 안 사진, 연락처·주소 같은 개인정보는 빼 주세요.';
 const MAX_B64 = 15_000_000;
-const BUSY_OK = new Set(['open', 'back', 'new', 'tab', 'ship', 'copyText', 'copyTitle', 'piece', 'pieceGo', 'savePhotos', 'blk', 'pick', 'msel', 'delete', 'pickMode', 'pickOne', 'pickAll', 'pickTrash', 'untrash', 'purge', 'purgeAll',
+const BUSY_OK = new Set(['listTab', 'listChan', 'listAll', 'listArea', 'listNear', 'listMonth', 'moreAreas', 'open', 'back', 'new', 'tab', 'ship', 'copyText', 'copyTitle', 'piece', 'pieceGo', 'savePhotos', 'blk', 'pick', 'msel', 'delete', 'pickMode', 'pickOne', 'pickAll', 'pickTrash', 'untrash', 'purge', 'purgeAll',
   'pasteUrl', 'saveUrl', 'copyUrl', 'backup', 'restore', 'myStyle', 'myStyleSave', 'myStyleOff', 'acct', 'acctMode', 'acctClose', 'acctRe', 'logout', 'syncNow', 'admin']);
 const NAVER_URL = /^https?:\/\/((m\.)?blog\.naver\.com|naver\.me)\//;
 const INSTA_URL = /^https?:\/\/(www\.)?instagram\.com\//;
@@ -227,6 +228,8 @@ const urlOf = m => { if (!m.blob) return ''; if (!urls.has(m.id)) urls.set(m.id,
 let posts = [], cur = null, tab = 'info', sel = null, mSel = null, view = null, perfYm = null;   // view 'perf' = 성과 페이지
 let trash = [], picking = false, picked = new Set();   // 휴지통 (2일 뒤 자동 삭제) · 목록에서 골라 지우기
 const TRASH_MS = 2 * 864e5;
+// 왼쪽 목록: [진행 중 | 발행 완료] 탭 + 분야 단추 (사용자가 목업 1번을 고름 2026-12-28). 저장하지 않아서 새로 열면 늘 '진행 중 + 전체'
+let lTab = 'doing', lChan = '', lArea = '', lMonths = {}, lMoreAreas = false, lKey = '', lScroll = 0;   // lScroll = 목록에서 글을 열 때 보던 높이 (돌아오면 그 자리로)
 // 내 말투: 고치기에서 쓴 방향 버튼(길이·말투·자막·첫 장면)을 채널별로 기억해 다음 초안부터 처음부터 반영
 const STYLE = { 길이: ['더 길게 써 줘', '더 짧게 줄여 줘'], 말투: ['말투를 더 친근하게', '더 담백하게'], 자막: ['자막을 더 짧게'], 첫장면: ['첫 장면을 더 강하게'] };
 const styleKey = p => isReels(p) ? 'reels' : 'blog';
@@ -266,9 +269,9 @@ function trackNote(p) {
     `고칠 것 <b>${w}건</b> — ` + (r === w ? '[모두 고치기] 한 번이면 돼요' : r ? `${r}건은 [모두 고치기], ${w - r}건은 직접` : '항목 옆 버튼으로 직접 해 주세요'), `오른쪽 위 [${upTo(p)}에 올리기]를 누를 차례예요`,
     p.draft?.kind === 'reels' ? '게시했으면 [인스타에 올리기] → <b>⑤ 릴스 주소</b>에 넣어 주세요' : '발행했으면 [네이버에 올리기] → <b>④ 글 주소</b>에 넣어 주세요'][now] ?? (GUIDE.has(p.info.유형) ? '<b>발행 완료</b> — 체험단 사이트에 글 주소를 제출하세요' : '<b>발행 완료</b>');
 }
-function progress(p) {   // 목록 카드: "4/6 검사" 글자 + 막대 하나 (P1-6, 색만으로 알리지 않게). 마감은 위 띠의 배지로만
+function progress(p) {   // 목록 카드: "4/6 검사" 글자 (막대는 card 가 아래에 그린다. 색만으로 알리지 않게)
   const { now } = steps(p), end = now < 0, k = end ? STEPS.length : now + 1;
-  return `<span class="prog"><span>${p.igJob ? '인스타에 올리는 중…' : `${k}/${STEPS.length} ${end ? '발행 완료' : STEPS[now]}${p.job ? ' 중' : ''}`}</span><i aria-hidden="true"><b style="width:${Math.round((end ? STEPS.length : now) / STEPS.length * 100)}%"></b></i></span>`;
+  return p.igJob ? '인스타에 올리는 중…' : `<b>${k}/${STEPS.length}</b> ${end ? '발행 완료' : STEPS[now]}${p.job ? ' 중' : ''}`;
 }
 function dday(p) {   // 마감까지 남은 날 (마감일이 없거나 발행했으면 null)
   if (!p.info.마감일 || p.url) return null;
@@ -295,6 +298,7 @@ const iosCard = () => !ios || navigator.standalone || localStorage.iosHintOff ? 
 let moreOpen = false;
 addEventListener('toggle', e => { if (e.target.matches?.('details.more')) moreOpen = e.target.open; }, true);
 function renderSide() {
+  followCur(); const ax = $('.areas')?.scrollLeft || 0;   // 폰에서 옆으로 민 분야 단추 자리를 그대로
   $('#side').innerHTML = `
   <header class="bar"><span class="brand">먹놀키 헬퍼<small>리뷰 초안</small></span><button class="help" data-act="tour">따라하기</button><a class="help" href="/guide">사용법</a></header>
   <div class="side-body">
@@ -321,26 +325,68 @@ function renderSide() {
       <p class="hint">${storeHint()}</p>
     </div>
   </div>`;
+  if ($('.areas')) { $('.areas').scrollLeft = ax; if (!ax) seeArea(); }
 }
-function rhythmHtml() {   // G-02: 발행한 글이 있을 때만
+function seeArea() {   // 폰: 고른 분야 단추가 옆으로 잘려 있으면 보이게 민다
+  const box = $('.areas'), on = box?.querySelector('[aria-pressed=true]'); if (!on) return;
+  const a = box.getBoundingClientRect(), b = on.getBoundingClientRect();
+  if (b.left < a.left || b.right > a.right) box.scrollLeft += b.left - a.left - 16;
+}
+function rhythmHtml() {   // G-02: 발행한 글이 있을 때만. 한 줄 (분야별 마지막 발행일은 성과 보기로 옮김 2026-12-28)
   if (!posts.some(p => p.url)) return '';
-  const r = rhythm(posts, Date.now()), last = Object.entries(r.last).sort((a, b) => a[1] < b[1] ? 1 : -1);
-  const ago = g => g === null ? '없음' : g ? g + '일 전' : '오늘';   // 평가 V02 3단계: 블로그·릴스 나눠서
-  return `<div class="rhythm ${r.warnBlog ? 'warn' : ''}"><div class="row"><span>이번 주 블로그 <b>${r.blog}편</b> · 릴스 <b>${r.reels}편</b><br><small>마지막 블로그 ${ago(r.gapBlog)} · 릴스 ${ago(r.gapReels)}</small></span><button class="btn small" data-act="perf">성과 보기</button></div>
-    ${r.warnBlog ? `<p class="dock-need" style="margin-top:6px">블로그를 2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요</p>` : r.blog < 2 ? '<p class="hint" style="margin:6px 0 0">블로그 주 2편이 목표예요</p>' : ''}
-    <details><summary>분야별 마지막 발행일</summary>${last.map(([a, d]) => `${h(a)} ${d.slice(5).replace('-', '/')}`).join(' · ')}</details></div>`;
+  const r = rhythm(posts, Date.now());
+  return `<div class="rhythm ${r.warnBlog ? 'warn' : 'line'}"><div class="row"><span>이번 주 블로그 <b>${r.blog}편</b> · 릴스 <b>${r.reels}편</b></span><button class="btn small" data-act="perf">성과 보기</button></div>
+    ${r.warnBlog ? `<p class="dock-need" style="margin-top:6px">블로그를 2주 넘게 쉬었어요. 짧은 글 하나라도 올리면 블로그 지수가 유지돼요</p>` : ''}</div>`;
+}
+const listArea = p => areaOf(p.info) || '기타';
+const nameOf = p => p.info.대상 || titleOf(p);   // 목록에서는 검색용 긴 제목보다 가게 이름을 먼저
+const doneTime = p => p.doneAt || p.created;
+const tabPosts = t => t === 'done' ? posts.filter(p => p.url).sort((a, b) => doneTime(b) - doneTime(a)) : posts.filter(p => !p.url).sort(byDeadline);
+const inChan = (p, c = lChan) => !c || (chanOf(p) === '인스타' ? c === '인스타' : c === '블로그' || both(p));   // 블로그·인스타 나눠 보기 (2026-12-28 요청). 둘 다 만들 글은 양쪽에
+const shownPosts = () => tabPosts(lTab).filter(p => inChan(p) && (!lArea || listArea(p) === lArea));   // 지금 목록에 보이는 글. 골라 지우기는 늘 이 안에서만
+function followCur() {   // 열어 둔 글이 새로 바뀌거나 발행·분야가 바뀌면 그 글이 보이는 탭·분야로 (새 글이나 발행한 글이 숨지 않게)
+  const k = cur ? `${cur.id}|${!!cur.url}|${listArea(cur)}|${chanOf(cur)}` : '';
+  if (k && k !== lKey) { const t = cur.url ? 'done' : 'doing'; if (t !== lTab) { lTab = t; picked.clear(); } if (!inChan(cur)) { lChan = ''; picked.clear(); } if (lArea && lArea !== listArea(cur)) { lArea = ''; picked.clear(); } }
+  lKey = k;
+  if (lChan && !posts.some(p => inChan(p))) lChan = '';
+  if (lArea && !posts.some(p => inChan(p) && listArea(p) === lArea)) lArea = '';   // 보던 분야의 글이 모두 없어지면 전체로
+}
+function areaBtns(src) {
+  const n = {}, has = new Set(posts.filter(p => inChan(p)).map(listArea)); for (const p of src) n[listArea(p)] = (n[listArea(p)] || 0) + 1;
+  const all = [...AREAS, ...[...has].filter(a => !AREAS.includes(a) && a !== '기타'), '기타'].filter(a => has.has(a));   // 순서는 늘 같게
+  if (all.length < 2 && !lArea) return '';
+  const few = all.length > 6 && !lMoreAreas, front = all.slice(0, 4);
+  if (few && lArea && !front.includes(lArea)) front[3] = lArea;
+  const b = (v, t, c, x) => `<button data-act="listArea" data-v="${h(v)}" class="${c ? '' : 'zero'}${x ? ' ex' : ''}" aria-pressed="${lArea === v}">${lArea === v ? ic('check') : ''}${h(t)} <i>${c || 0}</i></button>`;
+  return `<div class="areas ${few ? 'few' : ''}" role="group" aria-label="분야 고르기">${b('', '모든 분야', src.length)}${all.map(a => b(a, a, n[a], few && !front.includes(a))).join('')}${few ? `<button class="mo" data-act="moreAreas" aria-label="분야 ${all.length - 4}개 더 보기">+${all.length - 4}개 더</button>` : ''}</div>`;
+}
+function chanBtns() {   // 블로그·인스타 글이 둘 다 있을 때만
+  if (!lChan && !(posts.some(p => inChan(p, '블로그')) && posts.some(p => inChan(p, '인스타')))) return '';
+  const all = tabPosts(lTab);
+  return `<div class="lchan" role="group" aria-label="블로그·인스타 나눠 보기">${['', '블로그', '인스타'].map(c => `<button data-act="listChan" data-v="${c}" aria-pressed="${lChan === c}">${c || '전체'} <i>${all.filter(p => inChan(p, c)).length}</i></button>`).join('')}</div>`;
 }
 function listHtml() {
-  const doing = posts.filter(p => !p.url).sort(byDeadline), done = posts.filter(p => p.url).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  const scope = doing.length ? doing : done, allOn = scope.length && scope.every(x => picked.has(x.id));
-  const pickBtn = picking ? `<button class="btn small" data-act="pickAll">${allOn ? '모두 해제' : '모두 선택'}</button>`
+  const src = tabPosts(lTab).filter(p => inChan(p)), list = shownPosts(), done = lTab === 'done', allOn = list.length && list.every(x => picked.has(x.id));
+  const tabBtn = (t, name) => `<button data-act="listTab" data-v="${t}" aria-pressed="${lTab === t}">${name} <i>${tabPosts(t).length}</i></button>`;
+  const what = [lChan, lArea].filter(Boolean).join(' · '), hid = (done || what) ? tabPosts('doing').filter(p => !list.includes(p) && dday(p) !== null && dday(p) <= 3) : [], near = hid.length, late = hid.some(p => dday(p) < 0);   // 가려진 급한 글
+  const pickBtn = !list.length ? '' : picking ? `<button class="btn small" data-act="pickAll" aria-label="보이는 글 ${list.length}개 ${allOn ? '모두 해제' : '모두 선택'}">${allOn ? '모두 해제' : '모두 선택'}</button>`
     : `<button class="btn small" data-act="pickMode">선택</button>`;
-  return `${doing.length ? `<p class="sec"><span>진행 중 ${doing.length}</span>${pickBtn}</p><ul class="list">${doing.map(card).join('')}</ul>` : ''}
-    ${done.length ? `<details ${doing.length && !picking ? '' : 'open'}><summary class="sec">발행 완료 ${done.length}</summary>${doing.length ? '' : `<p class="sec" style="margin:8px 0 0"><span></span>${pickBtn}</p>`}<ul class="list" style="margin-top:10px">${done.map(card).join('')}</ul></details>` : ''}`;
+  const body = !list.length ? `<div class="lempty">${what ? `<b>${h(what)}</b> ` : ''}${done ? '발행한 글이 없어요' : '진행 중인 글이 없어요'}${what ? '<button class="btn small" data-act="listAll">전체 보기</button>' : ''}</div>`
+    : done ? monthsHtml(list) : `<ul class="list">${list.map(card).join('')}</ul>`;
+  return `<div class="lnav"><div class="ltabs" role="group" aria-label="글 상태">${tabBtn('doing', '진행 중')}${tabBtn('done', '발행 완료')}</div>${chanBtns()}${areaBtns(src)}</div>
+    ${near ? `<button class="lnear" data-act="listNear"><span>${done ? '진행 중' : '안 보이는 글 중'}에 마감이 ${late ? '지났거나 ' : ''}가까운 글 <b>${near}개</b></span><span class="go">보기</span></button>` : ''}
+    <div class="lbody"><p class="sec"><span>${what ? `${h(what)} <b>${list.length}</b>` : `글 <b>${list.length}개</b>`}</span>${pickBtn}</p>${body}</div>`;
+}
+function monthsHtml(list) {   // 발행 완료: 달별 묶음. 가장 최근 달만 펼치고, 20개 이하이거나 고르는 중이면 모두 펼친다 (안 보이는 글이 골라지지 않게)
+  const m = {}; for (const p of list) (m[kst(doneTime(p)).slice(0, 7)] ||= []).push(p);
+  return Object.entries(m).map(([ym, l], i) => {
+    const on = picking || (lMonths[ym] ?? (i === 0 || list.length <= 20));
+    return `<section class="mon"><button class="mhead" data-act="listMonth" data-v="${ym}" aria-expanded="${on}" ${picking ? 'disabled' : ''}>${ic('chev')}${ym.slice(0, 4)}년 ${+ym.slice(5)}월 <b>${l.length}</b></button>${on ? `<ul class="rows">${l.map(row).join('')}</ul>` : ''}</section>`;
+  }).join('');
 }
 function pickBar() {   // 디자인 검토 반영: [취소] · 상태 · [휴지통으로] 셋만 (모두 선택은 목록 머리)
   if (!picking) return '';
-  const n = picked.size;
+  const n = shownPosts().filter(x => picked.has(x.id)).length;
   return `<div class="pickbar" role="group" aria-label="고른 글">
     <button class="btn text" data-act="pickMode">취소</button>
     <span class="pb-n">${n ? `<b>${n}개</b> 골랐어요` : '글을 눌러 고르세요'}</span>
@@ -364,15 +410,30 @@ async function toTrash(list) {   // 휴지통으로 (기기에서는 2일 뒤 bo
   if (list.includes(cur)) { cur = null; history.replaceState({ id: null }, ''); }
   toast(`${list.length}개를 휴지통으로 옮겼어요 · 2일 뒤 자동으로 지워져요`, 4000);
 }
-function card(p) {
-  const tc = TC[p.info.유형] || 'exp';
-  const pick = picking ? `role="checkbox" aria-checked="${picked.has(p.id)}" aria-label="${h(titleOf(p))} · ${h(p.info.유형)}"` : '';
-  return `<li><button class="waybill ${p === cur && !picking ? 'sel' : ''}" data-act="${picking ? 'pickOne' : 'open'}" data-id="${h(p.id)}" ${pick}>
-    ${picking ? `<span class="pickbox" aria-hidden="true">${ic('check')}</span>` : ''}
-    <span class="band t-${tc}"><span>${isReels(p) ? '인스타 · ' : ''}${h(p.info.유형)}${p.info.유형 === '체험단' && p.info.플랫폼 ? ' · ' + h(p.info.플랫폼) : ''}${p.url ? ' · 발행 완료' : ''}</span>${ddayTag(dday(p))}${needViews(p) ? '<span class="dday">조회수 적기</span>' : p.stats?.views ? `<span class="dday" style="background:transparent;color:inherit">조회 ${h(p.stats.views)}</span>` : ''}</span>
-    <span class="cells"><span class="cell"><span class="k">가게·제품</span><span class="v">${h(titleOf(p))}</span></span>
-    <span class="cell"><span class="k">사진</span><span class="v">${p.media.length}장</span></span></span>
-    ${progress(p)}</button></li>`;
+const chanOf = p => p.draft?.kind === 'reels' || isReels(p) ? '인스타' : both(p) ? '블로그+인스타' : '블로그';
+const chTag = p => `<span class="ch ${chanOf(p) === '인스타' ? 'reel' : ''}">${chanOf(p)}</span>`;
+const adTag = p => p.info.유형 === '내돈내산' ? '' : `<span class="band t-${TC[p.info.유형] || 'exp'}">${h(p.info.유형)}${p.info.유형 === '체험단' && p.info.플랫폼 ? ' · ' + h(p.info.플랫폼) : ''}</span>`;   // 광고 표시가 필요한 글은 늘 보이게
+const areaIc = p => ic(AREA_IC[listArea(p)] || 'tag');
+const hasMouse = matchMedia('(hover:hover)');
+function sayPost(p) {   // 화면 읽어 주는 기능용 한 문장 ('D-2'·'4/6'·'12/28' 이 빼기·분수로 읽히지 않게)
+  const n = dday(p), { now } = steps(p), t = p.info.유형, d = kst(doneTime(p));
+  return [nameOf(p), t === '내돈내산' ? '' : t + (t === '체험단' && p.info.플랫폼 ? ' ' + p.info.플랫폼 : ''), n === null ? '' : n < 0 ? '마감 지남' : n ? `마감까지 ${n}일` : '오늘 마감', listArea(p), chanOf(p),
+    p.url ? `${+d.slice(5, 7)}월 ${+d.slice(8)}일 발행` : p.igJob ? '인스타에 올리는 중' : `${STEPS.length}단계 중 ${now + 1}단계 ${STEPS[now]}${p.job ? ' 중' : ''}`,
+    p.url ? (needViews(p) ? '조회수 적기' : p.stats?.views ? `조회 ${p.stats.views}` : '') : `사진 ${p.media.length}장`].filter(Boolean).join(', ');
+}
+const pickAttr = (p, cls) => `class="${cls} ${p === cur && !picking ? 'sel' : ''}" data-act="${picking ? 'pickOne' : 'open'}" data-id="${h(p.id)}" aria-label="${h(sayPost(p))}" ${hasMouse.matches ? `title="${h(titleOf(p))}"` : ''} ${picking ? `role="checkbox" aria-checked="${picked.has(p.id)}"` : p === cur ? 'aria-current="true"' : ''}`;
+const pickBox = () => picking ? `<span class="pickbox" aria-hidden="true">${ic('check')}</span>` : '';
+function card(p) {   // 진행 중: 가게 이름 → 분야·올릴 곳·사진 수 → 단계 막대
+  const { now } = steps(p), top = adTag(p) + ddayTag(dday(p));
+  return `<li><button ${pickAttr(p, 'lc')}>${pickBox()}${top ? `<span class="c0">${top}</span>` : ''}
+    <span class="c1"><b class="nm">${h(nameOf(p))}</b><span class="st">${progress(p)}</span></span>
+    <span class="c2"><span class="ar">${areaIc(p)}${h(listArea(p))}</span>${chTag(p)}<span class="pn">사진 ${p.media.length}장</span></span>
+    <span class="pbar" aria-hidden="true"><b style="width:${Math.round((now < 0 ? STEPS.length : now) / STEPS.length * 100)}%"></b></span></button></li>`;
+}
+function row(p) {   // 발행 완료: 한 줄. 광고 표시·조회수가 있으면 아래에 작게
+  const sub = adTag(p) + (needViews(p) ? '<b>조회수 적기</b>' : p.stats?.views ? `<span>조회 ${h(p.stats.views)}</span>` : '');
+  return `<li><button ${pickAttr(p, 'lr')}>${pickBox()}<span class="ri">${areaIc(p)}<span class="sr">${h(listArea(p))}</span></span>
+    <span class="rt"><b class="nm">${h(nameOf(p))}</b>${sub ? `<span class="rs">${sub}</span>` : ''}</span>${chTag(p)}<span class="when">${kst(doneTime(p)).slice(5).replace('-', '/').replace(/^0/, '')}</span></button></li>`;
 }
 function renderMain() {
   const p = cur;
@@ -902,8 +963,10 @@ async function recordReel(p, cv, tries = 0) {
   ac?.suspend();
   if (!ok || !parts.length) throw new Error('stopped');
   const ext = type.includes('mp4') ? 'mp4' : 'webm';
-  return Object.assign(new File([new Blob(parts, { type: type.split(';')[0] })], `릴스_${(p.info.대상 || 'reel').replace(/[\\/:*?"<>|\s]+/g, '_')}.${ext}`, { type: type.split(';')[0] }), { poster });
+  return Object.assign(new File([new Blob(parts, { type: type.split(';')[0] })], `${fileStem(p)}_릴스.${ext}`, { type: type.split(';')[0] }), { poster });
 }
+// 저장 파일 이름: 글 제목 + 게시글 순서 번호 (어느 발행물 것인지 알아보게, 두 앱 Rules.fileStem 과 같게)
+const fileStem = p => (p.draft?.title || p.info.대상 || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).replace(/^\.+/, '').trim() || '먹놀키';
 async function saveFiles(files) {
   if (ios && navigator.canShare?.({ files })) {
     // 사파리는 버튼을 누른 직후에만 저장 창을 띄워 준다. 영상을 만드는 20~40초 사이에 그 시간이 지나므로 다시 한 번 누르게 한다 (2026-12-23)
@@ -978,7 +1041,7 @@ function shipDialog(p) {
     ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
     <ol class="ship">
       <li class="${p.savedPhotos ? 'did' : ''}"><b>사진 ${used.length}개 저장</b>
-        <p>글 순서대로 01, 02… 번호가 붙어요.</p>
+        <p>파일 이름은 '글 제목_01, 02…'(글 순서)예요.</p>
         <div class="strip">${used.map((m, k) => `<figure><span>${pad(k + 1)}</span>${m?.thumb ? `<img src="${m.thumb}" alt="">` : ''}</figure>`).join('')}</div>
         <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="savePhotos" ${used.length ? '' : 'disabled'}>${ic('down')}사진 저장</button></div>
         <details><summary>자세히</summary><p>위치정보는 지워져요${vids ? ' (영상은 남을 수 있어요)' : ''}. ${ios ? '공유 창에서 [이미지 저장]을 고르세요.' : touch ? '갤러리의 다운로드(Download) 앨범에 들어가요.' : '여러 파일 다운로드를 물으면 [허용]을 누르세요.'}</p></details></li>
@@ -1012,11 +1075,30 @@ function statsBox(p) {   // G-01 성과 기록: 발행한 글에 조회수 (릴�
   const reel = p.draft?.kind === 'reels', s = p.stats || {};
   return `<div class="stats"><label for="viewsIn">조회수<input id="viewsIn" inputmode="numeric" value="${h(s.views ?? '')}" placeholder="${reel ? '인스타 인사이트' : '블로그 앱 [통계]'}"></label>
       <button type="button" class="btn small" data-act="saveViews">저장</button>
-      ${reel && p.igPosted && igTok ? `<button type="button" class="btn small" data-act="igStats">인스타 성과 불러오기</button>` : ''}
+      ${igTok && igHas(p) ? `<button type="button" class="btn small" data-act="igStats">인스타 성과 불러오기</button>` : ''}
       ${GUIDE.has(p.info.유형) ? `<button type="button" class="btn small" data-act="copyReport">${ic('copy')}업체 결과 보고 문구</button>` : ''}</div>
     ${reel && p.url && p.draft.notice?.length && p.info.유형 !== '쿠팡' ? `<label class="ig-ok"><input type="checkbox" data-act="labelOk" ${p.labelOk || p.after?.label ? 'checked' : ''}>인스타 앱에서 유료 파트너십 레이블을 켰어요 (릴스 [⋯] → 수정)</label>` : ''}
     ${s.reach !== undefined ? `<p class="hint">도달 ${h(s.reach ?? '-')} · 저장 ${h(s.saved ?? '-')} · 보내기 ${h(s.shares ?? '-')}${s.watch ? ` · 평균 시청 ${h(s.watch)}초` : ''} (${kst(s.at)} 기준)</p>` : ''}
-    <p class="hint">발행 7일 뒤 조회수를 적어 두면 [성과 보기]가 잘 되는 분야를 알려 줘요.</p>`;
+    <p class="hint">발행 7일 뒤 ${igTok && igHas(p) ? '[인스타 성과 불러오기]를 한 번 더 누르면' : '조회수를 적어 두면'} [성과 보기]가 잘 되는 분야를 알려 줘요.</p>`;
+}
+// 성과를 불러올 수 있는 글: 앱이 올렸거나(igPosted), 직접 올리고 링크를 넣은 릴스 (2026-12-28 사용자 요청)
+const igHas = p => !!p.url && (!!p.igPosted || (p.draft?.kind === 'reels' && INSTA_URL.test(p.url)));
+const igCode = u => (/instagram\.com\/(?!share\/)(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{5,40})/.exec(u || '') || [])[1] || '';   // 링크의 게시물 글자 (서버 ig_code 와 같게)
+async function igFetch(list) {   // 성과를 20개씩 불러와 글에 적는다. 링크만 있는 글은 서버가 번호를 찾아 준다 → {n: 불러온 수, err: 못 불러온 까닭}
+  let n = 0, err = '';
+  for (let i = 0; i < list.length; i += 20) {
+    const part = list.slice(i, i + 20);
+    const r = await api('/api/ig/insights', { token: igTok, ids: part.filter(x => x.igPosted).map(x => x.igPosted), urls: part.filter(x => !x.igPosted).map(x => x.url) });
+    for (const x of part) {
+      const id = x.igPosted || r.found?.[x.url], s = id && r.insights[id];
+      if (!s) { err ||= `@${localStorage.igUser} 계정에서 이 게시물을 못 찾았어요. 릴스의 [⋯] → [링크 복사]로 가져온 주소인지 확인해 주세요`; continue; }
+      x.igPosted = id;
+      if (s.error) err = s.error + ' (토큰을 만들 때 인사이트 권한도 체크해야 해요)';
+      else { n++; x.stats = { ...(x.stats || {}), views: s.views ?? x.stats?.views, reach: s.reach, saved: s.saved, shares: s.shares, watch: s.ig_reels_avg_watch_time ? Math.round(s.ig_reels_avg_watch_time / 100) / 10 : undefined, at: Date.now() }; }
+      await save(x);
+    }
+  }
+  return { n, err };
 }
 
 // 올리기·확인·저장 창은 '지금 보는 글'의 것. 글을 옮기면 닫아, 창에 보이는 글과 버튼이 하는 일이 갈리지 않게 (평가 V05 P0-1)
@@ -1041,14 +1123,14 @@ function shipReels(p) {
     ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
     <ol class="ship">
       <li class="${p.savedPhotos ? 'did' : ''}"><b>릴스 영상 만들기 (약 ${secs(d)}초)</b>
-        <p>자막${d.ad ? '과 [광고] 표시' : ''}를 넣은 세로 영상을 저장해요. <b>영상 길이만큼 걸리니 화면을 켜 두세요.</b></p>
+        <p>자막${d.ad ? '과 [광고] 표시를' : '을'} 넣은 세로 영상을 저장해요. <b>영상 길이만큼 걸리니 화면을 켜 두세요.</b></p>
         <canvas id="reelRec" class="reel-cv small" width="720" height="1280" aria-label="릴스 만드는 화면"></canvas>
         <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="reelSave">${ic('down')}${reelReady(p) ? '영상 저장' : '영상 만들어 저장'}</button>
           ${reelReady(p) ? '<button type="button" class="btn" data-act="reelSave" data-v="new">다시 만들기</button>' : ''}
           <button type="button" class="btn" data-act="savePhotos">사진만 저장</button></div>
-        <details><summary>자세히</summary><p>음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.</p></details></li>
+        <details><summary>자세히</summary><p>음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 이름은 '글 제목_01, 02…'(장면 순서)예요.</p></details></li>
       <li class="${p.copiedText ? 'did' : ''}"><b>캡션 복사</b>
-        <p>맨 앞 [광고] 줄은 지우지 마세요.</p>
+        ${d.notice?.length ? '<p>맨 앞 [광고] 줄은 지우지 마세요.</p>' : ''}
         <div class="acts"><button type="button" class="btn wide ${p.savedPhotos && !p.copiedText ? 'primary' : ''}" data-act="copyText">${ic('copy')}${p.copiedText ? '캡션 다시 복사' : '캡션 복사'}</button></div></li>
       <li class="${p.url ? 'did' : ''}"><b>인스타에 바로 올리기</b>
         <p>${igTok ? `<b>@${h(localStorage.igUser)}</b> 계정에 영상과 캡션을 한 번에 올려요. 올리기 전에 영상·캡션을 한 번 더 보여 드려요.` : '인스타를 한 번 연결해 두면 확인 뒤 버튼 한 번으로 올라가요.'}</p>
@@ -1205,9 +1287,10 @@ function perfPage() {   // 성과 보기 (네이버 블로그 통계·인스타 
         <p><b>인스타 팔로워</b>: 인스타를 연결해 두면 하루 한 번 자동으로 적혀요. 위 '인스타 팔로워' 표에서 주별로 볼 수 있어요</p>
         <p><b>조회수</b>: 글마다 발행 7일 뒤 — 블로그는 네이버 블로그 앱 [통계], 릴스는 [인스타 성과 불러오기]</p>
         <p>발행·조회수·<b>체험단 진행</b>은 앱이 자동으로 세요. 체험단 진행은 그달에 만든 체험단·제품리뷰 글 수예요 (블로그+릴스 짝 글은 한 번만).</p></div></details></section>
+    ${posts.some(p => p.url && p.doneAt) ? `<details class="pcard"><summary>분야별 마지막 발행일</summary><table class="mtable">${Object.entries(rhythm(posts, Date.now()).last).sort((a, b) => a[1] < b[1] ? 1 : -1).map(([a, d]) => `<tr><td>${h(a)}</td><td class="n">${d.slice(5).replace('-', '/')}</td></tr>`).join('')}</table></details>` : ''}
     <details class="pcard"><summary>표로 보기</summary><table class="mtable"><tr><th>달</th><th class="n">발행</th><th class="n">조회수</th><th class="n">글당</th><th class="n">진행</th>${kind === 'all' ? '<th class="n">수익(원)</th>' : ''}</tr>
       ${r.months.map(x => `<tr><td>${x.ym.replace('-', '.')}</td><td class="n">${x.n}</td><td class="n">${won(x.views)}</td><td class="n">${won(x.avg)}</td><td class="n">${x.picked}</td>${kind === 'all' ? `<td class="n">${won(x.income)}</td>` : ''}</tr>`).join('')}</table></details>
-    <div class="row"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button>${igTok && posts.some(x => x.igPosted && x.url) ? `<button type="button" class="btn" data-act="igStatsAll">릴스 성과 모두 불러오기</button>` : ''}</div>
+    <div class="row"><button type="button" class="btn" data-act="copyPortfolio">${ic('copy')}포트폴리오 복사</button>${igTok && posts.some(igHas) ? `<button type="button" class="btn" data-act="igStatsAll">릴스 성과 모두 불러오기</button>` : ''}</div>
   </div>`;
 }
 async function igCheck(p) {   // B-05: 올리기가 끊겼을 때 정말 올라갔는지 (최근 게시물 캡션 대조)
@@ -1402,22 +1485,28 @@ async function copy(text) {
 
 // ---------- 동작 ----------
 function newPost() {
-  const last = posts[0]?.info || {};
+  const last = posts[0]?.info || {}, usual = localStorage.lastChannel || last.채널 || '블로그';   // 늘 '둘 다'로 만들던 사람은 채널을 골라 봐도 그대로 (한쪽이 조용히 빠지지 않게)
   const p = { id: uid(), created: Date.now(), updated: Date.now(), media: [], draft: null, prevDraft: null, warns: [],
-    info: { 채널: localStorage.lastChannel || last.채널 || '블로그', 유형: last.유형 || '체험단', 분야: last.분야 || '', 플랫폼: last.플랫폼 || '', 느낌칩: [] } };
+    info: { 채널: lChan && usual !== '둘다' ? lChan : usual, 유형: last.유형 || '체험단', 분야: lArea ? (lArea === '기타' ? '' : lArea) : last.분야 || '', 플랫폼: last.플랫폼 || '', 느낌칩: [] } };
   posts.unshift(p); save(p); return p;
 }
 const isEmpty = p => !p.media.length && !p.draft && !p.info.대상 && !feeling(p);
 function open(p, push = true) {
+  if (p && !cur && !view) lScroll = scrollY;
+  const over = push && history.state?.pick; picking = false; picked.clear(); skipPop = false;   // 고르는 중에 새 글을 열면 고르기를 끝냄
   if (cur !== p) closeDlgs();
   if (cur && cur !== p && isEmpty(cur) && !cur.job) { posts = posts.filter(x => x !== cur); dbDel(cur.id); syncDrop(cur); }
   cur = p; sel = null; mSel = null; view = null; tab = p?.draft ? 'draft' : 'info';
-  if (push) history.pushState({ id: p?.id }, '');
-  render(); scrollTo(0, 0);
+  if (push) history[over ? 'replaceState' : 'pushState']({ id: p?.id }, '');
+  render(); scrollTo(0, p ? 0 : lScroll); if (!p) lScroll = 0;
   fetchMedia(p);   // 다른 기기에서 넣은 사진은 글을 열 때 받는다 (sync.js)
   if (p?.draft && p.dirty) recheck(p).then(() => { save(p); if (cur === p) render(); });
 }
-addEventListener('popstate', e => { open(posts.find(p => p.id === e.state?.id) || null, false); if (e.state?.perf || e.state?.admin) { view = e.state.perf ? 'perf' : 'admin'; render(); } });
+// 고르기는 방문 기록을 하나 남긴다: 폰에서 뒤로 가기를 누르면 사이트를 나가지 않고 고르기만 끝남
+let skipPop = false;
+function pickStart() { picking = true; picked.clear(); skipPop = false; history.pushState({ id: cur?.id, pick: 1 }, ''); render(); }
+function pickEnd() { picking = false; picked.clear(); if (history.state?.pick) { skipPop = true; history.back(); } render(); }
+addEventListener('popstate', e => { if (skipPop) { skipPop = false; return; } if (picking) { picking = false; picked.clear(); render(); return; } open(posts.find(p => p.id === e.state?.id) || null, false); if (e.state?.perf || e.state?.admin) { view = e.state.perf ? 'perf' : 'admin'; render(); } });
 
 async function addFiles(p, files) {
   if (!files.length || !p) return;
@@ -1561,13 +1650,29 @@ document.addEventListener('click', async e => {
   else if (act === 'open') open(posts.find(x => x.id === el.dataset.id));
   else if (act === 'back') history.back();
   else if (act === 'delete') { await toTrash([p]); render(); }
-  else if (act === 'pickMode') { picking = !picking; picked.clear(); render(); }
+  else if (act === 'pickMode') picking ? pickEnd() : pickStart();
   else if (act === 'pickOne') { const id = el.dataset.id; picked.has(id) ? picked.delete(id) : picked.add(id); renderSide(); $(`[data-act=pickOne][data-id="${id}"]`)?.focus({ preventScroll: true }); }
-  else if (act === 'pickAll') { const d = posts.filter(x => !x.url), s = d.length ? d : posts, all = s.every(x => picked.has(x.id)); s.forEach(x => all ? picked.delete(x.id) : picked.add(x.id)); renderSide(); $('[data-act=pickAll]')?.focus({ preventScroll: true }); }
+  else if (act === 'pickAll') { const s = shownPosts(), all = s.every(x => picked.has(x.id)); s.forEach(x => all ? picked.delete(x.id) : picked.add(x.id)); renderSide(); $('[data-act=pickAll]')?.focus({ preventScroll: true }); }
+  else if (/^(listTab|listChan|listAll|listArea|listNear|listMonth|moreAreas)$/.test(act)) {
+    const v = el.dataset.v, n = picked.size;
+    if (act === 'listMonth') lMonths[v] = el.getAttribute('aria-expanded') !== 'true';
+    else if (act === 'moreAreas') lMoreAreas = true;
+    else {
+      if (act === 'listTab') lTab = v; else if (act === 'listChan') lChan = v; else if (act === 'listArea') lArea = v; else { if (act === 'listNear') lTab = 'doing'; lChan = lArea = ''; }
+      picked.clear(); if (n) toast('보이는 글이 바뀌어서 고른 것을 비웠어요', 4000);
+    }
+    renderSide(); (act === 'moreAreas' ? $('.areas [aria-pressed=true]') : $(`[data-act=${act}][data-v="${CSS.escape(v || '')}"]`))?.focus({ preventScroll: true });
+    if (/^list(Near|All)$/.test(act)) $(`[data-act=listTab][data-v=${lTab}]`)?.focus({ preventScroll: true });
+    if (/^list(Tab|Chan|All|Area|Near)$/.test(act)) seeArea();
+  }
   else if (act === 'pickTrash') {
-    const list = posts.filter(x => picked.has(x.id));
-    if (!list.length || list.some(x => x.job) && !confirm('초안을 만드는 중인 글이 있어요. 그래도 휴지통으로 옮길까요?')) return;
-    await toTrash(list); picking = false; picked.clear(); render();
+    const list = shownPosts().filter(x => picked.has(x.id));
+    if (!list.length) return;
+    const pub = list.filter(x => x.url).length;   // 많이 고르거나 발행한 글이 들어 있으면 한 번 묻는다
+    const why = [list.some(x => x.job) && '초안을 만드는 중인 글이 있어요.', pub && `발행한 글 ${pub}개가 들어 있어요. 네이버·인스타에 올린 글은 그대로 있어요.`,
+      lChan && list.some(x => inChan(x, '블로그') && inChan(x, '인스타')) && '블로그와 인스타를 함께 만들 글은 양쪽에서 사라져요.'].filter(Boolean);
+    if ((why.length || list.length >= 10) && !confirm([...why, `글 ${list.length}개를 휴지통으로 옮길까요? ${TRASH_MS / 864e5}일 뒤 지워져요.`].join('\n'))) return;
+    await toTrash(list); pickEnd();
   }
   else if (act === 'untrash') {
     const q = trash.find(x => x.id === el.dataset.id); if (!q) return;
@@ -1679,26 +1784,21 @@ document.addEventListener('click', async e => {
     toast(v ? '조회수를 적었어요' : '조회수를 지웠어요'); shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p);
   }
   else if (act === 'igStats') {
+    el.disabled = true;
     try {
-      const r = (await api('/api/ig/insights', { token: igTok, ids: [p.igPosted] })).insights[p.igPosted] || {};
-      if (r.error) throw new Error(r.error + ' (토큰을 만들 때 인사이트 권한도 체크해야 해요)');
-      p.stats = { ...(p.stats || {}), views: r.views ?? p.stats?.views, reach: r.reach, saved: r.saved, shares: r.shares, watch: r.ig_reels_avg_watch_time ? Math.round(r.ig_reels_avg_watch_time / 100) / 10 : undefined, at: Date.now() };
-      await save(p); shipDialog(p); renderSide(); toast('인스타 성과를 불러왔어요');
-    } catch (e) { toast(e.message, 7000); }
+      const { n, err } = await igFetch([p]);
+      if (!n) throw new Error(err);
+      if (cur === p && $('#ship').open) shipDialog(p);
+      renderSide(); toast('인스타 성과를 불러왔어요');
+    } catch (e) { toast(e.message, 7000); } finally { el.disabled = false; }
   }
   else if (act === 'labelOk') { p.labelOk = el.checked ? Date.now() : 0; if (!el.checked && p.after?.label) delete p.after.label;   // 예전 체크(after.label)도 함께 끔 (디자인 재검토: 체크칸 하나로)
     await save(p); renderSide(); $('#note').innerHTML = trackNote(p); }
   else if (act === 'igStatsAll') {   // 평가 V02 3단계: 올린 릴스 성과를 한 번에 (20개씩)
-    const list = posts.filter(x => x.igPosted && x.url), ids = list.map(x => x.igPosted);
-    el.disabled = true; let n = 0, err = '';
+    el.disabled = true;
     try {
-      for (let i = 0; i < ids.length; i += 20) {
-        const got = (await api('/api/ig/insights', { token: igTok, ids: ids.slice(i, i + 20) })).insights;
-        for (const x of list) { const r = got[x.igPosted]; if (!r) continue; if (r.error) { err = r.error; continue; }
-          x.stats = { ...(x.stats || {}), views: r.views ?? x.stats?.views, reach: r.reach, saved: r.saved, shares: r.shares, watch: r.ig_reels_avg_watch_time ? Math.round(r.ig_reels_avg_watch_time / 100) / 10 : undefined, at: Date.now() };
-          await save(x); n++; }
-      }
-      render(); toast(n ? `릴스 ${n}편의 성과를 불러왔어요${err ? ' (일부는 못 불러왔어요)' : ''}` : err + ' (토큰을 만들 때 인사이트 권한도 체크해야 해요)', 6000);
+      const { n, err } = await igFetch(posts.filter(igHas));
+      render(); toast(n ? `릴스 ${n}편의 성과를 불러왔어요${err ? ' (일부는 못 불러왔어요)' : ''}` : err, 6000);
     } catch (e) { toast(e.message, 7000); } finally { el.disabled = false; }
   }
   else if (act === 'copyReport') toast(await copy(resultReport(p)) ? '결과 보고 문구를 복사했어요 · 업체 문자·카톡에 붙여넣어 보내세요' : '복사가 막혔어요', 5000);
@@ -1756,14 +1856,14 @@ document.addEventListener('click', async e => {
     for (const [k, mm] of usedMedia(p.draft).entries()) {
       const m = p.media.find(x => x.id === mm.file);
       if (!m?.blob) { kept++; continue; }   // 다른 기기에만 있는 사진
-      const base = `${pad(k + 1)}_${m.name.replace(/\.[^.]+$/, '')}`;
+      const base = `${fileStem(p)}_${pad(k + 1)}`;
       if (m.kind === '사진') {
         try {   // 다시 그려 저장하면 위치정보(EXIF)가 빠진다. 4096px 넘는 사진만 살짝 줄어듦
           const blob = await (await fetch(await still(m, 4096, .92))).blob();
           files.push(new File([blob], base + '.jpg', { type: 'image/jpeg' })); continue;
         } catch { kept++; }
       }
-      files.push(new File([m.blob], `${pad(k + 1)}_${m.name}`, { type: m.blob.type }));
+      files.push(new File([m.blob], `${base}.${m.name.split('.').pop()}`, { type: m.blob.type }));
     }
     toast(kept ? `${kept}장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)` : '위치정보를 지웠어요', 4000);
     try {
@@ -1776,10 +1876,18 @@ document.addEventListener('click', async e => {
 async function saveUrl(p) {
   const v = $('#urlIn').value.trim();
   if (p.draft?.kind === 'reels' ? !INSTA_URL.test(v) : !NAVER_URL.test(v)) { toast(p.draft?.kind === 'reels' ? '인스타 릴스 주소를 넣어 주세요 (instagram.com/…)' : '네이버 블로그 글 주소를 넣어 주세요 (blog.naver.com/…)', 5000); return; }
+  if (p.url && igCode(p.url) !== igCode(v)) delete p.igPosted;   // 다른 게시물로 바꿨으면 번호도 새로 찾는다
   p.url = v; p.doneAt ||= Date.now(); await save(p);
   const miss = attachList(p.info).filter(x => !(p.attached || []).includes(x));
-  toast(miss.length ? `발행 완료로 표시했어요 · 가이드 필수 첨부(${miss.join(', ')})를 넣었는지 확인해 주세요` : '발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요', miss.length ? 7000 : 4000);
+  const msg = miss.length ? `발행 완료로 표시했어요 · 가이드 필수 첨부(${miss.join(', ')})를 넣었는지 확인해 주세요` : '발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요', ms = miss.length ? 7000 : 4000;
+  toast(msg, ms);
   shipDialog(p); renderSide(); $('#note').innerHTML = trackNote(p); $('.post-head .track').outerHTML = track(p);
+  if (!igTok || !igHas(p)) return;
+  try {   // 링크를 넣으면 성과도 바로 (2026-12-28 사용자 요청)
+    const { n, err } = await igFetch([p]);
+    toast(n ? `성과도 불러왔어요 · ${msg}` : `주소는 저장했어요 · ${err}`, n ? ms : 8000);
+  } catch (e) { return toast(`주소는 저장했어요 · 성과는 못 불러왔어요: ${e.message}`, 8000); }
+  renderSide(); if (cur === p && $('#ship').open && !reelMaking) shipDialog(p);
 }
 async function copyBody(p, again) {
   const hard = (p.warns || []).some(s => /표시 문구|쿠팡 링크/.test(s));
@@ -1791,7 +1899,7 @@ async function copyBody(p, again) {
 }
 document.addEventListener('toggle', e => { if (cur && e.target.parentElement?.id === 'settings') cur.openFields = e.target.open; }, true);   // 다시 그려도 펼친 채로
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && picking && !document.querySelector('dialog[open]')) { picking = false; picked.clear(); render(); }
+  if (e.key === 'Escape' && picking && !document.querySelector('dialog[open]')) pickEnd();
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.blk[role=button]')) { e.preventDefault(); e.target.click(); }
 });
 document.addEventListener('submit', e => {

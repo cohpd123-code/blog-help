@@ -204,7 +204,7 @@ object Rules {
         p.url.isNotEmpty() && p.doneAt != null && now - p.doneAt > 7 * DAY_MS && (p.stats?.views ?: 0L) == 0L
 
     /** G-02 발행 리듬: week = 이번 주(월요일부터, 한국 날짜) 발행 수, last = 분야 → 마지막 발행일, gap = 마지막 발행 뒤 지난 날(없으면 null), warn = 14일 이상 */
-    /** 평가 V02 3단계: blog·reels = 이번 주 편수, gapBlog·gapReels = 마지막 발행 뒤 지난 날(없으면 null), warnBlog = 블로그 14일 공백 (rules.js rhythm. 아래 얼린 Kotlin 판은 예전 값으로 채움) */
+    /** 평가 V02 3단계: blog·reels = 이번 주 편수, gapBlog·gapReels = 마지막 발행 뒤 지난 날(없으면 null), warnBlog = 블로그 14일 공백 (rules.js rhythm.) */
     data class Rhythm(val week: Int, val last: Map<String, String>, val gap: Long?, val warn: Boolean,
                       val blog: Int = week, val reels: Int = 0, val gapBlog: Long? = gap, val gapReels: Long? = null, val warnBlog: Boolean = warn)
     fun rhythm(list: List<Post>, now: Long): Rhythm {
@@ -214,9 +214,12 @@ object Rules {
         val pub = list.filter { it.url.isNotEmpty() && it.doneAt != null && it.doneAt != 0L }
         val last = LinkedHashMap<String, Long>()
         for (p in pub) { val a = areaOf(p.info).ifEmpty { "기타" }; if ((last[a] ?: 0L) < p.doneAt!!) last[a] = p.doneAt }
-        val latest = pub.maxOfOrNull { it.doneAt!! } ?: 0L
-        val gap = if (latest != 0L) today - day(latest) else null
-        return Rhythm(pub.count { day(it.doneAt!!) >= monday }, last.mapValues { kst(it.value) }, gap, gap != null && gap >= 14)
+        fun gapOf(l: List<Post>) = l.maxOfOrNull { it.doneAt!! }?.let { today - day(it) }
+        fun week(l: List<Post>) = l.count { day(it.doneAt!!) >= monday }
+        val gap = gapOf(pub)
+        val (r, b) = pub.partition { upTo(it) == "인스타" }   // 엔진이 늦게 뜨면(켠 직후) 이 값이 그대로 보이므로 rules.js 와 같게 나눈다 (4.12 가상 폰 시험)
+        return Rhythm(week(pub), last.mapValues { kst(it.value) }, gap, gap != null && gap >= 14,
+            week(b), week(r), gapOf(b), gapOf(r), (gapOf(b) ?: 0L) >= 14)
     }
 
     /** G-05 월간 돌아보기. extra = 직접 적은 coupang·apply·picked (글자). rows = 분야 → (편수, 조회수 합) */
@@ -293,6 +296,42 @@ object Rules {
     // ---------- 카테고리 (네이버블로그_세팅가이드 표와 같게) ----------
     /** 예전 분야(가전·육아)는 새 이름으로 (웹 areaOf) */
     fun areaOf(info: Map<String, String>): String { val f = jsTrim(info["분야"] ?: ""); return K.ALIAS[f] ?: f }
+
+    // ---------- 목록 나눠 보기 (웹 inChan·listArea·shownPosts, 2026-12-28 요청) ----------
+    fun listArea(p: Post): String = areaOf(p.info).ifEmpty { "기타" }
+    fun nameOf(p: Post): String = p.i("대상").ifEmpty { titleOf(p) }   // 목록에서는 검색용 긴 제목보다 가게 이름을 먼저
+    fun chanOf(p: Post): String = if (p.draft?.reels == true || isReels(p)) "인스타" else if (both(p)) "블로그+인스타" else "블로그"
+    fun doneTime(p: Post): Long = p.doneAt?.takeIf { it > 0L } ?: p.created
+    /** c = ""(전체) / 블로그 / 인스타. 둘 다 만들 글은 양쪽에 */
+    fun inChan(p: Post, c: String): Boolean = c.isEmpty() || (if (chanOf(p) == "인스타") c == "인스타" else c == "블로그" || both(p))
+    /** 진행 중(마감 가까운 순) 또는 발행 완료(최근 발행 순) 가운데 그 채널·분야 글. 골라 지우기는 늘 이 안에서만 */
+    fun listOfTab(posts: List<Post>, done: Boolean, chan: String, area: String, today: LocalDate): List<Post> =
+        posts.filter { it.url.isNotEmpty() == done && inChan(it, chan) && (area.isEmpty() || listArea(it) == area) }
+            .sortedWith(if (done) compareByDescending { doneTime(it) } else byDeadline(today))
+    /** 그 채널에 글이 있는 분야 (순서는 늘 같게: AREAS → 모르는 분야 → 기타) */
+    fun listAreas(posts: List<Post>, chan: String): List<String> {
+        val has = posts.filter { inChan(it, chan) }.map { listArea(it) }.toSet()
+        return (K.AREAS + (has - K.AREAS.toSet() - "기타") + "기타").filter { it in has }
+    }
+    /** 화면 읽어 주기 한 문장 (웹 sayPost): 'D-2'·'4/6'·'12/28' 이 빼기·분수로 읽히지 않게 */
+    fun say(p: Post, today: LocalDate): String {
+        val n = dday(p, today)
+        val t = p.i("유형")
+        val now = steps(p).second
+        val d = kst(doneTime(p))
+        return listOf(
+            nameOf(p), if (t == "내돈내산") "" else t + if (t == "체험단" && p.i("플랫폼").isNotEmpty()) " " + p.i("플랫폼") else "",
+            when { n == null -> ""; n < 0 -> "마감 지남"; n == 0 -> "오늘 마감"; else -> "마감까지 ${n}일" }, listArea(p), chanOf(p),
+            when {
+                p.error.isNotEmpty() -> "오류가 났어요, 열어서 확인"
+                p.url.isNotEmpty() -> "${d.substring(5, 7).toInt()}월 ${d.substring(8, 10).toInt()}일 발행"
+                p.igJob != null -> "인스타에 올리는 중"
+                now >= 0 -> "${K.STEPS.size}단계 중 ${now + 1}단계 ${K.STEPS[now]}" + if (p.job != null) " 중" else ""
+                else -> ""
+            },
+            if (p.url.isEmpty()) "사진 ${p.media.size}장" else if (needViews(p)) "조회수 적기" else p.stats?.views?.takeIf { it > 0 }?.let { "조회 $it" } ?: "",
+        ).filter { it.isNotEmpty() }.joinToString(", ")
+    }
     private val NEAR = Regex("하남|위례|송파|성남|분당|판교")
     fun categoryOf(info: Map<String, String>): String {
         if (info["유형"] == "쿠팡") return "추천템"
@@ -444,11 +483,15 @@ object Rules {
     }
 
     /** 사진 저장 파일 이름. jpeg = 다시 인코딩한 사진 */
-    fun saveName(k: Int, name: String, jpeg: Boolean): String =
-        if (jpeg) "${pad(k)}_${name.replace(Regex("\\.[^.]+\\z"), "")}.jpg" else "${pad(k)}_$name"
+    /** 저장 파일 이름 앞부분: 글 제목 (어느 발행물 것인지 알아보게, 웹 fileStem 과 같게) */
+    fun fileStem(title: String): String =
+        title.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]+"), " ").replace(Regex("[$WS]+"), " ").trim().take(40).trimStart('.').trim().ifEmpty { "먹놀키" }
 
-    fun reelFileName(info: Map<String, String>): String =
-        "릴스_" + (info["대상"] ?: "").ifEmpty { "reel" }.replace(Regex("[\\\\/:*?\"<>|$WS]+"), "_") + ".mp4"
+    /** 제목_순서.확장자 */
+    fun saveName(title: String, k: Int, name: String, jpeg: Boolean): String =
+        "${fileStem(title)}_${pad(k)}." + if (jpeg) "jpg" else name.substringAfterLast('.')
+
+    fun reelFileName(title: String): String = fileStem(title) + "_릴스.mp4"
 
     fun calTitle(info: Map<String, String>): String {
         val plat = info["플랫폼"] ?: ""
@@ -520,6 +563,12 @@ object Rules {
     // ---------- 주소 ----------
     fun isNaverUrl(s: String): Boolean = K.NAVER_URL.containsMatchIn(s)
     fun isInstaUrl(s: String): Boolean = K.INSTA_URL.containsMatchIn(s)
+
+    /** 인스타 링크의 게시물 글자 (웹 igCode, 서버 ig_code). /p/ 와 /reel/ 이 달라도 같은 게시물이면 같다. 공유 링크(/share/…)는 빈 글자 */
+    fun igCode(s: String): String = Regex("""instagram\.com/(?!share/)(?:[\w.]+/)?(?:p|reels?|tv)/([\w-]{5,40})""").find(s)?.groupValues?.get(1) ?: ""
+
+    /** 인스타 성과를 불러올 수 있는 글: 앱이 올렸거나, 직접 올리고 링크를 넣은 릴스 (웹 igHas) */
+    fun igHas(p: Post): Boolean = p.url.isNotEmpty() && (p.igPosted != null || (p.draft?.reels == true && isInstaUrl(p.url)))
 
     /** 웹 toLocaleString('ko-KR') 꼴: '2026. 12. 18. 오후 2:30:00' */
     fun madeNow(): String {

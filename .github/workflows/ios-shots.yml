@@ -106,14 +106,23 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R;        snap 24_큰글씨_릴스초안
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_SHIP=1;   snap 25_큰글씨_옮기기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_UPDATE=1 SIMCTL_CHILD_SHOT_EXPIRE=1; snap 26_큰글씨_카드
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done|인스타|"; snap 55_목록_큰글씨
           xcrun simctl ui "$UDID" content_size large
           # 훑기·주인공 견본은 릴스 글의 사진을 바꾸므로 릴스 글을 쓰는 촬영이 다 끝난 뒤에 (뒤 촬영에 새어 들지 않게)
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_PAN=1; snap 37_릴스_훑기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_AIM=1; snap 47_릴스_주인공
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="||";              snap 49_목록_진행중
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="|인스타|";         snap 50_목록_인스타만
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||";          snap 51_목록_발행완료
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done|블로그|맛집"; snap 52_목록_블로그맛집
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||" SIMCTL_CHILD_SHOT_PICK=1; snap 53_목록_발행글고르기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="||" SIMCTL_CHILD_SHOT_LJUMP=1; snap 56_목록_발행하고돌아옴
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||" SIMCTL_CHILD_SHOT_DARK=1; snap 54_목록_다크
           # 골라 지우기·휴지통은 맨 끝에 (SHOT_BIN 은 마지막 글 2개를 정말 휴지통으로 옮겨서, 뒤에 찍으면 그 글을 못 연다)
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_PICK=1;         snap 38_골라지우기
           # 영상 칸 채우기는 견본 글을 바꿔 저장하므로 뒤쪽에 (앞에 두면 06c 가 같아짐), 단 견본 글을 휴지통에 넣는 39 보다는 앞에. 끝 카드 정보 부족 안내는 05_릴스초안에 이미 보임
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_VMETA=1; snap 47_영상칸채우기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_ATTACH="동영상" SIMCTL_CHILD_SHOT_PUBLISHED=8 SIMCTL_CHILD_SHOT_IGSTATS=1 SIMCTL_CHILD_SHOT_SHIP=1; snap 48_링크로성과   # 직접 올린 릴스: 링크만 있어도 성과 단추
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_BIN=1;          snap 39_휴지통
           ls -la shots
 

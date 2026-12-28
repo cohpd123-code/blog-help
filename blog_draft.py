@@ -482,7 +482,7 @@ def reels_rules(info):
 
 def media_line(i, m):
     """미디어 목록 한 줄. 영상은 길이(초)와 저화질 여부를 붙인다 (구간을 고를 때 끝을 넘지 않게)."""
-    return f"{i}. {m['kind']}" + (f" {m['dur']:g}초" if m.get("dur") else "") + (" (저화질)" if m.get("lo") else "")
+    return f"{i}. {m['kind']}" + (f" {m['dur']:g}초" if m.get("dur") else "") + (" (저화질)" if m.get("lo") else "") + (" (열리지 않음, 장면으로 쓰지 않는다)" if m.get("blind") else "")
 
 
 def used_for(info):
@@ -556,6 +556,7 @@ def build_reels_revise_prompt(info, draft, request):
     return f"""너는 인스타그램 릴스 편집자다. 아래 [현재 릴스]를 작성자의 [수정 요청]대로 고쳐라.
 요청한 부분만 고치고, 요청하지 않은 장면·캡션은 글자 하나 바꾸지 말고 그대로 둔다.
 "장면 N" 은 아래 번호를 말한다. 작성자가 요청에서 알려 준 사실은 써도 된다. 장면을 빼 달라고 하면 그 장면을 blocks 에서 없앤다.
+자막의 말이 문제면(근거 없는 말, 긴 자막, 표현) 그 자막만 고치거나 비우고 장면(media·sec·start)은 그대로 둔다. 장면을 없애는 것은 장면을 빼 달라거나 길이를 줄여 달라고 했을 때뿐이다.
 
 [수정 요청]
 {request}
@@ -1082,7 +1083,7 @@ def apart(draft):
     return out
 
 
-def carry(ai, draft):
+def carry(ai, draft, req=None):
     """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다.
     블로그는 사진 번호를 원래 글에서 가져온다 (pair)."""
     if draft.get("kind") != "reels":
@@ -1097,6 +1098,13 @@ def carry(ai, draft):
             k = sum(1 for c in out["blocks"][:out["blocks"].index(b)] if isinstance(c, dict) and c.get("media") == b.get("media") and bool(c.get("text")) == t)
             if k < len(same):
                 b.update({f: same[k][f] for f in ("start", "x") if f in same[k] and f not in b})
+    if draft.get("kind") == "reels" and req and not re.search(r"장면|사진|영상|컷|\d\s*초|짧게|길이", req.replace(NO_MADEUP, "")):
+        # 말을 고쳐 달랬는데 AI 가 장면째 지운 것은 자막 없이 제자리에 되살린다 (2026-12-28 실제 AI: 5장면 16.5초 → 2장면 5초)
+        have = {b.get("media") for b in out["blocks"] if isinstance(b, dict)}
+        for k, b in enumerate(draft["blocks"]):
+            if have and b["media"] not in have:
+                have.add(b["media"])
+                out["blocks"].insert(min(k, len(out["blocks"])), {**b, "text": ""})
     for k in ("outro", "see"):
         if k not in ai and draft.get(k):
             out[k] = draft[k]
@@ -1109,7 +1117,7 @@ def lead(blocks, opens, media):
     good = []
     for o in opens if isinstance(opens, list) else []:
         m = o.get("media") if isinstance(o, dict) else None
-        if not (isinstance(m, int) and 1 <= m <= len(media) and media[m - 1]["kind"] == "영상" and not media[m - 1].get("lo")):
+        if not (isinstance(m, int) and 1 <= m <= len(media) and media[m - 1]["kind"] == "영상" and not media[m - 1].get("lo") and not media[m - 1].get("blind")):
             continue
         try:
             st, sec = cut_fit(media[m - 1].get("dur"), max(0.0, float(o.get("start") or 0)), min(2.0, max(1.2, float(o.get("sec") or 1.5))))
@@ -1151,6 +1159,10 @@ def lead(blocks, opens, media):
 
 def assemble_reels(ai, info, media, fill_missing):
     n = len(media)
+    # 기기가 그림을 한 장도 못 읽은 영상·사진은 넣어도 까만 장면이 된다 (2026-12-28: AI 가 본 적 없는 영상을 지어내 첫 장면으로 세웠음). 모두 그러면 그대로 둔다
+    blind = {i for i, m in enumerate(media, 1) if m.get("blind")}
+    blind = blind if len(blind) < n else set()
+    ai = {**ai, "blocks": [b for b in ai.get("blocks", []) if not (isinstance(b, dict) and b.get("media") in blind)]} if blind else ai
     blocks, used, cuts = [], set(), {}
     for b in ai.get("blocks", []):
         m = b.get("media") if isinstance(b, dict) else None
@@ -1199,7 +1211,7 @@ def assemble_reels(ai, info, media, fill_missing):
         ai = {**ai, "pin": ""}   # 둘째 장면 자막에 같은 위치가 있으면 칩은 겹쳐서 뺀다
     outro = str(ai.get("outro") or "").strip()[:20]
     if fill_missing:
-        seen = {b["media"] for b in blocks}
+        seen = {b["media"] for b in blocks} | blind
         for m in range(1, n + 1):
             if m not in seen:
                 at = len(blocks) - 1 if outro and len(blocks) > 1 else len(blocks)   # 마무리 한마디가 있으면 그 장면 앞에
@@ -1367,7 +1379,7 @@ def head_off(blocks):
 def check_reels(d, info):
     warn = []
     subs = " ".join(b["text"] for b in d["blocks"])
-    media = used_media(d)
+    media = [m for i, m in enumerate(d["media"], 1) if any(b["media"] == i for b in d["blocks"])]   # 한 번씩만 센다: 8초 영상을 3컷 쓰면 24초, 같은 사진을 두 번 쓰면 2장으로 셌음
     need = num(info.get("최소사진수"))
     photos = sum(m["kind"] == "사진" for m in media)
     if photos < need:
@@ -1379,7 +1391,9 @@ def check_reels(d, info):
     low = [str(i) for i, m in enumerate(d["media"], 1) if m.get("lo")]
     if low:
         warn.append(f"{'·'.join(low)}번 영상이 저화질이라 릴스에서 흐리게 보여요. 카톡으로 받은 영상이면 폰 갤러리의 원본으로 바꿔 넣으면 또렷해져요")
-    if d["blocks"] and d["media"][d["blocks"][0]["media"] - 1]["kind"] == "사진" and any(m["kind"] == "영상" and not m.get("lo") for m in d["media"]):
+    if blind := [str(i) for i, m in enumerate(d["media"], 1) if m.get("blind")]:
+        warn.append(f"{'·'.join(blind)}번은 이 기기에서 열리지 않는 형식이라 릴스에서 뺐어요. 그 영상을 찍은 폰의 앱에서 만들면 들어가요")
+    if d["blocks"] and d["media"][d["blocks"][0]["media"] - 1]["kind"] == "사진" and any(m["kind"] == "영상" and not m.get("lo") and not m.get("blind") for m in d["media"]):
         warn.append("영상에서 첫 장면으로 쓸 또렷한 구간을 못 찾아 사진으로 시작해요. 아래 칸에 '영상으로 시작해 줘'라고 적으면 바꿔 줘요")
     if vid >= REEL_MIN and secs < REEL_MIN:
         warn.append(f"릴스가 {secs:g}초라 짧아요. 영상이 {vid:g}초 있으니 — '영상에서 잘 나온 구간을 더 잘라 20~28초로 만들어 줘'라고 요청")

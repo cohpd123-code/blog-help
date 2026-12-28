@@ -113,6 +113,16 @@ class Store(val app: Application) {
     var bin: List<Post> by mutableStateOf(emptyList())            // 휴지통 (웹 trash). posts 에는 없다
     var picking: Boolean by mutableStateOf(false)                 // 목록에서 골라 지우기 중
     var picked: Set<String> by mutableStateOf(emptySet())
+    // 목록 나눠 보기 (웹 lTab·lChan·lArea·lMonths). 앱을 새로 켜면 진행 중 + 전체
+    var listDone: Boolean by mutableStateOf(false)
+        private set
+    private var chanSet: String by mutableStateOf("")
+    private var areaSet: String by mutableStateOf("")
+    var listMonths: Map<String, Boolean> by mutableStateOf(emptyMap())   // 'YYYY-MM' → 펼침 (직접 누른 달만)
+    /** 고른 채널·분야. 그 글이 모두 없어지면 저절로 전체 */
+    val listChan: String get() = chanSet.takeIf { c -> posts.any { Rules.inChan(it, c) } } ?: ""
+    val listArea: String get() = areaSet.takeIf { a -> listChan.let { c -> posts.any { Rules.inChan(it, c) && Rules.listArea(it) == a } } } ?: ""
+    fun shownPosts(): List<Post> = Rules.listOfTab(posts, listDone, listChan, listArea, LocalDate.now())
     var curId: String? by mutableStateOf(null)
     val cur: Post? get() = curId?.let { id -> posts.find { it.id == id } }
     var tab: String by mutableStateOf("info")
@@ -285,9 +295,10 @@ class Store(val app: Application) {
         val last = posts.firstOrNull()
         val t = now()
         val info = linkedMapOf(
-            "채널" to (prefs.getString("lastChannel", null)?.ifEmpty { null } ?: last?.i("채널")?.ifEmpty { null } ?: "블로그"),
+            // 늘 '둘 다'로 만들던 사람은 채널을 골라 봐도 그대로 (한쪽이 조용히 빠지지 않게)
+            "채널" to (prefs.getString("lastChannel", null)?.ifEmpty { null } ?: last?.i("채널")?.ifEmpty { null } ?: "블로그").let { if (it == "둘다") it else listChan.ifEmpty { it } },
             "유형" to (last?.i("유형")?.ifEmpty { null } ?: "체험단"),
-            "분야" to (last?.i("분야") ?: ""),
+            "분야" to (listArea.ifEmpty { null }?.let { if (it == "기타") "" else it } ?: last?.i("분야") ?: ""),   // 고른 분야로 시작 (새 글이 숨지 않게)
             "플랫폼" to (last?.i("플랫폼") ?: ""),
         )
         val p = Post(id = Rules.uid(), created = t, updated = t, info = info)
@@ -347,6 +358,7 @@ class Store(val app: Application) {
             shipErr = emptyMap()
         }
         curId = p?.id
+        if (p == null && perfBack == null) c?.let { x -> get(x.id)?.let { follow(it) } }
         if (p == null) perfBack?.let { monthOpen = it; perfBack = null }   // 성과 보기에서 연 글을 닫으면 성과 보기로 돌아감
         sel = null
         mSel = null
@@ -368,12 +380,32 @@ class Store(val app: Application) {
     // ---------- 골라 지우기 · 휴지통 (웹 picking·trash, 2일 뒤 자동 삭제) ----------
     fun pickMode(on: Boolean) { picking = on; picked = emptySet() }
     fun pickOne(id: String) { picked = if (id in picked) picked - id else picked + id }
-    fun pickAll() { picked = picked + posts.filter { it.url.isEmpty() }.map { it.id } }
+    fun pickAll() { picked = shownPosts().map { it.id }.toSet() }   // 지금 보이는 글만
+    /** 탭·채널·분야 바꾸기. 고르는 중이면 고른 것을 비운다 (안 보이는 글이 지워지지 않게) */
+    fun showList(done: Boolean = listDone, chan: String = listChan, area: String = listArea) {
+        if (done == listDone && chan == listChan && area == listArea) return
+        listDone = done; chanSet = chan; areaSet = area
+        if (picked.isNotEmpty()) { picked = emptySet(); toast("보이는 글이 바뀌어서 고른 것을 비웠어요", 4000) }
+    }
+    /** 방금 보던 글이 목록에 보이게: 발행했거나 채널·분야를 바꿨으면 그 탭으로, 안 맞는 고르기는 전체로 (웹 followCur) */
+    private fun follow(p: Post) {
+        listDone = p.url.isNotEmpty()
+        if (!Rules.inChan(p, listChan)) chanSet = ""
+        if (listArea.isNotEmpty() && listArea != Rules.listArea(p)) areaSet = ""
+    }
     fun pickTrash() {
-        val ids = picked.toList().ifEmpty { return }
+        val list = shownPosts().filter { it.id in picked }.ifEmpty { return }
+        val ids = list.map { it.id }
+        val pub = list.count { it.url.isNotEmpty() }
         val go = { toBin(ids); pickMode(false) }
-        if (posts.any { it.id in ids && it.job != null })
-            confirm = Confirm("초안을 만드는 중인 글이 있어요. 그래도 휴지통으로 옮길까요?", "옮기기", true) { confirm = null; go() }
+        // 많이 고르거나 발행한 글·작업 중인 글이 들어 있으면 한 번 묻는다 (웹 pickTrash)
+        val why = listOfNotNull(
+            "초안을 만드는 중인 글이 있어요.".takeIf { list.any { it.job != null } },
+            "발행한 글 ${pub}개가 들어 있어요. 네이버·인스타에 올린 글은 그대로 있어요.".takeIf { pub > 0 },
+            "블로그와 인스타를 함께 만들 글은 양쪽에서 사라져요.".takeIf { listChan.isNotEmpty() && list.any { Rules.inChan(it, "블로그") && Rules.inChan(it, "인스타") } },
+        )
+        if (why.isNotEmpty() || list.size >= 10)
+            confirm = Confirm((why + "글 ${list.size}개를 휴지통으로 옮길까요? 2일 뒤 지워져요.").joinToString("\n"), "옮기기", true) { confirm = null; go() }
         else go()
     }
 
@@ -751,10 +783,12 @@ class Store(val app: Application) {
         scope.launch {
             val r = withContext(Dispatchers.IO) { Crash.lastExit(app, prefs) } ?: return@launch
             val behind = r.lineSequence().firstOrNull { it.startsWith("1)") }?.contains("화면 뒤") == true
+            val alive = Crash.onlyNote(r)
             confirm = Confirm(
-                (if (behind) "앱이 화면 뒤에 있을 때(사진 고르기 창 등) 폰이 메모리를 정리하느라 껐어요. 앱 안의 오류는 아니에요. 자주 그러면 " else "원인을 고치려면 이 기록이 필요해요. ") +
+                if (alive) "앱이 꺼진 것은 아니에요. 글과 사진도 그대로 있어요. 같은 알림이 자주 나오면 [기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요."
+                else (if (behind) "앱이 화면 뒤에 있을 때(사진 고르기 창 등) 폰이 메모리를 정리하느라 껐어요. 앱 안의 오류는 아니에요. 자주 그러면 " else "원인을 고치려면 이 기록이 필요해요. ") +
                     "[기록 복사]를 누른 뒤 클로드에게 붙여 넣어 주세요. 글·사진 내용은 들어 있지 않아요.\n\n쓰던 글은 그대로예요. 그 글을 열어 하던 단계(초안 만들기·영상 만들기 등)를 다시 눌러 주세요.", "기록 복사", false,
-                title = "지난번에 앱이 갑자기 꺼졌어요", no = "닫기",
+                title = if (alive) "뒤에서 하던 일이 실패했어요" else "지난번에 앱이 갑자기 꺼졌어요", no = "닫기",
             ) {
                 confirm = null
                 toast(if (copy(r)) "기록을 복사했어요 · 클로드에게 붙여 넣어 주세요" else "복사하지 못했어요", 5000)
@@ -1217,7 +1251,7 @@ class Store(val app: Application) {
         shipErr = shipErr - "photos"
         scope.launch {
             try {
-                val kept = Gallery.savePhotos(app, items)
+                val kept = Gallery.savePhotos(app, Rules.titleOf(p), items)
                 if (blurredSince(p)) return@launch
                 edit(p.id) { it.copy(savedPhotos = true) }
                 toast(if (kept > 0) "${kept}장은 원본 그대로 저장돼요 (위치정보가 남을 수 있어요)" else "위치정보를 지웠어요", 4000)
@@ -1275,7 +1309,7 @@ class Store(val app: Application) {
                         scope.launch { if (reelProgress != null) reelProgress = v.coerceIn(0f, 1f) }
                     }
                 }
-                Gallery.saveVideo(app, f, Rules.reelFileName(p.info))
+                Gallery.saveVideo(app, f, Rules.reelFileName(Rules.titleOf(p)))
                 igKeep(f, igKeyOf(p))   // 지우지 않고 남겨 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel)
                 if (blurredSince(p)) return@launch
                 edit(p.id) { it.copy(savedPhotos = true) }
@@ -1315,10 +1349,23 @@ class Store(val app: Application) {
             toast(if (reel) "인스타 릴스 주소를 넣어 주세요 (instagram.com/…)" else "네이버 블로그 글 주소를 넣어 주세요 (blog.naver.com/…)", 5000)
             return
         }
-        save(p.copy(url = s, doneAt = p.doneAt ?: now()))
+        // 다른 게시물로 바꿨으면 번호도 새로 찾는다 (성과가 예전 게시물 것이 되지 않게)
+        val saved = p.copy(url = s, doneAt = p.doneAt ?: now(), igPosted = p.igPosted.takeIf { p.url.isEmpty() || Rules.igCode(p.url) == Rules.igCode(s) })
+        save(saved)
         val miss = Rules.attachList(p.info).filter { it !in p.attached }   // B-04: 가이드 필수 첨부를 다 넣었는지
-        if (miss.isNotEmpty()) toast("발행 완료로 표시했어요 · 가이드 필수 첨부(${miss.joinToString(", ")})를 넣었는지 확인해 주세요", 7000)
-        else toast("발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요", 4000)
+        val msg = if (miss.isNotEmpty()) "발행 완료로 표시했어요 · 가이드 필수 첨부(${miss.joinToString(", ")})를 넣었는지 확인해 주세요" else "발행 완료로 표시했어요 · 목록의 [발행 완료]에 모여요"
+        val ms = if (miss.isNotEmpty()) 7000L else 4000L
+        toast(msg, ms)
+        val token = if (igOn && Rules.igHas(saved)) api.secret.get("igToken") else null
+        if (token != null) scope.launch {   // 링크를 넣으면 성과도 바로 (2026-12-28 사용자 요청, 웹 saveUrl)
+            try {
+                val (n, err) = igFetch(token, listOf(saved))
+                if (n > 0) toast("성과도 불러왔어요 · $msg", ms) else toast("주소는 저장했어요 · $err", 8000)
+            } catch (e: Exception) {
+                if ((e as? ApiError)?.status == 401) needLogin = true
+                toast("주소는 저장했어요 · 성과는 못 불러왔어요: ${errText(e)}", 8000)
+            }
+        }
     }
 
     // ---------- 성과·첨부·게시 뒤 체크 (8.5 계획 B-04·G-01·G-03) ----------
@@ -2304,55 +2351,65 @@ class Store(val app: Application) {
         }
     }
 
+    /** 성과를 20개씩 불러와 글에 적는다 (웹 igFetch). 링크만 있는 글은 서버가 게시물 번호를 찾아 준다 → (불러온 수, 못 불러온 까닭) */
+    private suspend fun igFetch(token: String, list: List<Post>): Pair<Int, String> {
+        var n = 0
+        var err = ""
+        for (part in list.chunked(20)) {
+            val r = api.call("/api/ig/insights", JSONObject().put("token", token).put("ids", JSONArray(part.mapNotNull { it.igPosted }))
+                .put("urls", JSONArray(part.filter { it.igPosted == null }.map { it.url })))
+            for (x in part) {
+                val id = x.igPosted ?: r.obj("found")?.strOrNull(x.url)
+                val m = id?.let { r.obj("insights")?.obj(it) }
+                if (m == null) {
+                    if (err.isEmpty()) err = "@$igUser 계정에서 이 게시물을 못 찾았어요. 릴스의 [⋯] → [링크 복사]로 가져온 주소인지 확인해 주세요"
+                    continue
+                }
+                val bad = m.strOrNull("error")
+                if (bad != null) err = "$bad (토큰을 만들 때 인사이트 권한도 체크해야 해요)" else n++
+                fun v(k: String) = m.numOrNull(k)?.toLong()
+                edit(x.id) {
+                    if (it.url != x.url) it   // 기다리는 동안 주소를 바꿨으면 예전 게시물 성과를 적지 않는다
+                    else if (bad != null) it.copy(igPosted = id)
+                    else it.copy(igPosted = id, stats = Stats(views = v("views") ?: it.stats?.views, at = now(), reach = v("reach"), saved = v("saved"), shares = v("shares"),
+                        watch = m.numOrNull("ig_reels_avg_watch_time")?.let { w -> Math.round(w / 100) / 10.0 }))
+                }
+            }
+        }
+        return n to err
+    }
+
     /** [인스타 성과 불러오기] (R-04): 조회·도달·저장·보내기·평균 시청 */
     fun igStats() {
         val p = cur ?: return
-        val id = p.igPosted ?: return
         val token = api.secret.get("igToken") ?: run { igSetupOpen = true; return }
+        if (igStatsBusy) return
+        igStatsBusy = true
         scope.launch {
             try {
-                val r = api.call("/api/ig/insights", JSONObject().put("token", token).put("ids", JSONArray().put(id))).obj("insights")?.obj(id) ?: JSONObject()
-                r.strOrNull("error")?.let { throw ApiError(400, "$it (토큰을 만들 때 인사이트 권한도 체크해야 해요)") }
-                fun n(k: String) = r.numOrNull(k)?.toLong()
-                edit(p.id) {
-                    it.copy(stats = Stats(views = n("views") ?: it.stats?.views, at = now(), reach = n("reach"), saved = n("saved"), shares = n("shares"),
-                        watch = r.numOrNull("ig_reels_avg_watch_time")?.let { w -> Math.round(w / 100) / 10.0 }))
-                }
-                toast("인스타 성과를 불러왔어요")
+                val (n, err) = igFetch(token, listOf(p))
+                if (n > 0) toast("인스타 성과를 불러왔어요") else toast(err, 7000)
             } catch (e: Exception) {
                 if ((e as? ApiError)?.status == 401) needLogin = true
                 toast(errText(e), 7000)
+            } finally {
+                igStatsBusy = false
             }
         }
     }
 
     /** 성과 보기 [릴스 성과 모두 불러오기] (평가 V02 3단계, 웹 igStatsAll): 인스타에 올린 글을 20개씩 */
     var igStatsBusy: Boolean by mutableStateOf(false)
-    val canStatsAll: Boolean get() = igOn && posts.any { it.igPosted != null && it.url.isNotEmpty() }
+    val canStatsAll: Boolean get() = igOn && posts.any { Rules.igHas(it) }
     fun igStatsAll() {
         if (igStatsBusy) return
         val token = api.secret.get("igToken") ?: run { igSetupOpen = true; return }
-        val list = posts.filter { it.igPosted != null && it.url.isNotEmpty() }
+        val list = posts.filter { Rules.igHas(it) }
         igStatsBusy = true
         scope.launch {
-            var n = 0
-            var err = ""
             try {
-                for (part in list.chunked(20)) {
-                    val got = api.call("/api/ig/insights", JSONObject().put("token", token).put("ids", JSONArray(part.map { it.igPosted }))).obj("insights") ?: JSONObject()
-                    for (x in part) {
-                        val r = got.obj(x.igPosted!!) ?: continue
-                        r.strOrNull("error")?.let { err = it; null } ?: run {
-                            fun v(k: String) = r.numOrNull(k)?.toLong()
-                            edit(x.id) {
-                                it.copy(stats = Stats(views = v("views") ?: it.stats?.views, at = now(), reach = v("reach"), saved = v("saved"), shares = v("shares"),
-                                    watch = r.numOrNull("ig_reels_avg_watch_time")?.let { w -> Math.round(w / 100) / 10.0 }))
-                            }
-                            n++
-                        }
-                    }
-                }
-                toast(if (n > 0) "릴스 ${n}편의 성과를 불러왔어요${if (err.isNotEmpty()) " (일부는 못 불러왔어요)" else ""}" else "$err (토큰을 만들 때 인사이트 권한도 체크해야 해요)", 6000)
+                val (n, err) = igFetch(token, list)
+                toast(if (n > 0) "릴스 ${n}편의 성과를 불러왔어요${if (err.isNotEmpty()) " (일부는 못 불러왔어요)" else ""}" else err, 6000)
             } catch (e: Exception) {
                 if ((e as? ApiError)?.status == 401) needLogin = true
                 toast(errText(e), 7000)

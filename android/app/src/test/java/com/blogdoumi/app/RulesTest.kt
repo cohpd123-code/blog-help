@@ -104,6 +104,15 @@ class RulesTest {
         }
     }
 
+    /** 엔진이 늦게 뜰 때 쓰는 Kotlin 계산도 블로그·릴스를 나눈다 (예전엔 릴스를 블로그로 셈) */
+    @Test fun rhythmFallbackSplitsReels() {
+        val now = 1_766_890_800_000L; val day = 86_400_000L   // 2025-12-28 (일)
+        fun p(chan: String, ago: Long) = Post(id = chan + ago, created = now, updated = now, url = "https://x", doneAt = now - ago * day, info = linkedMapOf("채널" to chan))
+        val r = Rules.rhythm(listOf(p("블로그", 20), p("인스타", 1), p("인스타", 30)), now)
+        assertEquals(listOf<Any?>(1, 0, 1, 1L, 20L, 1L, false, true), listOf(r.week, r.blog, r.reels, r.gap, r.gapBlog, r.gapReels, r.warn, r.warnBlog))
+        assertEquals(false, Rules.rhythm(listOf(p("인스타", 20)), now).warnBlog)
+    }
+
     @Test fun goldenMonthly() {
         val rows = perf.getJSONArray("monthly")
         val exp = expected.getJSONObject("monthly")
@@ -444,14 +453,10 @@ class RulesTest {
     }
 
     @Test fun saveNameAndReelFileName() {
-        assertEquals("03_IMG_1234.jpg", Rules.saveName(3, "IMG_1234.HEIC", true))
-        assertEquals("01_a.b.c.jpg", Rules.saveName(1, "a.b.c.png", true))
-        assertEquals("01_noext.jpg", Rules.saveName(1, "noext", true))
-        assertEquals("12_VID_1.mp4", Rules.saveName(12, "VID_1.mp4", false))
-        assertEquals("100_x.jpg", Rules.saveName(100, "x.png", true))
-        assertEquals("릴스_판교_OO_파스타_맛집_.mp4", Rules.reelFileName(mapOf("대상" to "판교 OO/파스타: 맛집?")))
-        assertEquals("릴스_a_b_c.mp4", Rules.reelFileName(mapOf("대상" to "a\u3000b\\|<>c")))
-        assertEquals("릴스_reel.mp4", Rules.reelFileName(emptyMap()))
+        assertEquals("판교 파스타 솔직후기_03.jpg", Rules.saveName("판교 파스타 솔직후기", 3, "IMG_1234.HEIC", true))
+        assertEquals("글_12.mp4", Rules.saveName("글", 12, "VID_1.mp4", false))
+        assertEquals("판교 OO 파스타 맛집_릴스.mp4", Rules.reelFileName("판교 OO/파스타:  맛집?"))
+        assertEquals("먹놀키_릴스.mp4", Rules.reelFileName("..."))
     }
 
     @Test fun urls() {
@@ -495,6 +500,17 @@ class RulesTest {
         assertEquals(1L, Json.postFromJson(Json.postToJson(ok, backup = true))!!.labelOk)
     }
 
+    /** 직접 올린 릴스 링크 (웹 igCode·igHas, 서버 ig_code 와 같게) */
+    @org.junit.Test fun igLinks() {
+        for (u in listOf("https://www.instagram.com/p/Hand_My-1/?igsh=x", "https://instagram.com/reel/Hand_My-1/", "https://www.instagram.com/mukno/reel/Hand_My-1", "https://www.instagram.com/reels/Hand_My-1/"))
+            org.junit.Assert.assertEquals(u, "Hand_My-1", Rules.igCode(u))
+        for (u in listOf("https://www.instagram.com/share/reel/Hand_My-1/", "https://www.instagram.com/mukno/", "")) org.junit.Assert.assertEquals(u, "", Rules.igCode(u))
+        val p = com.blogdoumi.app.model.Post(id = "a", created = 1, updated = 1, url = "https://www.instagram.com/p/Hand_My-1/", draft = Draft(kind = "reels", title = "t"))
+        org.junit.Assert.assertTrue(Rules.igHas(p))
+        org.junit.Assert.assertFalse(Rules.igHas(p.copy(url = "")))
+        org.junit.Assert.assertFalse(Rules.igHas(p.copy(url = "https://blog.naver.com/a/1", draft = Draft(title = "t"))))
+    }
+
     /** 네이버 영상 창 칸 (웹 rules.js videoMeta 와 같은 결과, 대체 경로) */
     @org.junit.Test fun videoMetaStripsTagSymbols() {
         val d = Draft(title = "세부 스노쿨링 거북이 만난 날 솔직후기 아주 길게 써 본 제목입니다 정말로", hashtags = listOf("#세부", "#스노쿨링!", "#세부", "#a_b", "#", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"))
@@ -503,5 +519,18 @@ class RulesTest {
         org.junit.Assert.assertEquals(d.title, i)
         org.junit.Assert.assertEquals("세부, 스노쿨링, ab, 1, 2, 3, 4, 5, 6, 7", g)
         org.junit.Assert.assertEquals("거북이", Rules.videoMeta(d, "거북이").second)
+    }
+
+    /** 목록 나눠 보기 (웹 inChan·listAreas, 2026-12-28 요청) */
+    @org.junit.Test fun listByTabChannelArea() {
+        fun p(id: String, ch: String, a: String, url: String = "", at: Long? = null) = com.blogdoumi.app.model.Post(id = id, created = 1, updated = 1, url = url, doneAt = at, info = mapOf("채널" to ch, "분야" to a, "대상" to id, "유형" to "내돈내산"))
+        val l = listOf(p("블1", "블로그", "맛집"), p("인1", "인스타", "제품"), p("둘1", "둘다", "다이빙"), p("끝1", "블로그", "", "u", 5), p("끝2", "블로그", "맛집", "u", 9))
+        val t = java.time.LocalDate.now()
+        fun ids(done: Boolean, c: String, a: String) = Rules.listOfTab(l, done, c, a, t).map { it.id }
+        org.junit.Assert.assertEquals(setOf("인1", "둘1"), ids(false, "인스타", "").toSet())
+        org.junit.Assert.assertEquals(listOf("블1"), ids(false, "블로그", "맛집"))
+        org.junit.Assert.assertEquals(listOf("끝2", "끝1"), ids(true, "", ""))
+        org.junit.Assert.assertEquals(listOf("맛집", "다이빙", "기타"), Rules.listAreas(l, "블로그"))
+        org.junit.Assert.assertEquals("인1, 제품, 인스타, 6단계 중 2단계 사진, 사진 0장", Rules.say(l[1], t))
     }
 }

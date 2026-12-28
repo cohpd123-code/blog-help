@@ -563,3 +563,17 @@ _t1, _t3 = "바구니에 담긴 바게트가 먼저 나왔어요. 노릇노릇�
 _x, _y = _sd((1, _t3), (3, _t1)), _sd((1, _t1), (3, _t3))
 assert not b.mixed(_x, _y) and b.mixed(_y, _x), "바로잡은 것은 받고, 뒤바꾼 것은 막음"
 print("사진과 설명의 짝 점검 통과")
+
+# 릴스 고치기: 말을 고쳐 달라는 요청에 AI 가 장면을 지우면 제자리에 되살리고, 장면·길이를 줄여 달라면 그대로 뺀다
+_d = {"kind": "reels", "blocks": [{"media": m, "sec": 3.0, "text": t} for m, t in ((1, "훅"), (2, "아삭한 반찬"), (3, "든든한 밥"), (4, ""))]}
+_ai = {"blocks": [{"media": 1, "sec": 1.5, "text": "훅"}]}
+_k = lambda req: [(x["media"], x["text"]) for x in b.carry(_ai, _d, req)["blocks"]]
+assert _k("아삭 이야기는 빼 줘 / " + b.NO_MADEUP) == [(1, "훅"), (2, ""), (3, ""), (4, "")], _k("아삭 이야기는 빼 줘")
+assert _k("40초 안으로 장면을 줄여 줘") == _k(None) == [(1, "훅")] and len(_ai["blocks"]) == 1
+print("릴스 고치기 장면 지키기 통과")
+# 같은 영상·사진을 여러 장면에 써도 길이·장수는 한 번씩만 센다
+_u = {"kind": "reels", "notice": "", "link": "", "title": "커버", "caption": "캡션", "hashtags": [], "media": [{"kind": "사진", "file": "a"}, {"kind": "영상", "file": "v", "dur": 8.0}],
+      "blocks": [{"media": m, "sec": 3.0, "text": ""} for m in (1, 2, 2, 2, 1)]}
+_w = " ".join(b.check_reels(_u, {"채널": "인스타", "최소사진수": "2"}))
+assert "사진이 1장이에요" in _w and "24초" not in _w, _w
+print("릴스 영상 길이·사진 수 세기 통과")

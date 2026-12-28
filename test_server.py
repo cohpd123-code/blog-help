@@ -140,6 +140,10 @@ _ask, server.ask_ai = server.ask_ai, lambda *a, **k: {"title": "커버", "blocks
 _r7 = server.auto_fix(_i7, _d7, _w7)
 server.ask_ai = _ask
 assert _r7 and len(_r7[1]) < len(_w7), "릴스 줄이기 고침은 받음 (검수에서 나옴)"
+server.ask_ai = lambda *a, **k: {"title": "커버", "blocks": _cut(2, "짧은 자막"), "hashtags": [], "caption": "캡션"}
+_r7 = server.auto_fix(_i7, _d7, _w7)
+assert len(_r7[0]["blocks"]) == 6, "AI 가 장면째 지워도 되살린다"
+assert server.lost(_d7, {**_d7, "blocks": _d7["blocks"][:2]}) and not server.lost(_d7, {**_d7, "blocks": _d7["blocks"][:5]}), "릴스가 아주 짧아진 고침은 받지 않음"
 _mix, server.bd.mixed = server.bd.mixed, lambda *a: [1]
 server.ask_ai = lambda *a, **k: {"title": "커버", "blocks": _cut(5, "짧은 자막"), "hashtags": [], "caption": "캡션"}
 assert server.auto_fix(_i7, _d7, _w7), "릴스는 장면 짝 검사를 하지 않음 (장면을 빼면 마무리 자막이 옮겨 간다)"
@@ -382,6 +386,20 @@ assert again()["result"]["already"] and sum(1 for m, u, _ in seen if u == "media
 assert c.post("/api/ig/check", json={"token": "T" * 30, "caption": "[광고]  협찬\n맛있어요"}).get_json()["found"]["id"] == "M1"
 assert c.post("/api/ig/check", json={"token": "T" * 30, "caption": "다른 글"}).get_json()["found"] is None
 assert c.post("/api/ig/insights", json={"token": "T" * 30, "ids": ["M1"]}).get_json()["insights"]["M1"] == {"reach": 120, "saved": 4}
+# 직접 올리고 링크만 넣은 글 (2026-12-28): 게시물 목록에서 링크로 번호를 찾아 성과까지. 둘째 쪽에 있어도, /p/·/reel/ 가 달라도 같은 게시물
+_g = server.graph
+def _pages(method, url, **p):
+    if url.endswith("/media") and method == "GET" and p.get("fields") == "id,permalink":
+        if p.get("after") == "A2": return {"data": [{"id": "M77", "permalink": "https://www.instagram.com/reel/Hand_My-1/"}], "paging": {"cursors": {"after": "A3"}}}
+        return {"data": [{"id": "M76", "permalink": "https://www.instagram.com/p/Photo123/"}], "paging": {"cursors": {"after": "A2"}, "next": "x"}}
+    if url.endswith("/M76/insights") and "watch_time" in p["metric"]: raise RuntimeError("인스타가 거절했어요: metric")   # 사진 게시물에는 평균 시청이 없음
+    return _g(method, url, **p)
+server.graph = _pages
+_u = "https://www.instagram.com/p/Hand_My-1/?igsh=abc"
+_r = c.post("/api/ig/insights", json={"token": "T" * 30, "ids": ["M1"], "urls": [_u, "https://instagram.com/mukno/p/Photo123/", "https://www.instagram.com/reel/NotMine99/", "https://www.instagram.com/share/reel/Hand_My-1/"]}).get_json()
+assert _r["found"] == {_u: "M77", "https://instagram.com/mukno/p/Photo123/": "M76"}, _r
+assert set(_r["insights"]) == {"M1", "M76", "M77"} and all(v == {"reach": 120, "saved": 4} for v in _r["insights"].values()), _r
+server.graph = _g
 # 통합 로그인(2026~ 새 앱) 시스템 사용자 토큰 EAA…: graph.facebook.com, 계정 번호는 /me/assigned_instagram_accounts, 연장 안 함
 _eaa = "EAA" + "x" * 30
 assert c.post("/api/ig/me", json={"token": _eaa, "refresh": True}).get_json() == {"username": "muknol", "id": "17842", "type": "", "token": None, "followers": 1234}
@@ -548,3 +566,12 @@ _old = ["'웨이팅·고소' 은 작성자가 말하지 않은 내용이에요 �
 assert server.made(_old) == 2 and server.rest(_old) == ["a"]
 assert server.rest(["글이 공백 제외 700자로 짧은 편이에요", "b"]) == ["b"], "짧다는 경고는 받는 기준에서 뺀다"
 print("평가 V03 P0 서버 점검 통과")
+
+# 기기가 그림을 한 장도 못 읽은 영상(blind)은 릴스에 넣지 않고 알린다. 모두 못 읽었으면 예전대로
+_mb = server.media_meta([{"name": "a", "kind": "사진", "b64": "x"}, {"name": "v", "kind": "영상"}, {"name": "w", "kind": "영상", "sheet": "x", "dur": 9}])
+assert [m.get("blind") for m in _mb] == [None, True, None], _mb
+_ab = {"title": "커버", "open": [{"media": 2, "start": 0, "sec": 1.5}], "blocks": [{"media": 2, "sec": 1.5, "text": "훅"}, {"media": 1, "sec": 3, "text": "국밥"}], "hashtags": [], "caption": "캡션"}
+_db = server.bd.assemble(_ab, _i7, _mb)
+assert {b["media"] for b in _db["blocks"]} == {1, 3} and any("2번은 이 기기에서 열리지" in w for w in server.bd.check(_db, _i7)), _db["blocks"]
+assert server.bd.assemble(_ab, _i7, [{**m, "blind": True} for m in _mb])["blocks"], "모두 못 읽어도 초안은 나온다"
+print("열리지 않는 영상 빼기 통과")

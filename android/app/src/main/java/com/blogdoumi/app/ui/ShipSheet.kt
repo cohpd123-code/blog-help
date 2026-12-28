@@ -165,7 +165,7 @@ private fun Naver(store: Store, p: Post, d: Draft, r: Store.ShipRules) {
     val used = Rules.usedMedia(d).map { mm -> p.media.find { it.id == mm.file } }
     val vids = used.any { it?.kind == "영상" }
     Step(1, p.savedPhotos, "사진 ${used.size}개 저장") {
-        Body("글 순서대로 01, 02… 번호가 붙어요.")
+        Body("파일 이름은 '글 제목_01, 02…'(글 순서)예요.")
         Strip(used.map { it?.thumb })
         Act("사진 저장", { store.savePhotos() }, strong = !p.savedPhotos, enabled = used.isNotEmpty(), icon = Ic.down)
         StepErr(store, "photos") { store.savePhotos() }
@@ -311,7 +311,7 @@ private fun Reels(store: Store, p: Post, d: Draft) {
     val ad = !d.ad.isNullOrEmpty()
     val paid = d.notice.isNotEmpty() && p.i("유형") != "쿠팡"
     Step(1, p.savedPhotos, "릴스 영상 만들기 (약 ${Rules.secs(d)}초)") {
-        Body("자막${if (ad) "과 [광고] 표시" else ""}를 넣은 세로 영상을 저장해요. **영상 길이만큼 걸리니 화면을 켜 두세요.**")
+        Body("자막${if (ad) "과 [광고] 표시를" else "을"} 넣은 세로 영상을 저장해요. **영상 길이만큼 걸리니 화면을 켜 두세요.**")
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { ReelView(store, p, 132) }
         store.reelProgress?.let { v ->
             val pct = (v * 100).toInt().coerceIn(0, 100)
@@ -323,14 +323,14 @@ private fun Reels(store: Store, p: Post, d: Draft) {
         Act("사진만 저장", { store.savePhotos() })
         StepErr(store, "photos") { store.savePhotos() }
         More {
-            Body("음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 장면 순서대로 01, 02… 이름이 붙어요.")
+            Body("음악은 인스타에서 넣어요. 인스타 편집기에서 직접 만들고 싶으면 [사진만 저장] — 이름은 '글 제목_01, 02…'(장면 순서)예요.")
             Act("표지 이미지 저장", { store.saveCover() })
             Hint("대표 사진 위에 커버 문구를 얹은 세로 그림(1080×1920)이 저장돼요. 릴스 커버로 쓰세요.")
         }
         StepErr(store, "cover") { store.saveCover() }
     }
     Step(2, p.copiedText, "캡션 복사") {
-        Body("맨 앞 [광고] 줄은 지우지 마세요.")
+        if (d.notice.isNotEmpty()) Body("맨 앞 [광고] 줄은 지우지 마세요.")
         Act(if (p.copiedText) "캡션 다시 복사" else "캡션 복사", { store.copyText() }, strong = p.savedPhotos && !p.copiedText, icon = Ic.copy, full = true)
     }
     Step(3, p.url.isNotEmpty(), "인스타에 바로 올리기") {

@@ -29,7 +29,7 @@ object Gallery {
      * 사진은 다시 인코딩(위치정보 빠짐, 4096 넘으면 축소), 실패하면 원본 그대로(kept++). 영상은 원본 그대로.
      * 반환 = 원본 그대로 저장한 사진 수(kept).
      */
-    suspend fun savePhotos(ctx: Context, items: List<Pair<Int, Media>>): Int = withContext(Dispatchers.IO) {
+    suspend fun savePhotos(ctx: Context, title: String, items: List<Pair<Int, Media>>): Int = withContext(Dispatchers.IO) {
         var kept = 0
         val base = System.currentTimeMillis()                                   // 갤러리 정렬이 01→02 순서가 되게 k초씩 더함
         for ((k, m) in items) {
@@ -37,13 +37,13 @@ object Gallery {
             val video = m.kind == "영상"
             val bytes = if (video) null else try { Images.jpeg(ctx, m, 4096, 92) } catch (e: Exception) { null }
             if (bytes != null) {
-                insert(ctx, Rules.saveName(k, m.name, true), "image/jpeg", video = false, movies = false, taken = taken) { it.write(bytes) }
+                insert(ctx, Rules.saveName(title, k, m.name, true), "image/jpeg", video = false, movies = false, taken = taken) { it.write(bytes) }
             } else {
                 if (!video) kept++
                 val src = File(ctx.filesDir, m.file)
                 if (!src.isFile) throw IOException("원본 파일이 없어요")
                 // 사진·영상을 한 앨범(Pictures/블로그도우미)에 둬서 01, 02… 순서가 한곳에 보이게
-                insert(ctx, Rules.saveName(k, m.name, false), mimeOf(m.file, video), video = video, movies = false, taken = taken) { o ->
+                insert(ctx, Rules.saveName(title, k, m.name, false), mimeOf(m.file, video), video = video, movies = false, taken = taken) { o ->
                     src.inputStream().use { it.copyTo(o) }
                 }
             }

@@ -66,6 +66,9 @@ object Crash {
         return "먹놀키 ${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) · 안드로이드 ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n$sb"
     }
 
+    /** 앱은 멀쩡했고 뒤에서 하던 일만 실패한 기록인가 (note 의 '앱은 계속', 종료 이유 줄 "1)" 없음). '갑자기 꺼졌어요' 라고 잘못 알리지 않게 */
+    fun onlyNote(r: String) = "(앱은 계속" in r && r.lineSequence().none { it.startsWith("1)") }
+
     private fun reason(r: Int) = when (r) {
         ApplicationExitInfo.REASON_CRASH -> "오류(CRASH)"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "네이티브 오류(CRASH_NATIVE)"

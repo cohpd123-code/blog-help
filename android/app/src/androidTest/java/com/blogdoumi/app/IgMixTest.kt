@@ -44,7 +44,7 @@ class IgMixTest {
     @Before fun put() {
         pic.parentFile!!.mkdirs()
         Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(200, 120, 60)) }.compress(Bitmap.CompressFormat.JPEG, 90, pic.outputStream())
-        ui { before = list.value; list.value = before + post("igA", false) + post("igB", true) }
+        ui { before = list.value.filter { it.id != "igA" && it.id != "igB" }; list.value = before + post("igA", false) + post("igB", true) }
     }
 
     @After fun back() { ui { store.igVideo = null; store.curId = null; list.value = before }; pic.delete() }

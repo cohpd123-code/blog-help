@@ -75,7 +75,8 @@ fun Root(store: Store) {
                 throw e
             }
         }
-        val listState = rememberLazyListState()   // 글에서 돌아와도 목록 스크롤 위치 그대로
+        val doingList = rememberLazyListState()   // 글에서 돌아와도 목록 스크롤 위치 그대로 (탭마다 따로)
+        val doneList = rememberLazyListState()
         // 로그인이 필요하면 옮기기 창을 그리지 않는다 (창 뒤에 로그인 화면이 깔리지 않게)
         val sheet = store.shipOpen && cur?.draft != null && !store.needLogin
 
@@ -91,7 +92,7 @@ fun Root(store: Store) {
                         else (slideInHorizontally { -it / 4 } + fadeIn() togetherWith slideOutHorizontally { it })
                     },
                 ) { id ->
-                    if (id == null) ListScreen(store, listState)
+                    if (id == null) ListScreen(store, if (store.listDone) doneList else doingList)
                     else Box(Modifier.graphicsLayer {
                         val k = backPull
                         translationX = k * 48.dp.toPx()

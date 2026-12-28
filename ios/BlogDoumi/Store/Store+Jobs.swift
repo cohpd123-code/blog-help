@@ -97,6 +97,10 @@ extension Store {
         if let id = env["SHOT_OPEN"] { open(id) }
         if let id = curID {   // 8.5 묶음 견본 (열린 글에만, 촬영용 시뮬레이터 데이터라 저장돼도 됨)
             let now = nowMs
+            if env["SHOT_IGSTATS"] != nil {   // 직접 올리고 링크만 넣은 릴스: 올리기 창 [인스타 성과 불러오기] + 불러온 성과 (SHOT_PUBLISHED·SHOT_ATTACH·SHOT_SHIP 와 함께)
+                igUser = "mukno_test"
+                edit(id) { q in q.stats = Stats(); q.stats?.views = 1520; q.stats?.reach = 1210; q.stats?.saved = 38; q.stats?.shares = 12; q.stats?.watch = 8.4; q.stats?.at = now }
+            }
             if let a = env["SHOT_ATTACH"] {   // 가이드 필수 첨부 칸 + 첫 항목만 체크 (올리기 창 B-04)
                 edit(id) { q in q.info["필수첨부"] = a; q.attached = Array(Rules.attachList(q.info).prefix(1)) }
             }
@@ -160,6 +164,30 @@ extension Store {
         if env["SHOT_MONTH"] != nil { monthOpen = String(Rules.kst(nowMs).prefix(7)) }   // 성과 보기 창
         if env["SHOT_RULES"] != nil {   // 3.7 rules.js 가 앱에 들어가 켜졌는지 (안 켜지면 이유가 보이게)
             show(RulesJS.ready ? "규칙 엔진 준비됨 · 웹과 같은 rules.js 로 내보내요" : "규칙 엔진 꺼짐 — \(RulesJS.lastError) · 예전 규칙으로 내보내요", 600_000)
+        }
+        if let v = env["SHOT_LDEMO"] {   // 목록 나눠 보기 견본 (저장하지 않음): 'done|채널|분야' 또는 '|채널|분야'
+            let names: [(String, String, String, String)] = [("견본 OO초밥", "맛집", "인스타", "내돈내산"), ("견본 OO초밥 위례 본점", "맛집", "블로그", "내돈내산"), ("견본 OO카페", "카페·디저트", "블로그", "체험단"),
+                ("견본 스노쿨링", "다이빙", "인스타", "내돈내산"), ("견본 OO키즈카페", "아이랑 갈 곳", "블로그", "내돈내산"), ("견본 유아 식판", "육아템", "둘다", "제품리뷰")]
+            let ph: [MediaItem] = posts.first { !$0.media.isEmpty }?.media ?? []
+            for i in 0..<30 {
+                let x = names[i % names.count]
+                var p = Post(id: "ldemo\(i)", created: nowMs - (i + 1) * 5 * 86_400_000, updated: nowMs, media: ph)
+                p.info["대상"] = x.0; p.info["분야"] = x.1; p.info["채널"] = x.2; p.info["유형"] = x.3
+                if x.3 == "체험단" { p.info["플랫폼"] = "리뷰노트" }
+                if i >= 6 { p.url = "https://example.com/\(i)"; p.doneAt = p.created; if i % 2 == 0 { p.stats = Stats(); p.stats?.views = 300 + i * 41 } }
+                else if i == 2 { p.info["마감일"] = Rules.kst(nowMs + 2 * 86_400_000) }
+                posts.append(p)
+            }
+            let a = v.components(separatedBy: "|")
+            showList(done: a[0] == "done", chan: a.count > 1 ? a[1] : "", area: a.count > 2 ? a[2] : "")
+            if env["SHOT_LJUMP"] != nil {   // 글을 열어 발행하고 돌아오면 발행 완료 탭의 맨 위에 보이는지
+                open("ldemo4")
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    if let i = self.posts.firstIndex(where: { $0.id == "ldemo4" }) { self.posts[i].url = "https://example.com/new"; self.posts[i].doneAt = self.nowMs }
+                    self.back()
+                }
+            }
         }
         if env["SHOT_IGSETUP"] != nil { igSetupOpen = true }   // 인스타 연결 안내 창
         if env["SHOT_BIN"] != nil {   // 휴지통 견본: 마지막 글 2개를 휴지통으로 (펼침은 BinSection, 띠는 숨김)

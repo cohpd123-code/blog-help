@@ -229,6 +229,8 @@ def media_meta(media):
                     mm["lo"] = True   # 짧은 변 720 미만: 훅에 쓰지 않게
         except (TypeError, ValueError):
             pass
+        if not m.get("b64") and not m.get("sheet"):
+            mm["blind"] = True   # 기기가 그림을 한 장도 못 읽음 → 릴스 장면으로 쓰지 않는다 (까만 장면이 됨)
         out.append(mm)
     return out
 
@@ -318,7 +320,7 @@ def auto_fix(info, draft, warns, photos=()):
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
         ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs), look=bool(photos))}, *photos], models_for(draft.get("kind")), budget=60)
-        new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
+        new = tag(bd.assemble(bd.carry(ai, draft, " / ".join(reqs)), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
         new_w = bd.check(new, info) + [w for w in warns if w.startswith(SPARE)]   # 예비 AI 가 쓴 글이라는 알림은 고친 뒤에도 남긴다
     except Exception as e:   # 고치기가 안 되거나 답 모양이 틀리면 첫 초안을 그대로 보여 준다 (예전엔 모양이 틀리면 첫 초안까지 잃었음)
         print(f"자동 고치기는 건너뛰었어요 ({e})")
@@ -335,9 +337,10 @@ def auto_fix(info, draft, warns, photos=()):
 
 
 def lost(old, new):
-    """고치다가 사진이 빠졌거나 글이 많이 줄었는지. 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 비었는지만 본다."""
-    if new.get("kind") == "reels":
-        return not new["blocks"] or not new["title"].strip()
+    """고치다가 사진이 빠졌거나 글이 많이 줄었는지. 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 비었는지와 너무 짧아졌는지만 본다."""
+    if new.get("kind") == "reels":   # 2026-12-28 실제 AI: 지어낸 말을 빼라니 장면째 지워 16.5초 → 5초 (지어낸 말은 줄어서 받아들였음)
+        secs = lambda d: sum(b.get("sec", 2) for b in d["blocks"])
+        return not new["blocks"] or not new["title"].strip() or secs(new) < min(bd.REEL_MIN, secs(old) * .8)
     pics = lambda d: {b["media"] for b in d["blocks"] if b["media"]}
     size = lambda d: len(re.sub(r"\s", "", "".join(b["text"] for b in d["blocks"])))
     return bool(pics(old) - pics(new)) or not new["title"].strip() or size(new) < size(old) * .7
@@ -356,7 +359,7 @@ def do_revise(info, draft, req):
     need_key()
     print("고칠 곳을 반영하는 중이에요")
     ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, req)}], models_for(draft.get("kind")), budget=120)
-    new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)   # 블로그·릴스는 처음 만든 대로
+    new = tag(bd.assemble(bd.carry(ai, draft, req), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)   # 블로그·릴스는 처음 만든 대로
     if draft.get("kind") != "reels" and not re.search(r"사진|짝|맞바|뒤바", req) and bd.mixed(draft, new):   # AI 가 문단 번호를 새로 매겨 사진이 밀린 글 (평가 V05 P0-2). 사진을 바꿔 달라는 요청은 그대로
         raise RuntimeError("AI 가 사진과 글의 짝을 헷갈려서 고치지 않았어요. 다시 눌러 주세요.")
     return {"draft": new, "warns": bd.check(new, info)}
@@ -916,21 +919,60 @@ def api_ig_check():
 INSIGHTS = ("views", "reach", "saved", "shares", "ig_reels_avg_watch_time")   # 조회·도달·저장·보내기·평균 시청(ms)
 
 
+def ig_code(url):
+    """인스타 링크의 게시물 글자(shortcode). /p/·/reel/·/reels/·/tv/, 계정 이름이 앞에 있어도 됨. 공유 링크(/share/…)에는 없어서 빈 글자."""
+    m = re.search(r"instagram\.com/(?!share/)(?:[\w.]+/)?(?:p|reels?|tv)/([\w-]{5,40})", url)
+    return m.group(1) if m else ""
+
+
+def ig_by_link(token, urls):
+    """사용자가 직접 넣은 링크 → 게시물 id (2026-12-28). 연결된 계정의 게시물 목록에서 같은 링크를 찾는다. 못 찾은 링크는 빠진다.
+    ponytail: 최근 1,000개까지만 (100개씩 10번)."""
+    want = {}
+    for u in urls:
+        if c := ig_code(u):
+            want.setdefault(c, []).append(u)
+    out, after = {}, {}
+    uid = ig_me(token)["id"] if want else ""
+    for _ in range(10):
+        if not want:
+            break
+        r = graph("GET", f"{ig_host(token)}/{uid}/media", fields="id,permalink", limit="100", access_token=token, **after)
+        for m in r.get("data", []):
+            for u in want.pop(ig_code(m.get("permalink") or ""), []):
+                out[u] = str(m["id"])
+        page = r.get("paging") or {}
+        if not page.get("next"):
+            break
+        after = {"after": (page.get("cursors") or {}).get("after", "")}
+    return out
+
+
+def ig_stats(token, mid):
+    """게시물 하나의 성과. 평균 시청은 릴스에만 있어서, 거절되면 그것만 빼고 한 번 더 (사진 게시물 링크를 넣었을 때)."""
+    for names in (INSIGHTS, INSIGHTS[:-1]):
+        try:
+            data = graph("GET", f"{ig_host(token)}/{mid}/insights", metric=",".join(names), access_token=token).get("data", [])
+            return {d["name"]: (d.get("values") or [{}])[0].get("value", d.get("total_value", {}).get("value")) for d in data}
+        except RuntimeError as e:
+            err = str(e)
+    return {"error": err}
+
+
 @app.post("/api/ig/insights")
 def api_ig_insights():
-    """올린 릴스 성과 (R-04). 토큰을 만들 때 인사이트 권한(IG 토큰은 instagram_business_manage_insights, EAA 토큰은 구성에 instagram_manage_insights)을 체크해야 나온다."""
+    """올린 릴스 성과 (R-04). 토큰을 만들 때 인사이트 권한(IG 토큰은 instagram_business_manage_insights, EAA 토큰은 구성에 instagram_manage_insights)을 체크해야 나온다.
+    ids = 앱이 올린 게시물 번호, urls = 직접 올리고 링크만 넣은 글. 링크로 찾은 번호는 found 로 돌려준다."""
     j = body()   # 배열 등 엉뚱한 모양이면 400 (평가 V03: 예전엔 500)
-    token, ids = str(j.get("token", "")).strip(), [str(x) for x in (j.get("ids") if isinstance(j.get("ids"), list) else [])][:20]
+    some = lambda k: [str(x) for x in (j.get(k) if isinstance(j.get(k), list) else [])][:20]
+    token, ids, urls = str(j.get("token", "")).strip(), some("ids"), [u[:500] for u in some("urls")]
     if len(token) < 20 or not all(re.fullmatch(r"\d{1,30}|[A-Za-z0-9_]{1,40}", x) for x in ids):
         return jsonify(error="인스타 연결이 필요해요"), 400
-    out = {}
-    for mid in ids:
-        try:
-            data = graph("GET", f"{ig_host(token)}/{mid}/insights", metric=",".join(INSIGHTS), access_token=token).get("data", [])
-            out[mid] = {d["name"]: (d.get("values") or [{}])[0].get("value", d.get("total_value", {}).get("value")) for d in data}
-        except RuntimeError as e:
-            out[mid] = {"error": str(e)}
-    return jsonify(insights=out)
+    try:
+        found = ig_by_link(token, urls)
+    except RuntimeError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(insights={mid: ig_stats(token, mid) for mid in dict.fromkeys(ids + list(found.values()))}, found=found)
 
 
 # ---------- 영상 사본 줄이기 (웹 전용, 영상공유설계안_V01) ----------
