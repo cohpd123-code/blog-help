@@ -924,14 +924,14 @@ enum Rules {
     static func listArea(_ p: Post) -> String { let a = areaOf(p.info); return a.isEmpty ? "기타" : a }
     static func nameOf(_ p: Post) -> String { let n = p.info["대상"]; return n.isEmpty ? titleOf(p) : n }   // 목록에서는 검색용 긴 제목보다 가게 이름을 먼저
     static func chanOf(_ p: Post) -> String {
-        if p.draft?.kind == "reels" || isReels(p) { return "릴스" }
-        return both(p) ? "블로그+릴스" : "블로그"
+        if p.draft?.kind == "reels" || isReels(p) { return "인스타" }
+        return both(p) ? "블로그+인스타" : "블로그"
     }
     static func doneTime(_ p: Post) -> Int { if let t = p.doneAt, t > 0 { return t }; return p.created }
     /// c = ""(전체) / 블로그 / 인스타. 둘 다 만들 글은 양쪽에
     static func inChan(_ p: Post, _ c: String) -> Bool {
         if c.isEmpty { return true }
-        if chanOf(p) == "릴스" { return c == "인스타" }
+        if chanOf(p) == "인스타" { return c == "인스타" }
         return c == "블로그" || both(p)
     }
     /// 진행 중(마감 가까운 순) 또는 발행 완료(최근 발행 순) 가운데 그 채널·분야 글. 골라 지우기는 늘 이 안에서만

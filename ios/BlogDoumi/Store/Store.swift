@@ -218,7 +218,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         let last = posts.first?.info ?? Info()
         let lc = defaults.string(forKey: "lastChannel") ?? ""
         var info = Info()
-        info["채널"] = !listChan.isEmpty ? listChan : !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
+        let usual = !lc.isEmpty ? lc : (!last["채널"].isEmpty ? last["채널"] : "블로그")
+        info["채널"] = listChan.isEmpty || usual == "둘다" ? usual : listChan   // 늘 '둘 다'로 만들던 사람은 그대로 (한쪽이 조용히 빠지지 않게)
         info["유형"] = last["유형"].isEmpty ? "체험단" : last["유형"]
         info["분야"] = listArea.isEmpty ? last["분야"] : listArea == "기타" ? "" : listArea   // 고른 분야로 시작 (새 글이 숨지 않게)
         info["플랫폼"] = last["플랫폼"]

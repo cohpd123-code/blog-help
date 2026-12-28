@@ -891,7 +891,7 @@ same(Rules.listOfTab(ll, done: false, chan: "인스타", area: "", today: ld).ma
 same(Rules.listOfTab(ll, done: false, chan: "블로그", area: "맛집", today: ld).map { $0.id }, ["블1"], "목록: 블로그 맛집")
 same(Rules.listOfTab(ll, done: true, chan: "", area: "", today: ld).map { $0.id }, ["끝2", "끝1"], "목록: 최근 발행 순")
 same(Rules.listAreas(ll, "블로그"), ["맛집", "다이빙", "기타"], "목록: 그 채널 분야만, 순서 고정")
-same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 릴스, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
+same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 인스타, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
 
 // ---------- 결과 ----------
 if fails.isEmpty {

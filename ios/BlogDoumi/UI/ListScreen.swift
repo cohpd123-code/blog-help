@@ -222,8 +222,8 @@ import UniformTypeIdentifiers
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 }
-                if store.posts.contains(where: { !$0.url.isEmpty }) { Section { RhythmBoard() } }   // G-02 발행 리듬 (발행한 글이 있을 때만)
             }
+            if store.posts.contains(where: { !$0.url.isEmpty }) { Section { RhythmBoard().disabled(editing) }.selectionDisabled() }   // G-02 발행 리듬 (발행한 글이 있을 때만)
             if !store.posts.isEmpty {
                 Section { ListNav(shown: list, editing: editing) }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
@@ -326,7 +326,7 @@ import UniformTypeIdentifiers
         var why: [String] = []
         if list.contains(where: { $0.job != nil }) { why.append("초안을 만드는 중인 글이 있어요.") }
         if pub > 0 { why.append("발행한 글 \(pub)개가 들어 있어요. 네이버·인스타에 올린 글은 그대로 있어요.") }
-        if !s.listChan.isEmpty && list.contains(where: { Rules.both($0) }) { why.append("블로그와 인스타를 함께 만들 글은 양쪽에서 사라져요.") }
+        if !s.listChan.isEmpty && list.contains(where: { Rules.inChan($0, "블로그") && Rules.inChan($0, "인스타") }) { why.append("블로그와 인스타를 함께 만들 글은 양쪽에서 사라져요.") }
         if !why.isEmpty || list.count >= 10 {
             why.append("글 \(list.count)개를 휴지통으로 옮길까요? 2일 뒤 지워져요.")
             store.confirm = ConfirmMsg(text: why.joined(separator: "\n"), yes: "휴지통으로", danger: true, action: go)
@@ -350,7 +350,7 @@ import UniformTypeIdentifiers
             tabs(big)
             if hasChans { chans(big) }
             if areas.count > 1 || !store.listArea.isEmpty { areaRow(big) }
-            if !editing && !hidden.isEmpty { near }
+            if !hidden.isEmpty { near.disabled(editing).opacity(editing ? 0.45 : 1) }   // 고르는 중에도 자리는 그대로 (목록이 밀리지 않게)
             head
         }
         .padding(.bottom, 4)
@@ -387,7 +387,7 @@ import UniformTypeIdentifiers
         let all: [String] = [""] + areas
         if big {
             Picker("분야", selection: Binding(get: { store.listArea }, set: { store.showList(area: $0) })) {
-                ForEach(all, id: \.self) { a in Text(verbatim: areaText(a, src, "모든 분야")).tag(a) }
+                ForEach(all, id: \.self) { a in Text(verbatim: areaText(a, src)).tag(a) }
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -396,7 +396,7 @@ import UniformTypeIdentifiers
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(all, id: \.self) { a in
-                            ChipToggle(text: areaText(a, src, "전체"), on: store.listArea == a) { store.showList(area: a) }.id(a)
+                            ChipToggle(text: areaText(a, src), on: store.listArea == a) { store.showList(area: a) }.id(a)
                         }
                     }
                 }
@@ -408,9 +408,9 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func areaText(_ a: String, _ src: [Post], _ all: String) -> String {
+    private func areaText(_ a: String, _ src: [Post]) -> String {
         let n: Int = a.isEmpty ? src.count : src.filter { Rules.listArea($0) == a }.count
-        return "\(a.isEmpty ? all : a) \(n)"
+        return "\(a.isEmpty ? "모든 분야" : a) \(n)"
     }
 
     // 지금 안 보이는 글 가운데 마감이 3일 안이거나 지난 글
@@ -441,9 +441,8 @@ import UniformTypeIdentifiers
     }
 
     private var head: some View {
-        let what: String = !store.listArea.isEmpty ? filter : filter.isEmpty ? "모든 분야" : filter + " · 모든 분야"
         return VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: "\(what) \(shown.count)").font(.subheadline.weight(.semibold)).monospacedDigit().accessibilityAddTraits(.isHeader)
+            Text(verbatim: filter.isEmpty ? "글 \(shown.count)개" : "\(filter) \(shown.count)").font(.subheadline.weight(.semibold)).monospacedDigit().accessibilityAddTraits(.isHeader)
             if shown.isEmpty {
                 VStack(spacing: 6) {
                     Text(store.listDone ? "발행한 글이 없어요" : "진행 중인 글이 없어요").foregroundStyle(.secondary)
@@ -562,8 +561,8 @@ private struct ChanTag: View {
         Text(verbatim: c)
             .font(.caption.weight(.bold))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(box.fill(c == "릴스" ? Color(uiColor: .systemFill) : Color.clear))
-            .overlay(box.strokeBorder(c == "릴스" ? Color.clear : Color.secondary, lineWidth: 1))
+            .background(box.fill(c == "인스타" ? Color(uiColor: .systemFill) : Color.clear))
+            .overlay(box.strokeBorder(c == "인스타" ? Color.clear : Color.secondary, lineWidth: 1))
             .fixedSize()
     }
 }
