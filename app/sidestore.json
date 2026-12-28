@@ -15,12 +15,12 @@
    "tintColor": "1d1f1c",
    "versions": [
     {
-     "version": "4.10",
-     "buildVersion": "18",
-     "date": "2026-12-23T17:54:10+09:00",
-     "localizedDescription": "릴스를 만드는 동안 다른 글을 열어도 영상과 글이 섞이지 않아요\n성과 보기에서 앱이 꺼지던 문제를 고쳤어요\n달별 숫자는 고친 칸만 저장해서 다른 기기에서 적은 숫자가 지워지지 않아요\n팔로워 수를 주별로 볼 수 있어요\n열리지 않는 영상이 있어도 릴스를 끝까지 만들어요\n'서버를 깨우는 중' 안내가 괜히 뜨던 것을 줄였어요\n(급한 고침: 꺼짐: 성과 보기에서 앱이 꺼지던 것과 달별 숫자가 지워지던 것 고침)",
-     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.10/BlogDoumi.ipa",
-     "size": 7445562,
+     "version": "4.12",
+     "buildVersion": "20",
+     "date": "2026-12-28T14:52:34+09:00",
+     "localizedDescription": "글 목록을 진행 중·발행 완료, 블로그·인스타, 분야로 나눠 볼 수 있어요\n릴스가 가장 눈길 끄는 영상으로 시작하고 화면이 더 또렷해요\n인스타 앱에서 직접 올린 릴스도 링크만 넣으면 성과를 불러와요\n저장한 사진·영상 이름이 글 제목으로 나와요\n빨리 입력하면 글자가 빠지던 것, 고치면 릴스가 짧아지던 것을 고쳤어요\n(급한 고침: 보안: 흐리게 한 얼굴이 다른 기기에서는 원본으로 보이던 것)",
+     "downloadURL": "https://github.com/cohpd123-code/blog-help/releases/download/v4.12/BlogDoumi.ipa",
+     "size": 7579694,
      "minOSVersion": "17.0"
     }
    ],
