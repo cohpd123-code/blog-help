@@ -209,23 +209,26 @@ import UniformTypeIdentifiers
         let chosen: Set<String> = picked.intersection(shown)
         let all: Bool = !shown.isEmpty && chosen.count == shown.count
         let sel: Binding<Set<String>>? = editing ? $picked : nil
+        let latest: String = list.first.map { String(Rules.kst(Rules.doneTime($0)).prefix(7)) } ?? ""
+        ScrollViewReader { sv in
         List(selection: sel) {
-            if !editing {
-                if store.syncShown { Section { SyncLineRow() } }   // ☁️ 동기화됨 · 방금 (웹 syncLine)
-                if store.update != nil || store.expireDays != nil || store.serverDown || store.tooOld {
-                    Section {
-                        VStack(spacing: 12) {
-                            TopCards()
-                            if store.serverDown { ServerDownCard(askServer: askServer) }
-                        }
+            // 고르는 중에도 위쪽 줄은 자리를 지키고 못 누르게만 (목록이 밀려 엉뚱한 글을 고르지 않게)
+            if store.syncShown { Section { SyncLineRow().disabled(editing) }.selectionDisabled() }   // ☁️ 동기화됨 · 방금 (웹 syncLine)
+            if store.update != nil || store.expireDays != nil || store.serverDown || store.tooOld {
+                Section {
+                    VStack(spacing: 12) {
+                        TopCards()
+                        if store.serverDown { ServerDownCard(askServer: askServer) }
                     }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                    .disabled(editing)
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .selectionDisabled()
             }
             if store.posts.contains(where: { !$0.url.isEmpty }) { Section { RhythmBoard().disabled(editing) }.selectionDisabled() }   // G-02 발행 리듬 (발행한 글이 있을 때만)
             if !store.posts.isEmpty {
-                Section { ListNav(shown: list, editing: editing) }
+                Section { ListNav(shown: list, editing: editing).id("nav") }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -233,11 +236,11 @@ import UniformTypeIdentifiers
             }
             if store.listDone {
                 ForEach(months(list)) { m in
-                    let open: Bool = isOpen(m.id, list.count, editing)
+                    let open: Bool = isOpen(m.id, list.count, latest, editing)
                     Section {
                         if open { ForEach(m.posts) { p in row(p, editing) } }
                     } header: {
-                        if editing { Text(title(m.id) + " · \(m.posts.count)") }
+                        if editing { Text(title(m.id) + " · \(m.posts.count)").frame(minHeight: 44) }
                         else { FoldHeader(title: title(m.id), n: m.posts.count, open: open) { withAnimation { store.listMonths[m.id] = !open } } }
                     }
                 }
@@ -252,6 +255,11 @@ import UniformTypeIdentifiers
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
         .environment(\.editMode, $editMode)
+        .onAppear { jump(sv) }
+        .onChange(of: store.listJump) { _, on in   // 목록이 아직 가려져 있으면 돌아오는 움직임이 끝난 뒤에
+            guard on else { return }
+            Task { @MainActor in try? await Task.sleep(nanoseconds: 700_000_000); jump(sv) }
+        }
         .onChange(of: "\(store.listDone)|\(store.listChan)|\(store.listArea)") { _, _ in   // 보이는 글이 바뀌면 고른 것을 비운다 (안 보이는 글이 지워지지 않게)
             if !picked.isEmpty { picked = []; store.show("보이는 글이 바뀌어서 고른 것을 비웠어요", 4000) }
         }
@@ -275,6 +283,13 @@ import UniformTypeIdentifiers
                 }
             }
         }
+        }
+    }
+
+    private func jump(_ sv: ScrollViewProxy) {
+        guard store.listJump else { return }
+        sv.scrollTo("nav", anchor: .top)
+        store.listJump = false
     }
 
     private func months(_ list: [Post]) -> [Month] {   // 최근 달부터 (list 가 이미 최근 발행 순)
@@ -283,10 +298,10 @@ import UniformTypeIdentifiers
     }
 
     // 가장 최근 달만 펼친다. 20개 이하이거나 고르는 중이면 모두 펼침 (안 보이는 글이 골라지지 않게)
-    private func isOpen(_ ym: String, _ n: Int, _ editing: Bool) -> Bool {
+    private func isOpen(_ ym: String, _ n: Int, _ latest: String, _ editing: Bool) -> Bool {
         if editing { return true }
         if let v = store.listMonths[ym] { return v }
-        return n <= 20 || ym == store.shownPosts().first.map { String(Rules.kst(Rules.doneTime($0)).prefix(7)) }
+        return n <= 20 || ym == latest
     }
 
     private func title(_ ym: String) -> String { "\(ym.prefix(4))년 \(Int(ym.suffix(2)) ?? 0)월" }
@@ -294,7 +309,7 @@ import UniformTypeIdentifiers
     // 평소: 누르면 열기 + 왼쪽으로 밀면 [휴지통으로](확인 없이, 아래 띠로 되돌리기). 고르는 중: 체크만 (화면 이동 없음)
     @ViewBuilder private func row(_ p: Post, _ editing: Bool) -> some View {
         if editing {
-            line(p).tag(p.id)
+            line(p).accessibilityAddTraits(picked.contains(p.id) ? .isSelected : []).tag(p.id)
         } else {
             NavigationLink(value: p.id) { line(p) }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -473,6 +488,7 @@ private struct FoldHeader: View {
                 Spacer()
                 Text("\(n)").monospacedDigit()
             }
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -551,7 +567,7 @@ private struct FoldHeader: View {
     }
 }
 
-// 올릴 곳 표시 (블로그 = 테두리, 릴스 = 회색 바탕)
+// 올릴 곳 표시 (블로그 = 테두리, 인스타 = 회색 바탕)
 private struct ChanTag: View {
     let post: Post
 
@@ -570,12 +586,13 @@ private struct ChanTag: View {
 // 광고 표시가 필요한 글(내돈내산 아님)만 테이프. 늘 보이게
 private struct AdTape: View {
     let post: Post
+    var showPlat = true   // 체험단 이름(리뷰노트 등)도 보일지
 
     var body: some View {
         let t = post.info["유형"], plat = post.info["플랫폼"]
         if t != "내돈내산" {
-            TapeLabel(t)
-            if t == "체험단" && !plat.isEmpty { Text(verbatim: plat).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+            TapeLabel(t).fixedSize()
+            if showPlat && t == "체험단" && !plat.isEmpty { Text(verbatim: plat).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
         }
     }
 }
@@ -596,7 +613,7 @@ private struct Thumb: View {
     }
 }
 
-// 발행 완료 한 줄 (웹 row): 작은 대표 사진 + 이름 + (광고 테이프 · 조회수) + 올린 곳 + 날짜. 아주 큰 글씨면 아래로 쌓기
+// 발행 완료 한 줄 (웹 row): 작은 대표 사진 + 이름 2줄 + (올린 곳 · 광고 테이프 · 조회수) + 날짜. 아주 큰 글씨면 아래로 쌓기
 @MainActor private struct DoneRow: View {
     @Environment(\.dynamicTypeSize) private var dts
     let post: Post
@@ -608,9 +625,10 @@ private struct Thumb: View {
         layout {
             Thumb(post: post, size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: Rules.nameOf(post)).font(.body.weight(.semibold)).lineLimit(big ? 3 : 1)
+                Text(verbatim: Rules.nameOf(post)).font(.body.weight(.semibold)).lineLimit(big ? 3 : 2)
                 HStack(spacing: 8) {
-                    AdTape(post: post)
+                    ChanTag(post: post)
+                    AdTape(post: post, showPlat: false)
                     if Rules.needViews(post, now: now) { Text("조회수 적기").font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
                     else if let v = post.stats?.views, v > 0 { Text(verbatim: "조회 \(v)").font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
                     else if post.info["유형"] == "내돈내산" { Text(verbatim: Rules.listArea(post)).font(.footnote).foregroundStyle(.secondary) }
@@ -618,10 +636,7 @@ private struct Thumb: View {
                 .lineLimit(1)
             }
             if !big { Spacer(minLength: 0) }
-            HStack(spacing: 8) {
-                ChanTag(post: post)
-                Text(verbatim: Rules.monthDay(Rules.doneTime(post))).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-            }
+            Text(verbatim: Rules.monthDay(Rules.doneTime(post))).font(.footnote).monospacedDigit().foregroundStyle(.secondary).fixedSize()
         }
         .padding(.vertical, 2)
     }

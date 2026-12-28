@@ -18,6 +18,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published private(set) var listDone = false
     @Published private var chanSet = ""
     @Published private var areaSet = ""
+    @Published var listJump = false   // 글에서 돌아올 때 탭이 바뀌었으면 목록을 고르기 줄부터 보여 준다 (예전 탭의 스크롤 위치가 남지 않게)
     @Published var listMonths: [String: Bool] = [:]   // 'YYYY-MM' → 펼침 (직접 누른 달만)
     /// 고른 채널·분야. 그 글이 모두 없어지면 저절로 전체
     var listChan: String { chanSet.isEmpty || !posts.contains { Rules.inChan($0, chanSet) } ? "" : chanSet }
@@ -32,6 +33,8 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     }
     /// 방금 보던 글이 목록에 보이게: 발행했거나 채널·분야를 바꿨으면 그 탭으로, 안 맞는 고르기는 전체로 (웹 followCur)
     private func follow(_ p: Post) {
+        let was: String = "\(listDone)|\(listChan)|\(listArea)"
+        defer { if was != "\(listDone)|\(listChan)|\(listArea)" { listJump = true } }
         listDone = !p.url.isEmpty
         if !Rules.inChan(p, listChan) { chanSet = "" }
         if !listArea.isEmpty, listArea != Rules.listArea(p) { areaSet = "" }
@@ -241,7 +244,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         if let c = curID, let p = post(c), Rules.isEmpty(p), p.job == nil { syncDrop(p); removeNow(c) }   // 빈 글은 떠날 때 자동 삭제
         let target = id.flatMap { post($0) }
         if igMsg == nil { igReviewOpen = false }   // 앞 글의 '올리기 전에 확인' 창이 이 글 위에 남지 않게 (평가 V04 P0-1)
-        if target == nil, let c = curID, let p = post(c) { follow(p) }
+        if target == nil, perfBack == nil, let c = curID, let p = post(c) { follow(p) }   // 성과 보기에서 연 글이면 보던 목록 그대로
         curID = target?.id
         if target == nil, let b = perfBack { perfBack = nil; monthOpen = b }   // 성과 보기에서 연 글을 닫으면 성과 보기로
         sel = nil
