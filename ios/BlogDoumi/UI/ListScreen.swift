@@ -616,6 +616,7 @@ private struct Thumb: View {
 // 발행 완료 한 줄 (웹 row): 작은 대표 사진 + 이름 2줄 + (올린 곳 · 광고 테이프 · 조회수) + 날짜. 아주 큰 글씨면 아래로 쌓기
 @MainActor private struct DoneRow: View {
     @Environment(\.dynamicTypeSize) private var dts
+    @Environment(\.editMode) private var editMode
     let post: Post
     let now: Int
 
@@ -629,7 +630,7 @@ private struct Thumb: View {
                 HStack(spacing: 8) {
                     ChanTag(post: post)
                     AdTape(post: post, showPlat: false)
-                    if Rules.needViews(post, now: now) { Text("조회수 적기").font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
+                    if editMode?.wrappedValue != .active && Rules.needViews(post, now: now) { Text("조회수 적기").font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
                     else if let v = post.stats?.views, v > 0 { Text(verbatim: "조회 \(v)").font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
                     else if post.info["유형"] == "내돈내산" { Text(verbatim: Rules.listArea(post)).font(.footnote).foregroundStyle(.secondary) }
                 }

@@ -25,7 +25,7 @@ import Charts
     }
 
     private var perfButton: some View {
-        Button { store.monthOpen = String(Rules.kst(store.nowMs).prefix(7)) } label: { Label("성과 보기", systemImage: "chart.bar") }
+        Button { store.monthOpen = String(Rules.kst(store.nowMs).prefix(7)) } label: { Text("성과 보기").lineLimit(1).fixedSize() }   // 그림까지 넣으면 두 줄로 꺾인다
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .controlSize(.regular)
