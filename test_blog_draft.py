@@ -123,7 +123,7 @@ assert not any("영상" in x for x in b.check(d, {**info, "영상필수": "아�
 assert b.yes("예") and b.yes("필수") and not b.yes("") and not b.yes("없음") and not b.yes("아니요")
 r = b.rules(info)
 assert "제목에는 다음 키워드를 꼭 넣는다: 파스타" in r and "3번 이상, 8번 이하" in r and "다른 업체 언급 금지" in r
-assert "2~4장씩 연달아" in b.build_prompt(info, media)
+assert "주인공이 다른 사진은 묶지 않는다" in b.build_prompt(info, media) and "2~4장씩" not in b.build_prompt(info, media)
 assert "제목에는 다음 키워드" not in b.rules({"필수키워드": "x"}), "조건이 없으면 줄도 없음"
 
 # 내돈내산: 표시 문구 없음, '내돈내산' 허용, 주소 줄 포함. 할인·서비스를 받았으면 [협찬] + 다시 금지
@@ -382,6 +382,33 @@ assert "영상 우선" in b.reels_rules({})
 _lo = b.assemble_reels({**_va, "blocks": [{"media": 2, "start": 1, "sec": 1.5, "text": "훅"}, {"media": 3, "start": 0.3, "sec": 2, "text": "어디"}]}, {}, _vm, False)
 assert _lo["blocks"][0]["media"] == 1 and _lo["blocks"][0]["text"] == "훅", "저화질 영상으로 연 훅은 대표 사진으로"
 print("릴스 영상 컷 점검 통과")
+# 2026-12-28: 사진으로 시작한 답이라도 AI 가 고른 가장 센 영상 구간(open)이 첫 장면으로, 둘째로 센 구간은 셋째 장면 안으로
+_om = [{"kind": "사진", "file": "p"}, {"kind": "영상", "file": "v2", "dur": 14.0}, {"kind": "영상", "file": "v3", "dur": 14.0}, {"kind": "사진", "file": "q"}]
+_ob = lambda *x: [dict(zip(("media", "start", "sec", "text"), y)) for y in x]
+_oa = lambda bl, op, m=_om, f=True: b.assemble_reels({"title": "t", "best": 1, "caption": "c", "hashtags": [], "open": op, "blocks": bl}, {}, m, f)["blocks"]
+_o = _oa(_ob((1, 0, 2, "훅"), (4, 0, 2, "어디"), (2, 5, 2, "움직임"), (3, 8, 2, "둘째 센"), (2, 10, 2, "끝")), [{"media": 2, "start": 5, "sec": 1.5, "x": .4}, {"media": 3, "start": 8, "sec": 1.5}])
+assert (_o[0]["media"], _o[0]["start"], _o[0]["text"], _o[0]["x"]) == (2, 5, "훅", .4), _o
+assert any(x["media"] == 3 and x["start"] == 8 for x in _o[:3]) and _o[1]["media"] == 1, "둘째로 센 구간은 셋째 안, 대표 사진은 둘째"
+_ov = sorted((x["start"], x["start"] + x["sec"]) for x in _o if x["media"] == 2)
+assert all(p[1] <= q[0] + 1e-6 for p, q in zip(_ov, _ov[1:])), _ov
+for _bad in (None, [], "x", [{"media": 1, "start": 0}], [{"media": 9}], [{"media": 2, "start": "가"}], [3]):
+    assert _oa(_ob((1, 0, 2, "훅"), (2, 5, 2, "움직임")), _bad)[0]["media"] == 1, _bad
+assert _oa(_ob((1, 0, 2, "훅"), (2, 5, 2, "a")), [{"media": 2, "start": 5}], [_om[0], {**_om[1], "lo": True}])[0]["media"] == 1, "저화질은 앞으로 안 옮김"
+assert _oa(_ob((1, 0, 2, "훅"), (2, 5, 2, "a")), [{"media": 2, "start": 5}], f=False)[0]["media"] == 1, "고치기에서 사진으로 바꿔 달라면 그대로"
+_o4 = _oa(_ob((1, 0, 2, "훅"), (2, 1, 1.5, "a"), (2, 4, 1.5, "b"), (2, 7, 1.5, ""), (2, 10, 1.5, "d")), [{"media": 2, "start": 12, "sec": 1.5}])
+assert _o4[0]["media"] == 2 and sum(x["media"] == 2 for x in _o4) <= 4 and {"a", "b", "d"} <= {x["text"] for x in _o4}, _o4
+assert _oa(_ob((2, 5, 2, "훅"), (1, 0, 2, "어디")), [{"media": 2, "start": 5.5}])[0]["start"] == 5, "이미 센 영상으로 열었으면 그대로"
+_op = {"blocks": _ob((1, 0, 2, "훅"), (2, 5, 2, "a")), "media": _om, "caption": "c", "hashtags": [], "title": "t", "notice": "광고", "ad": "광고"}
+assert any("영상으로 시작해 줘" in w for w in b.check_reels(_op, {})) and any("저화질이라" in w for w in b.check_reels({**_op, "media": [_om[0], {**_om[1], "lo": True}]}, {}))
+# 배포 전 검토(2026-12-28): 옮기며 지운 장면의 자막이 남고, 그 초안을 고치기로 다시 조립해도 장면·자막이 그대로
+_long = [_om[0], {**_om[1], "dur": 30.0}, _om[2], _om[3]]
+for _st, _sec, _os in ((6.5, 3, 6.5), (6.5, 2, 6.5), (1.1, 3.7, 3.3), (8.1, 2, 6.5), (6.5, 4, 8.4)):
+    _bl = _oa(_ob((1, 0, 2, "훅"), (2, _st, _sec, "풍덩"), (4, 0, 2, "끝")), [{"media": 2, "start": _os, "sec": 1.5}], _long)
+    assert [x["text"] for x in _bl if x["text"]][0] == "훅" and {"풍덩", "끝"} <= {x["text"] for x in _bl}, (_st, _sec, _os, _bl)
+    assert [(x["media"], x.get("start"), x["text"]) for x in _oa(_bl, None, _long, False)][:len(_bl)] == [(x["media"], x.get("start"), x["text"]) for x in _bl], (_st, _sec, _os, _bl)
+assert {"a", "b", "c", "d"} <= {x["text"] for x in _oa(_ob((1, 0, 2, "훅"), (2, 1, 1.5, "a"), (2, 4, 1.5, "b"), (2, 7, 1.5, "c"), (2, 10, 1.5, "d")), [{"media": 2, "start": 20}], _long)}, "4컷 한도로 뺀 장면의 자막도 남음"
+assert not b.apart({"see": ["1: 빵 | 갈색 접시"], "blocks": [{"media": 1, "text": "빵이 정말 컸어요"}]}), "주인공이 한 글자여도 글에 있으면 맞는 것"
+print("릴스 첫 장면 영상 점검 통과")
 _xd = b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "blocks": [{"media": 2, "start": 6, "sec": 2, "x": "0.45", "text": "a"}, {"media": 2, "start": 9, "sec": 2, "x": 7, "text": "b"}]}, {}, _vm, False)
 assert [x.get("x") for x in _xd["blocks"] if x["text"]] == [0.45, 1.0]   # 자막 없는 컷은 20초 채우기로 더한 것
 assert [x.get("x") for x in b.carry({"blocks": [{"media": 2, "sec": 2, "text": "a"}, {"media": 2, "sec": 2, "text": "b"}]}, _xd)["blocks"]] == [0.45, 1.0], "고쳐도 주인공 위치 유지"
@@ -514,4 +541,25 @@ assert '"문단": 1, "cap"' in _pr and '"best"' not in _pr and '"media"' not in 
 _was = [{"media": 3, "cap": "갈비정식 반찬", "text": "14개월 아기와 편안하게 한정식을 즐기고 싶은 분들에게 권하고 싶어요. 독립적인 공간이 있어서 아이와 함께 가도 주변 눈치 보"}, {"media": 1, "cap": "가게 외관", "text": "📍 올림픽로 무료 주차 3시간\n갈색 벽면에 하얀색 간판이 길게 붙어 있고 검은색 글자로 이름이 적혀 있어요. 아래쪽으로는 짙은"}, {"media": 2, "cap": "식당 로고", "text": "베이지색 원 안에 노란색으로 알파벳 C를 형상화한 로고가 그려져 있어요. 매장에 들어서니 외부만큼이나 내부 인테리어도 정갈하고"}, {"media": 6, "cap": "프라이빗 룸", "text": "👶 14개월 아기 의자와 룸 식당\n베이지색 바탕에 세 개의 점과 선이 나란히 배치되어 좌석 구조를 상징적으로 보여주고 있어요."}, {"media": 4, "cap": "부드러운 계란찜", "text": "🍽️ 갈비정식 18,000원 구성\n노란색 원형 그릇 안에 붉은색 고명이 다섯 군데 올라가 있는 계란찜의 모습이에요. 몽글몽글해"}, {"media": 5, "cap": "정식 메뉴판", "text": "분홍색 배경 중앙에 붉은 점이 찍힌 하얀 사각형이 메뉴판처럼 놓여 있어요. 자리에 앉아 메뉴를 고를 때도 정식 종류가 명확해서"}]
 _now = [{"media": 4, "cap": "갈비정식 반찬", "text": "프라이빗한 룸에서 14개월 아기와 편안하게 식사하고 싶은 분들에게 권하고 싶은 곳이에요. 하얀 접시 위에 초록색, 빨간색, 노"}, {"media": 1, "cap": "가게 외관", "text": "📍 올림픽로 무료 주차 3시간\n갈색 벽면에 하얀색 간판이 길게 붙어 있고 검은색 글자로 이름이 적힌 깔끔한 외관이에요. 아래쪽"}, {"media": 2, "cap": "식당 로고", "text": "베이지색 원 안에 노란색으로 알파벳 C를 형상화한 로고가 그려져 있는 모습이에요. 매장 내부도 외부만큼이나 정갈하고 따뜻한 인"}, {"media": 6, "cap": "프라이빗 룸", "text": "👶 아기 의자와 룸 식당\n베이지색 바탕에 세 개의 점과 선이 나란히 배치되어 좌석 구조를 상징적으로 보여주는 안내판이 보여요."}, {"media": 5, "cap": "부드러운 계란찜", "text": "🍽️ 갈비정식 18,000원 구성\n노란색 원형 그릇 안에 붉은색 고명이 다섯 군데 올라가 있는 계란찜의 모습이에요. 몽글몽글해"}, {"media": 3, "cap": "정식 메뉴판", "text": "분홍색 배경 중앙에 붉은 점이 찍힌 하얀 사각형이 메뉴판처럼 놓여 있어요. 자리에 앉아 메뉴를 고를 때도 정식 종류가 명확해서"}]
 assert b.mixed({"blocks": _was}, {"blocks": _now}) and not b.mixed({"blocks": _was}, {"blocks": _was}) and not b.mixed(_pd, _fix(_all)), "짝이 바뀐 글을 알아봄"
+# 2026-12-28 사용자 신고: 첫 초안에서 문단과 사진이 서로 다름 (실제 AI 답에서 가져온 모양)
+_sm = [{"kind": "사진", "file": f"s{i}"} for i in range(1, 6)]
+_see = ["1: 식전 빵 | 바구니에 담긴 바게트", "2: 샐러드 | 초록 잎채소와 방울토마토", "3: 새우 튀김 | 주황색 새우 한 마리", "4: 휴지통 | 회색 격자무늬 통", "5: 샐러드 볼 | 가까이 찍은 채소"]
+_sd = lambda *bl, see=_see: b.assemble({"see": see, "title": "t", "blocks": [dict(zip(("media", "text"), x)) for x in bl], "hashtags": []}, {}, _sm)
+_mix2 = _sd((1, ""), (2, ""), (3, "주황색 새우가 바삭해 보였어요"), (4, "밤에 쓰기엔 소음이 조금 커요"), (5, "채소가 싱싱해 보여요"))
+assert [n for n, _ in b.apart(_mix2)] == [1, 2, 4], b.apart(_mix2)
+_w = next(w for w in b.check(_mix2, {}) if "그 사진 이야기가 없어요" in w)
+assert "사진 1·2·4 바로" in _w and b.re.search(r"'([^']+)'라고 요청", _w)[1].startswith("사진 1번(식전 빵), 2번(샐러드), 4번(휴지통)"), _w
+_good = _sd((1, "바게트가 바구니에 담겨 나왔어요"), (2, ""), (5, "샐러드는 잎채소가 가득했어요"), (3, "새우 튀김은 주황색이에요"), (4, "휴지통은 회색이에요"), (None, "🤔 아쉬운 점\n밤에 소음이 커요"))
+assert not b.apart(_good), "같은 음식 두 장은 묶어도 됨"
+assert [n for n, _ in b.apart(_sd((1, "바게트 빵이에요"), (None, "주차는 2시간 무료예요"), see=_see))] == [2, 3, 4, 5], "AI 가 빠뜨린 사진도 알려 줌"
+assert not b.apart(_sd((1, ""), (2, "아무 글"), see=None)) and not b.apart(_sd((1, "아무 글"), see=["1: 모름 | "])), "예전 초안·장면 없는 영상은 검사하지 않음"
+assert _sd((1, "글"), see="글자")["title"] == "t" and "see" not in _sd((1, "글"), see="글자"), "모양이 틀려도 초안은 만듦"
+_keep = b.assemble(b.carry({"title": "t", "see": ["1: 엉뚱 | 엉뚱"], "blocks": [{"문단": i, "text": x["text"]} for i, x in enumerate(_mix2["blocks"], 1)], "hashtags": []}, _mix2), {}, _sm, fill_missing=False)
+assert _keep["see"] == _see and "2: 샐러드 |" in b.build_revise_prompt({}, _mix2, "고쳐 줘"), "사진에 보이는 것은 고쳐도 남고, 고칠 때 AI 에게 알려 줌"
+_l, _r = (b.build_revise_prompt({}, _mix2, "x", look=k) for k in (True, False))
+assert "사진을 번호 순으로 뒤에 붙였다" in _l and "볼 수 없다" not in _l and "볼 수 없다" in _r and "뒤에 붙였다" not in _r
+# 서로 바뀐 글을 제자리로 돌린 것은 '짝이 바뀐 글'이 아니다
+_t1, _t3 = "바구니에 담긴 바게트가 먼저 나왔어요. 노릇노릇해요", "주황색 새우 튀김이 접시에 올라 있어요. 꼬리까지 있어요"
+_x, _y = _sd((1, _t3), (3, _t1)), _sd((1, _t1), (3, _t3))
+assert not b.mixed(_x, _y) and b.mixed(_y, _x), "바로잡은 것은 받고, 뒤바꾼 것은 막음"
 print("사진과 설명의 짝 점검 통과")

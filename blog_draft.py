@@ -201,17 +201,24 @@ def video_frame(path, max_side=1024):
 
 # ---------- 프롬프트 ----------
 
-OUT_DRAFT = """{"title": "제목", "best": 1, "blocks": [{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}, {"media": null, "text": "사진 없는 문단"}], "hashtags": ["#태그"]}
+OUT_DRAFT = """{"see": ["1: 주인공 | 실제로 보이는 것 한 줄", "2: 주인공 | …"], "title": "제목", "best": 1, "blocks": [{"media": 1, "cap": "사진 설명", "text": "1번 사진 아래 들어갈 문단"}, {"media": null, "text": "사진 없는 문단"}], "hashtags": ["#태그"]}
+- see 를 가장 먼저 쓴다: 미디어 번호마다 한 줄씩 빠짐없이, 그 사진의 주인공 이름(짧게) | 눈에 실제로 보이는 것. 글 정보에 맞춰 짐작하지 말고 보이는 대로 적는다. 장면 이미지가 없으면 "모름".
+- 문단을 쓸 때마다 see 의 그 번호 줄을 다시 보고, 그 사진의 주인공 이야기를 쓴다. see 의 문장을 그대로 옮기지 말고 손님에게 들려주듯 새로 쓴다.
 - best 는 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 글에 처음 나오는 사진도 이 사진으로 한다 (네이버 목록 썸네일).
 - media 는 미디어 번호. 그 사진·영상 바로 아래에 놓일 문단이면 번호, 아니면 null."""
 # 고칠 때 AI 는 사진을 못 본다 → 문단 번호와 글만 받고 사진은 pair() 가 원래 글에서 가져온다 (평가 V05 P0-2: 사진 번호까지 다시 쓰게 해서 메뉴판에 계란찜 설명이 붙었음)
 OUT_REVISE = """{"title": "제목", "blocks": [{"문단": 1, "cap": "사진 설명", "text": "고친 문단"}, {"문단": 2, "text": "그대로 둔 문단"}], "hashtags": ["#태그"]}
 - "문단" 은 [현재 글]에 있는 그 문단의 번호를 그대로 적는다. 사진은 프로그램이 이 번호를 보고 원래 사진을 넣으니 사진 번호는 쓰지 않는다.
 - 너는 사진을 볼 수 없다. 어느 사진에 어떤 설명이 붙는지는 [현재 글]이 맞으니, 한 문단의 글을 다른 번호로 옮기지 않는다.
-- 글이 빈 문단(사진만 있는 자리)도 번호와 빈 글로 남긴다. [수정 요청]에서 빼 달라고 한 것만 없앤다. 새로 더하는 문단은 "문단" 을 null 로 한다.
+- 글이 빈 문단(사진만 있는 자리)도 번호와 빈 글로 남긴다 ([수정 요청]이 글을 써 달라고 한 사진은 채운다). [수정 요청]에서 빼 달라고 한 것만 없앤다. 새로 더하는 문단은 "문단" 을 null 로 한다.
 - 문단을 빼거나 순서를 바꿔도 번호를 새로 매기지 않는다 (2번을 빼면 1, 3, 4).
 - 사진만 빼 달라고 하면 그 문단의 글은 "문단" 을 null 로 해서 남긴다. 사진 설명을 없애 달라고 하면 "cap" 을 "" 로 적는다.
 - [수정 요청]이 두 사진이 서로 바뀌었다고 할 때만 두 문단의 cap·text 를 맞바꾼다."""
+
+
+# 첫 초안 바로 뒤 자동 고치기에는 사진을 함께 보낸다 → 짝이 맞는지 눈으로 다시 본다
+OUT_LOOK = OUT_REVISE.replace("- 너는 사진을 볼 수 없다. 어느 사진에 어떤 설명이 붙는지는 [현재 글]이 맞으니, 한 문단의 글을 다른 번호로 옮기지 않는다.",
+    "- 사진을 번호 순으로 뒤에 붙였다. 문단마다 그 \"사진\" 번호의 사진을 직접 보고 cap·text 가 그 사진 이야기인지 확인한다. 다르면 문단 번호는 그대로 두고 그 자리에서 글을 사진에 맞게 고친다.")
 
 
 def rules(info, out=OUT_DRAFT):
@@ -220,13 +227,15 @@ def rules(info, out=OUT_DRAFT):
 {signature(info)}
 - 문단은 2~4줄로 짧게.
 - 모든 사진·영상을 한 번씩 쓴다. 사진마다 그 사진 바로 아래 문단(media 번호)을 하나씩 두고 4~6문장으로 쓴다: 그 사진에 보이는 것 2~3문장 + 그 사진과 이어지는 작성자의 사실·느낌.
+  사진 문단에는 그 사진의 주인공 이야기만 쓴다. 다른 사진에 찍힌 것이나 그 사진과 상관없는 사실은 한 문장도 넣지 않는다 (예: 충전기 사진에 소음, 영수증 사진에 좌석 간격, 의자 사진에 주차 → 넣지 않음).
+  어울리는 사진이 없는 사실·답은 버리지 말고 알맞은 소제목을 단 사진 없는 문단(media null)으로 따로 쓴다.
   보이는 것은 하나하나 이름을 들어 구체적으로 (음식: 재료·토핑·국물이나 소스 색·면·그릇·곁들임 / 자리: 좌석 모양·칸막이·테이블 위 물건·벨 / 안내판·메뉴판: 읽을 수 있는 글자 내용). 사진만 두고 문단을 비우지 않는다.
   사진이 8장보다 적으면 사진 문단을 특히 자세히 쓴다 (사진이 적어도 글이 짧아지지 않게).
-  사진이 12장보다 많으면 대표 사진 5~6장 문단만 4~6문장으로 자세히 쓰고, 나머지는 비슷한 사진끼리 묶어 1~2문장으로 짧게 쓴다 (같은 사실을 되풀이하지 않게).
+  사진이 12장보다 많으면 대표 사진 5~6장 문단만 4~6문장으로 자세히 쓰고, 나머지는 사진마다 1~2문장으로 짧게 쓴다 (같은 사실을 되풀이하지 않게).
 - 사진에 보이는 것과 사진 속 안내문·메뉴판 글자는 사실로 써도 된다 (외국어는 아는 만큼 우리말로 옮긴다). 사진 묘사는 보이는 모습(색·모양·양·놓인 자리)으로만 쓴다.
 - 맛·식감·느낌·경험은 작성자 말만 쓴다. 작성자가 말하지 않은 맛 평가("부드럽다", "느끼함이 없다", "속이 풀린다", "입맛에 맞다", "○○ 성지")와 가게 규칙·추가 요금은 만들지 않는다.
 - 작성자의 느낀 점을 중심으로 쓴다. 작성자가 겪지 않은 경험을 지어내지 않는다.
-- 느낀 점에 '질문: 답' 줄(예: "주문한 메뉴와 가격: ○○ ○○원")이 있으면 작성자가 직접 답한 사실이다. 답 하나하나를 빠짐없이 알맞은 문단에 살려 자세히 쓴다.
+- 느낀 점에 '질문: 답' 줄(예: "주문한 메뉴와 가격: ○○ ○○원")이 있으면 작성자가 직접 답한 사실이다. 답 하나하나를 빠짐없이 알맞은 문단(맞는 사진이 없으면 사진 없는 문단)에 살려 자세히 쓴다.
 - 사진·정보로 알 수 없는 것(거리, 주차 요금, 웨이팅, 영업시간, 좌석 수, 재료 등)은 아예 꺼내지 않는다.
   "정확한 ~는 모르지만", "~는 확인이 필요하지만" 같은 문장도 쓰지 않는다.
 - "[확인 필요]"는 독자에게 꼭 필요한데(예: 메뉴 가격) 정보에 없는 것에만, 글 전체에서 최대 2번만 쓴다.
@@ -268,7 +277,8 @@ def signature(info):
   📍·🍽️ 처럼 내용을 소개하는 소제목은 이모지 뒤 이름 대신, 그 문단의 핵심 사실을 손님이 검색할 말로 쓴다 (20자 이내, 작성자가 말한 사실만).
   모양) "📍 위치·분위기" → "📍 ○○역 도보 ○분 · ○○석", "🍽️ 메뉴 이야기" → "🍽️ ○○ 가격·양" (○○ 자리에는 이 글의 사실만). 쓸 사실이 없으면 원래 이름 그대로.
   '🤔 아쉬운 점', '✅ 한눈에 정리', '📝 솔직 한줄평' 은 이름을 바꾸지 않는다. 알 수 없는 내용의 소제목은 만들지 않는다.
-  '✅ 한눈에 정리'·'📝 솔직 한줄평'은 사진 없는 문단(media null)으로 따로 쓴다. 사진 문단에는 나머지 소제목 중 그 문단 내용과 맞는 것만, 내용이 바뀌는 첫 문단에 단다 (위 순서대로, 같은 내용이 이어지는 사진 문단은 소제목 없이).
+  '🤔 아쉬운 점'·'✅ 한눈에 정리'·'📝 솔직 한줄평'은 사진 없는 문단(media null)으로 따로 쓴다 (사진 문단에는 이 소제목을 달지 않는다). 사진 문단에는 나머지 소제목 중 그 문단 내용과 맞는 것만, 내용이 바뀌는 첫 문단에 단다 (위 순서대로, 같은 내용이 이어지는 사진 문단은 소제목 없이).
+  소제목은 화면에서 그 문단의 사진 바로 위에 보인다. 그 사진과 맞는 소제목만 단다 (메뉴판·음식 사진에 위치·주차 소제목을 달지 않는다). 맞는 사진이 없으면 그 이야기와 소제목은 사진 없는 문단에 쓴다.
 - 이모지는 소제목 맨 앞과 '✅ 한눈에 정리'의 ✔ 줄에만 쓴다. 본문 문장에는 이모지를 넣지 않는다.
 - 친근한 존댓말("~했어요", "~더라고요"). {feel}을 글 전체에서 2~3번, 사진·느낀 점에 근거가 있을 때만 쓴다.
 - 글에 처음 나오는 사진(결론 문단에 붙는 사진)은 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진으로 고른다. 네이버 목록에 썸네일로 보인다. 외관·간판·메뉴판 사진은 그 내용 문단에 둔다.
@@ -413,8 +423,10 @@ def reels_rules(info):
 - 모든 장면에 "x": 그 장면 주인공(사람·동물·음식)의 가로 위치 0~1 을 적는다 (왼쪽 끝 0, 가운데 0.5, 오른쪽 끝 1. 영상은 그 구간 칸들 기준, 사진은 사진 전체 기준). 가로 사진·영상을 세로로 자를 때 그 자리를 가운데에 둔다.
 - 스타일: 단골 친구가 결론부터 알려 주는 솔직한 릴스 (이 설명은 자막·캡션에 쓰지 않는다). 아래 예시 문구는 모양만 참고하고 그대로 베끼지 않는다.
 - 첫 장면(1~2초)은 훅: 눈길 끄는 장면 + 아래 셋 중 하나의 자막. 인사·자기소개·가게 외관으로 시작하지 않는다.
-  영상이 있으면 영상 우선: 움직임이 있고 주인공이 크게 보이는 영상 구간 1.2~1.8초로 연다 (지글지글·김·치즈 늘어남·붓기·입수처럼 움직이는 순간). 첫 1초에 움직임이 있어야 넘기지 않고 멈춘다.
-  다음이면 영상 대신 best 사진으로 연다: 영상이 모두 '저화질'이거나, 흔들림·어두움·주인공이 멀리 작게만 보이는 구간뿐일 때, 또는 음식이 주인공인데 영상에 음식이 크게 보이는 구간이 없을 때.
+  영상이 있으면 꼭 영상으로 연다. 먼저 open 에 '넘기던 손을 멈추게 할 영상 구간'을 센 순서로 1~3개 고르고, 첫 장면 = open 첫째(1.2~1.8초), 셋째 장면 안에 open 둘째를 놓는다. 센 영상을 뒤에 아껴 두지 않는다.
+  open 고르는 기준: ① 첫 1초 안에 눈에 띄는 움직임·변화 (지글지글·김·치즈 늘어남·붓기·자르기·입수·달려옴·놀란 표정) ② 주인공(음식·제품·사람)이 크게 보임 ③ 준비·걷기·입장·풍경보다 결과·절정의 순간 ④ 또렷함.
+  start 는 그 일이 시작되기 전이 아니라 이미 일어나고 있는 초로 적는다. 완벽하지 않아도 멈춘 사진보다 낫다.
+  영상이 모두 '저화질'이거나, 흔들림·어두움으로 무엇인지 알아볼 수 없는 구간뿐일 때만 open 을 [] 로 하고 best 사진으로 연다.
   사진은 첫 장면에 몰지 말고 영상 컷 사이에 끼운다 (메뉴판·가격·전체 모습 같은 정보 장면). 마지막 장면은 잔잔한 영상 구간이 있으면 그것.
   음식·제품이 주인공인 글에서 영상으로 열었으면 둘째 장면은 best 사진으로 (3초 안에 대표 메뉴가 보이게).
   질문형("이 ○○ 진짜일까?") / 결론형("○○에서 ○○ 정착") / 숫자형("○○원에 이 양?" — 숫자는 작성자가 알려 준 것만)
@@ -460,8 +472,9 @@ def reels_rules(info):
 - 치료·개선·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다. 판매가·할인 여부는 쓰지 않는다.{f"{chr(10)}- 가이드 금지 사항(반드시 지킨다): {rule}" if rule else ""}
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: 0~4초 …, 6~11초 …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "blocks": [{{"media": 1, "sec": 2, "x": 0.5, "text": "자막"}}, {{"media": 2, "start": 6.5, "sec": 2, "x": 0.45, "text": "영상 구간 자막"}}, {{"media": 3, "sec": 3, "text": "메뉴판 자막", "whole": true}}], "outro": "마무리 한마디", "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
+{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: 0~4초 …, 6~11초 …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "open": [{{"media": 2, "start": 6.5, "sec": 1.5, "x": 0.45, "why": "물에 뛰어드는 순간"}}], "blocks": [{{"media": 2, "start": 6.5, "sec": 1.5, "x": 0.45, "text": "훅 자막"}}, {{"media": 1, "sec": 2, "x": 0.5, "text": "자막"}}, {{"media": 3, "sec": 3, "text": "메뉴판 자막", "whole": true}}], "outro": "마무리 한마디", "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
 - see 를 먼저 쓴다: 미디어마다 번호와 화면에 실제로 보이는 것을 한 줄씩 (예: "3: 가게 입구와 간판"). 영상은 구간마다 (예: "2: 0~4초 입수, 6~11초 산호 위 유영, 18~20초 수면 실루엣"). 장면 자막·best·whole 은 이 see 와 맞게 고른다 (입구 사진에 좌석 이야기를 붙이는 식으로 섞지 않는다).
+- 첫 장면을 바꿔 달라는 요청이 있으면 그대로 따른다.
 - blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음). 영상 장면은 start 도 꼭 있음.
 - hashtags 는 3~5개 (인스타는 5개까지만 허용). 지역+맛집 → 상호 → 메뉴 → 상황 순서.
 - 광고 표시 문구, 쿠팡 고지, 구매 링크, 위치, 계정 태그는 프로그램이 따로 넣으니 쓰지 마라."""
@@ -522,8 +535,8 @@ def build_prompt(info, media):
 {rules(info)}
 - 모든 사진·영상을 한 번씩 쓴다.
 - 가게·제품 소개에서 강조해 달라는 점은 본문에 자연스럽게 넣는다. 사진·느낀 점과 어긋나면 그 문장 끝에 [확인 필요]를 붙인다.
-- 비슷한 장면의 사진은 2~4장씩 연달아 놓는다: 묶음의 앞 사진들은 text 를 빈 문자열로 두고, 묶음 마지막 사진에 문단을 단다.
-  (네이버에서 한 자리에 여러 장을 한 번에 넣을 수 있게 하려는 것)
+- 주인공이 같은 사진(같은 음식·같은 자리를 여러 번 찍은 것)만 2~3장 연달아 놓고, 앞 사진들은 text 를 빈 문자열로, 묶음 마지막 사진에 문단을 단다.
+  주인공이 다른 사진은 묶지 않는다 (빵·샐러드·파스타는 따로따로). 사진마다 바로 아래에 그 사진 문단이 있어야 한다.
 
 [미디어 목록] (촬영 순서, 뒤에 번호 순으로 첨부)
 """ + "\n".join(lines)
@@ -563,7 +576,7 @@ def build_reels_revise_prompt(info, draft, request):
 - 출력의 blocks 에는 "장면" 번호를 넣지 않는다."""
 
 
-def build_revise_prompt(info, draft, request):
+def build_revise_prompt(info, draft, request, look=False):
     if draft.get("kind") == "reels":
         return build_reels_revise_prompt(info, draft, request)
     current = {
@@ -591,8 +604,8 @@ def build_revise_prompt(info, draft, request):
 
 [미디어 목록]
 {media}
-
-{rules(info, OUT_REVISE)}"""
+{("[사진에 보이는 것 (번호: 주인공 | 보이는 것)]" + chr(10) + chr(10).join(draft["see"]) + chr(10)) if draft.get("see") else ""}
+{rules(info, OUT_LOOK if look else OUT_REVISE)}"""
 
 
 # ---------- 제미나이 호출 ----------
@@ -919,8 +932,8 @@ def stretch(blocks, media):
             used = sorted((c.get("start", 0), c.get("start", 0) + c["sec"]) for c in blocks if c["media"] == n)
             at, gap = CUT_HEAD, None
             for st, en in used + [(m["dur"] - CUT_TAIL, 0)]:
-                if st - at >= 2:
-                    gap = (round(at + .2, 1), round(min(3.0, st - at - .4, short), 1))
+                if st - at >= 2.1:   # 앞뒤 컷과 0.3초씩 띄운다 (덜 띄우면 고치기에서 겹친 컷으로 보고 빠졌다)
+                    gap = (round(at + .3, 1), round(min(3.0, st - at - .6, short), 1))
                     break
                 at = max(at, en)
             if not gap or gap[1] < 1.5:
@@ -1029,19 +1042,51 @@ def mixed(old, new):
     """고친 글의 사진 설명이 원래 '다른 사진'의 설명과 더 닮았으면 그 사진 번호들 (짝이 바뀐 글을 자동 고치기가 받지 않게)."""
     like = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
     say = lambda d: [(b["media"], f"{b.get('cap', '')} {b['text']}".strip()) for b in d["blocks"] if b["media"] and b["text"]]
-    was, bad = say(old), []
+    was, bad, see = say(old), [], seen(old)
     for m, t in say(new):
         own, other = (max((like(x, t) for k, x in was if (k == m) == same), default=0) for same in (True, False))
-        if other > max(own, .5):
+        if other > max(own, .5) and not (m in see and fit(see[m][1], t) > fit(see[m][1], dict(was).get(m, ""))):   # 사진에 더 맞아졌으면 짝을 바로잡은 것
             bad.append(m)
     return bad
+
+
+def seen(draft):
+    """AI 가 글을 쓰기 전에 사진마다 적어 둔 것 (블로그 초안의 see) → {사진 번호: (주인공, 줄 전체)}. 예전 초안은 {}."""
+    rows = (re.match(r"\s*(\d+)\s*[:.)]\s*([^|]+)\|?(.*)", str(x), re.S) for x in draft.get("see") or [])
+    return {int(m[1]): (m[2].strip()[:20], f"{m[2]} {m[3]}") for m in rows if m and m[2].strip() != "모름"}
+
+
+def fit(see, text):
+    """사진에 보이는 것(see)의 낱말 가운데 글에 나온 비율 0~1. 조사가 붙어도 찾게 낱말 끝 한 글자는 뗀다."""
+    ws = {w[:max(2, len(w) - 1)] for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", see) if w not in ("사진", "모습", "가게", "매장", "식당", "제품")}
+    flat = re.sub(r"\s", "", text)
+    return sum(w in flat for w in ws) / len(ws) if ws else 1
+
+
+def apart(draft):
+    """바로 아래에 그 사진 이야기가 없는 사진들 [(번호, 주인공)] (사용자 신고 2026-12-28: 문단과 사진이 서로 다름).
+    글이 있으면 그 사진에 보이는 것이 한 낱말도 안 나올 때, 글이 비었으면 묶음 끝 사진과 주인공이 다를 때."""
+    see, out, blocks = seen(draft), [], draft["blocks"]
+    for i, b in enumerate(blocks):
+        s = see.get(b["media"])
+        if not s:
+            continue
+        if b["text"]:
+            say = f"{b.get('cap', '')} {b['text']}"
+            bad = not fit(s[1], say) and s[0] not in say   # 빵·면·회처럼 한 글자 주인공은 fit 이 못 센다
+        else:
+            end = next((x for x in blocks[i + 1:] if x["text"] or not x["media"]), {"media": None})   # 이 묶음의 글이 달린 사진
+            bad = not end["media"] or not fit(s[0], see.get(end["media"], ("", s[0]))[0])
+        if bad:
+            out.append((b["media"], re.sub(r"['()·]", " ", s[0]).strip()))
+    return out
 
 
 def carry(ai, draft):
     """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다.
     블로그는 사진 번호를 원래 글에서 가져온다 (pair)."""
     if draft.get("kind") != "reels":
-        ai = pair(ai, draft)
+        ai = {k: v for k, v in pair(ai, draft).items() if k != "see"}   # 사진에 보이는 것은 처음 본 그대로
     out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best") if k in draft}, **ai}
     out["blocks"] = [dict(b) if isinstance(b, dict) else b for b in out.get("blocks", [])]
     old = [b for b in draft.get("blocks", []) if b.get("start") or "x" in b]
@@ -1056,6 +1101,52 @@ def carry(ai, draft):
         if k not in ai and draft.get(k):
             out[k] = draft[k]
     return out
+
+
+def lead(blocks, opens, media):
+    """첫 장면을 AI 가 고른 가장 센 영상 구간(open)으로, 둘째로 센 구간은 셋째 장면 안으로 (사용자 2026-12-28 '후킹하기 좋은 영상을 앞으로').
+    예전엔 부탁만 해서 쓸 만한 영상이 있어도 네 편 중 두 편이 멈춘 사진으로 시작했다."""
+    good = []
+    for o in opens if isinstance(opens, list) else []:
+        m = o.get("media") if isinstance(o, dict) else None
+        if not (isinstance(m, int) and 1 <= m <= len(media) and media[m - 1]["kind"] == "영상" and not media[m - 1].get("lo")):
+            continue
+        try:
+            st, sec = cut_fit(media[m - 1].get("dur"), max(0.0, float(o.get("start") or 0)), min(2.0, max(1.2, float(o.get("sec") or 1.5))))
+            x = {"x": round(min(1.0, max(0.0, float(o["x"]))), 2)} if o.get("x") is not None else {}
+        except (TypeError, ValueError):
+            continue
+        good.append({"media": m, "sec": sec, "start": st, **x})
+    if not good or not blocks:
+        return
+    end = lambda b: b.get("start", 0) + b["sec"]
+    hit = lambda o, b, g=0: b["media"] == o["media"] and b.get("start", 0) < end(o) + g and o["start"] < end(b) + g
+    if not any(hit(o, blocks[0]) for o in good):
+        o, old = good[0], blocks[0]
+        hook, old["text"], old["sec"] = old["text"], "", max(old["sec"], 2.0) if media[old["media"] - 1]["kind"] == "사진" else old["sec"]   # 훅 자막은 새 첫 장면으로
+        lost = []
+        for b in [b for b in blocks if hit(o, b, .25)]:   # 컷 사이는 0.3초 띄운다 (붙여 두면 고치기에서 겹친 컷으로 보고 뺀다). 뒤에서 이미 쓰던 구간이면 겹치는 만큼 빼고, 1.5초가 안 남으면 그 장면은 앞으로 옮긴 셈
+            after, before = round(end(b) - end(o) - .3, 1), round(o["start"] - b.get("start", 0) - .3, 1)
+            if after >= 1.5:
+                b["start"], b["sec"] = round(end(o) + .3, 1), after
+            elif before >= 1.5:
+                b["sec"] = before
+            else:
+                blocks.remove(b); lost.append(b["text"])
+        if sum(b["media"] == o["media"] for b in blocks) >= CUT_MAX:   # 한 영상은 4컷까지: 자막 없는 컷부터, 없으면 맨 뒤 컷을 뺀다
+            b = min((b for b in blocks if b["media"] == o["media"]), key=lambda b: (bool(b["text"]), -blocks.index(b)))
+            blocks.remove(b); lost.append(b["text"])
+        blocks.insert(0, {**o, "text": hook})
+        for t in filter(None, lost):   # 뺀 장면의 자막은 자막이 빈 장면(보통 둘째로 밀린 원래 첫 장면)으로
+            if b := next((b for b in blocks if not b["text"]), None):
+                b["text"] = t
+    for o in good:
+        k = next((k for k, b in enumerate(blocks) if hit(o, b)), 0)
+        if any(hit(o, b) for b in blocks[:3]):
+            continue
+        if 2 < k < len(blocks) - 1:   # 자막과 함께 셋째로. 마지막 장면(마무리)은 그대로
+            blocks.insert(2, blocks.pop(k))
+        break
 
 
 def assemble_reels(ai, info, media, fill_missing):
@@ -1075,7 +1166,7 @@ def assemble_reels(ai, info, media, fill_missing):
             start = 0
         if media[m - 1]["kind"] == "영상":   # 한 영상에서 겹치지 않는 구간 최대 4컷 (릴스영상고도화_V01)
             start, sec = cut_fit(media[m - 1].get("dur"), start, sec)
-            if len(cuts.get(m, [])) >= CUT_MAX or any(start < e + .3 and s < start + sec for s, e in cuts.get(m, [])):
+            if len(cuts.get(m, [])) >= CUT_MAX or any(start < e + .25 and s < start + sec - .01 for s, e in cuts.get(m, [])):
                 continue
             cuts.setdefault(m, []).append((start, start + sec))
         elif blocks:
@@ -1086,6 +1177,8 @@ def assemble_reels(ai, info, media, fill_missing):
             x = None
         blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text") or "").strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
                        **({"whole": True} if b.get("whole") is True else {})})
+    if fill_missing:   # 첫 초안만. 고치기는 '첫 장면을 사진으로' 같은 요청을 따른다
+        lead(blocks, ai.get("open"), media)
     best = ai.get("best")
     if isinstance(best, int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" and blocks and blocks[0]["media"] != best \
             and (media[blocks[0]["media"] - 1]["kind"] == "사진" or media[blocks[0]["media"] - 1].get("lo")):
@@ -1099,6 +1192,9 @@ def assemble_reels(ai, info, media, fill_missing):
         old["text"], old["sec"] = "", max(old["sec"], 2.0)
         if len(blocks) > 2 and blocks[2]["media"] == best:   # 대표 사진이 바로 다음 '어디·무엇' 장면이었으면 같은 그릇이 연달아 나오지 않게
             old["text"] = blocks.pop(2)["text"]                 # 그 자막(가게 이름·동네)은 원래 첫 장면(입구 등)으로
+    for b in blocks[1:]:   # 첫 장면을 바꾸면서 같은 사진이 뒤에 두 번 남으면 자막 없는 쪽을 뺀다 (남겨 두면 고치기에서 자막 있는 쪽이 빠질 수 있다)
+        if not b["text"] and media[b["media"] - 1]["kind"] == "사진" and sum(c["media"] == b["media"] for c in blocks[1:]) > 1:
+            blocks[:] = [c for c in blocks if c is not b]
     if len(blocks) > 1 and (pin := re.sub(r"\s", "", str(ai.get("pin") or ""))) and pin in re.sub(r"\s", "", blocks[1]["text"]):
         ai = {**ai, "pin": ""}   # 둘째 장면 자막에 같은 위치가 있으면 칩은 겹쳐서 뺀다
     outro = str(ai.get("outro") or "").strip()[:20]
@@ -1208,6 +1304,7 @@ def assemble(ai, info, media, fill_missing=True, kind=None):
         "mapName": name,
         "hashtags": tags,
         "media": media,
+        **({"see": see} if (see := [str(x)[:120] for x in ai["see"][:80]] if isinstance(ai.get("see"), list) else []) else {}),   # 고칠 때와 짝 검사에 쓴다 (seen·apart)
         **({"best": best} if isinstance(best := ai.get("best"), int) and 1 <= best <= n and media[best - 1]["kind"] == "사진" else {}),
     }
 
@@ -1236,6 +1333,7 @@ def untold(text, info):
     return "·".join(w for w, ok in UNTOLD.items() if re.search(w.replace(" ", r"\s?"), text) and not re.search(ok.replace(" ", r"\s?"), said))   # 띄어쓰기를 다 지우면 '주신 선물'이 '신선'이 된다
 
 
+LOOK = "사진마다 바로 위 소제목과 아래 글·설명이 그 사진 이야기인지 하나씩 보고, 다르면 그 사진에 보이는 것으로 고쳐 줘. 그 사진과 상관없는 문장은 한 문장이라도 사진 없는 문단으로 옮겨 줘"   # 사진을 함께 보내는 첫 자동 고치기에만
 NO_MADEUP = "작성자의 느낀 점·질문 답·소개·사진에 근거가 없는 문장(지어낸 맛·경험·팁)은 빼 줘"   # 자동 고치기에 늘 붙임 (토론 T2)
 FACT = re.compile(r"\d[\d,.]*\s?(?:원|엔|달러|분|시간|개월|살|층|인|명|장|단계|g|kg|ml|cm|km|번째)")
 
@@ -1278,6 +1376,11 @@ def check_reels(d, info):
     vid = sum(m.get("dur") or 0 for m in media if m["kind"] == "영상")
     if area(info) in FOOD and not any(m["kind"] == "영상" for m in d["media"]):   # 강제하지 않는 안내 (평가 V02 1단계)
         warn.append("영상이 없어요. 김이 오르는 모습·젓가락으로 드는 모습 같은 3초 영상 하나만 있어도 첫 장면이 살아나요")
+    low = [str(i) for i, m in enumerate(d["media"], 1) if m.get("lo")]
+    if low:
+        warn.append(f"{'·'.join(low)}번 영상이 저화질이라 릴스에서 흐리게 보여요. 카톡으로 받은 영상이면 폰 갤러리의 원본으로 바꿔 넣으면 또렷해져요")
+    if d["blocks"] and d["media"][d["blocks"][0]["media"] - 1]["kind"] == "사진" and any(m["kind"] == "영상" and not m.get("lo") for m in d["media"]):
+        warn.append("영상에서 첫 장면으로 쓸 또렷한 구간을 못 찾아 사진으로 시작해요. 아래 칸에 '영상으로 시작해 줘'라고 적으면 바꿔 줘요")
     if vid >= REEL_MIN and secs < REEL_MIN:
         warn.append(f"릴스가 {secs:g}초라 짧아요. 영상이 {vid:g}초 있으니 — '영상에서 잘 나온 구간을 더 잘라 20~28초로 만들어 줘'라고 요청")
     elif secs < REEL_MIN - 4:
@@ -1367,6 +1470,9 @@ def check(draft, info):
     need = num(info.get("최소글자수"))
     if chars < need:
         warn.append(f"본문이 공백 제외 {chars}자예요. 최소 {need}자 필요 — 느낀 점 아래 질문에 더 답하거나 '더 길게 써 줘'라고 요청")
+    if bad := apart(draft):
+        ns = "·".join(str(n) for n, _ in bad)
+        warn.append(f"사진 {ns} 바로 아래에 그 사진 이야기가 없어요 — '사진 {', '.join(f'{n}번({s})' for n, s in bad)} 바로 아래 문단을 그 사진에 보이는 것으로 써 줘'라고 요청")
     for w in blog_style(draft, info):
         warn.append(w)
     times = num(info.get("키워드횟수"))

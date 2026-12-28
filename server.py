@@ -283,7 +283,7 @@ def do_draft(info, media):
     warns = bd.check(draft, info)
     tag(draft, ai, warns)   # 예비 AI 알림을 먼저 붙여야 자동 고친 글에도 남는다 (평가 V03)
     took = time.time() - t0
-    fixed = auto_fix(info, draft, warns) if took < AUTO_FIX_WITHIN else None
+    fixed = auto_fix(info, draft, warns, [] if reel else parts[1:]) if took < AUTO_FIX_WITHIN else None
     print(f"걸린 시간: 초안 {took:.0f}초 + 자동 고치기 {time.time() - t0 - took:.0f}초 · 모델 {draft['model']}{' / ' + fixed[0]['model'] if fixed else ''}", file=sys.__stdout__, flush=True)   # 서버 기록에만 (화면 진행 안내는 그대로)
     if fixed is None and draft.get("kind") != "reels":
         warns.append(NOT_CHECKED)
@@ -302,8 +302,9 @@ def live_models(models=MODELS):
     return [m for m in models if parked.get(m, 0) <= now]
 
 
-def auto_fix(info, draft, warns):
-    """경고 중 버튼으로 고칠 수 있는 것(키워드·자막·표현)을 AI 가 한 번 자동으로 고친다. 나아졌을 때만 쓴다."""
+def auto_fix(info, draft, warns, photos=()):
+    """photos: 초안 때 보낸 사진. 블로그는 다시 보면서 사진과 글의 짝까지 고친다 (예전엔 사진 없이 고쳐 어긋난 짝을 못 알아봤음).
+    경고 중 버튼으로 고칠 수 있는 것(키워드·자막·표현)을 AI 가 한 번 자동으로 고친다. 나아졌을 때만 쓴다."""
     reqs = [m.group(1) for w in warns if (m := ASK.search(w)) and not any(x in m.group(1) for x in NO_AUTO)]
     if not reqs and draft.get("kind") == "reels":   # 블로그는 경고가 없어도 '지어내지 말기'를 한 번 돌린다 (낱말 목록 밖 지어냄, 평가 V02 약속·V03 P0-5)
         return None
@@ -311,17 +312,23 @@ def auto_fix(info, draft, warns):
     if len([m for m in live if ":" not in m]) <= 2 and not (live and info.get("유형") == "체험단"):   # 제미나이(예비 AI 는 빼고) 한도가 거의 찼으면 다음 초안 몫을 남긴다 (PRD F-03). 대가를 받은 체험단 글은 그래도 점검한다 (평가 V04)
         print("남은 무료 한도가 적어 자동 고치기는 건너뛰었어요")
         return None
+    if photos:
+        reqs.insert(0, bd.LOOK)
     reqs.append(bd.NO_MADEUP)   # 고치는 김에 근거 없는 문장도 뺀다 (AI 호출은 그대로 1번, 토론 T2)
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
-        ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs))}], models_for(draft.get("kind")), budget=60)
+        ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs), look=bool(photos))}, *photos], models_for(draft.get("kind")), budget=60)
         new = tag(bd.assemble(bd.carry(ai, draft), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
         new_w = bd.check(new, info) + [w for w in warns if w.startswith(SPARE)]   # 예비 AI 가 쓴 글이라는 알림은 고친 뒤에도 남긴다
     except Exception as e:   # 고치기가 안 되거나 답 모양이 틀리면 첫 초안을 그대로 보여 준다 (예전엔 모양이 틀리면 첫 초안까지 잃었음)
         print(f"자동 고치기는 건너뛰었어요 ({e})")
         return None
-    better = made(new_w) < made(warns)   # 지어낸 말이 줄었으면 이모지 같은 작은 경고가 하나 늘어도 받는다
-    if lost(draft, new) or (draft.get("kind") != "reels" and bd.mixed(draft, new)) or made(new_w) > made(warns) or (not better and len(rest(new_w)) > len(rest(warns))) or must(new_w) - must(warns):
+    blog = draft.get("kind") != "reels"
+    off = len(bd.apart(new)) - len(bd.apart(draft)) if blog else 0   # 사진과 어긋난 문단이 늘었나(+) 줄었나(-)
+    better = made(new_w) < made(warns) or off < 0   # 지어낸 말이 줄었으면 이모지 같은 작은 경고가 하나 늘어도 받는다
+    # 릴스: 영상으로 연 첫 장면을 고치다가 사진으로 되돌리면 받지 않는다
+    photo1 = lambda d: d["media"][d["blocks"][0]["media"] - 1]["kind"] == "사진"
+    if lost(draft, new) or off > 0 or (not blog and photo1(new) and not photo1(draft)) or (blog and bd.mixed(draft, new)) or made(new_w) > made(warns) or (not better and len(rest(new_w)) > len(rest(warns))) or must(new_w) - must(warns):
         print("고친 글이 처음 글보다 나빠서 처음 글을 그대로 써요")
         return False   # 지어낸 말·다른 경고가 늘거나, 사진·글이 빠지거나, 사진과 설명의 짝이 바뀌거나, 가이드 조건(키워드·최소 글자)이 새로 깨지면 받지 않는다 (평가 V04 P0-3)
     return new, new_w, max(0, len(warns) - len(new_w))

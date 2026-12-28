@@ -581,14 +581,14 @@ async function reelSources(p) {
   return Promise.all(d.blocks.map(async b => {
     const m = p.media.find(x => x.id === d.media[b.media - 1]?.file);
     if (!m || (!m.blob && !m.thumb)) return null;
-    const pic = async blob => { const s = await bitmap(blob).catch(() => null); if (s) s._aim = await aimFind(s, `${m.id}|${b.x}`, 0, b.x); return s; };
+    const pic = async blob => { const s = await bitmap(blob).catch(() => null); if (s) { s._aim = await aimFind(s, `${m.id}|${b.x}`, 0, b.x); s._tone = toneSee(s); } return s; };
     if (!m.blob) return pic(await (await fetch(m.thumb)).blob());   // 다른 기기에서만 있는 사진은 썸네일로
     if (m.kind === '사진') return pic(m.blob);
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = urlOf(m);
     await timeout(new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; }), 10000).catch(() => {});
     const sec = b.sec || 2;
     v._at = clipStart(v, b, sec, m); v._aim = await aimFind(v, `${m.id}|${v._at}|${sec}|${b.x}`, sec, b.x);
-    await seekTo(v, v._at);   // 녹화 전에 시작 지점에 미리 가 둔다 (장면이 바뀔 때 화면이 멈칫하지 않게)
+    await seekTo(v, v._at); v._tone = toneSee(v, true);   // 녹화 전에 시작 지점에 미리 가 둔다 (장면이 바뀔 때 화면이 멈칫하지 않게)
     return v;
   }));
 }
@@ -597,11 +597,21 @@ const AIM_DT = .2, aimMemo = new Map();
 const clipStart = (v, b, sec, m) => Math.max(0, Math.min((b.start || 0) - (m?.cp ? m.vo || 0 : 0), (v.duration || 0) - sec));   // 받은 사본(cp)은 원본에서 vo 초 뒤부터라 그만큼 당김
 const seekTo = (v, t) => Math.abs(v.currentTime - t) < .01 ? Promise.resolve() : timeout(new Promise(ok => { v.onseeked = ok; v.currentTime = t; }), 3000).catch(() => {});
 const aimFrac = src => { const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height; return sw && sh ? Math.min(1, 9 / 16 * sh / sw) : 1; };
-function aimSee(src, frac, near) {
+function aimPx(src) {
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, w = 64, h = Math.max(8, Math.round(64 * sh / sw));
-  const c = aimSee.cv ||= document.createElement('canvas'); c.width = w; c.height = h;
+  const c = aimPx.cv ||= document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
-  return aimAt(aimCols(g.getImageData(0, 0, w, h).data, w, h), frac, near);
+  return [g.getImageData(0, 0, w, h).data, w, h];
+}
+const aimSee = (src, frac, near) => aimAt(aimCols(...aimPx(src)), frac, near);
+const toneSee = (src, video) => { try { return toneOf(aimPx(src)[0], video); } catch { return null; } };   // 명암 펴기 값 (rules.js)
+function toneOn(ctx, src) {   // 그린 장면 위에 두 번 덧칠해 (x - b) × g 를 만든다: color-burn = 어두운 쪽, color-dodge = 밝은 쪽 (ctx.filter 는 사파리에 없음)
+  if (!src?._tone) return;
+  const [b, g] = src._tone, c = 1 - b / 255, v = x => { const n = Math.round(x * 255); return `rgb(${n},${n},${n})`; };
+  ctx.save();
+  ctx.globalCompositeOperation = 'color-burn'; ctx.fillStyle = v(c); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.globalCompositeOperation = 'color-dodge'; ctx.fillStyle = v(Math.max(0, 1 - 1 / (g * c))); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
 }
 async function aimFind(src, key, sec, near) {   // 사진: 위치 하나, 영상: 0.2초마다 위치 목록 (같은 장면은 다시 계산 안 함). near = AI 가 본 주인공 가로 위치
   if (aimMemo.has(key)) return aimMemo.get(key);
@@ -645,6 +655,7 @@ function reelFrame(ctx, d, i, src, t, sec) {
       const s = Math.max(W / sw, H / sh) * punch * move;
       ctx.drawImage(src, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
     }
+    toneOn(ctx, src);   // 글자를 얹기 전에
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const box = (txt, y, size, bg, fg, a = 1) => {
@@ -694,6 +705,7 @@ function reelCard(ctx, d, src, t) {
     const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, s = Math.max(W / sw, H / sh) * 1.05;
     const cx = src._aim == null ? .5 : typeof src._aim === 'number' ? src._aim : aimNow(src);   // 마지막 장면처럼 주인공을 가운데에
     ctx.drawImage(src, Math.min(0, Math.max(W - sw * s, W / 2 - cx * sw * s)), (H - sh * s) / 2, sw * s, sh * s);
+    toneOn(ctx, src);
   }
   ctx.fillStyle = `rgba(12,13,15,${.62 * a})`; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.globalAlpha = a; ctx.textBaseline = 'middle';
@@ -860,7 +872,8 @@ async function recordReel(p, cv, tries = 0) {
     } catch { bed = null; }   // 음악을 못 불러와도 영상은 만든다
     dst.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   }
-  const kinds = ac ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  const kinds = ac ? ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+  // avc1.640028 = H.264 High: 같은 용량에서 더 또렷함 (예전엔 크롬이 가장 단순한 Baseline 으로 녹화했음, 2026-12-28)
   const type = kinds.find(t => MediaRecorder.isTypeSupported(t));
   if (!type) throw new Error('nosupport');
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: hd ? (phone ? 10e6 : 16e6) : 6e6 }), parts = [];

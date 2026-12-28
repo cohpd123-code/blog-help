@@ -113,6 +113,20 @@ assert _ask_fix("2번 문단 빼 줘", _cut2) == [(i, _food[i - 1][:3]) for i in
 assert "짝을 헷갈려서" in _ask_fix("2번 문단 빼 줘", [{**x, "문단": i} for i, x in enumerate(_cut2, 1)]), "번호를 새로 매겨 사진이 밀린 글은 보여 주지 않음"
 _sw = [{**x, "text": _food[{3: 4, 4: 3}.get(x["문단"], x["문단"]) - 1]} for x in _ok]
 assert isinstance(_ask_fix("사진 3번이랑 4번이 서로 바뀌었어", _sw), list), "사진을 바꿔 달라는 요청은 그대로"
+# 2026-12-28: 첫 자동 고치기는 사진을 다시 보고 짝까지 고친다. 더 어긋난 글은 받지 않는다
+_see = [f"{i}: {s} | {s}" for i, s in enumerate(("반찬", "외관", "메뉴판", "계란찜", "룸 좌석", "주차장"), 1)]
+def _look(first, fixed, photos):
+    d = server.bd.assemble({"see": _see, "title": "판교맛집 OO파스타 후기", "blocks": [{"media": i, "text": t} for i, t in enumerate(first, 1)], "hashtags": []}, _i6, _d6["media"])
+    got, old = [], server.ask_ai
+    server.ask_ai = lambda parts, *a, **k: got.append(parts) or {"title": d["title"], "blocks": [{"문단": i, "text": t} for i, t in enumerate(fixed, 1)], "hashtags": []}
+    try: return server.auto_fix(_i6, d, server.bd.check(d, _i6), photos), got[0]
+    finally: server.ask_ai = old
+_f2 = [t.replace(" 고소", "") for t in _food]
+_off = _f2[:3] + ["밤에는 소음이 조금 커서 아쉬웠던 곳이에요"] + _f2[4:]
+_r, _p = _look(_off, _f2, [{"text": "미디어 1 (사진)"}, {"inline_data": {"data": "AAAA"}}])
+assert _r and not server.bd.apart(_r[0]) and len(_p) == 3 and server.bd.LOOK in _p[0]["text"], "사진을 함께 보내 어긋난 문단을 고침"
+_r, _p = _look(_f2, _off, ())
+assert _r is False and len(_p) == 1 and server.bd.LOOK not in _p[0]["text"], "고치다가 사진과 더 어긋난 글은 받지 않음"
 for _bad in (None, "글", [1, "a"]):   # 고치기 답 모양이 틀려도 첫 초안은 남는다
     assert not _try(_bad), _bad
 # 릴스는 장면·자막을 줄이는 것이 고치기의 일이라 줄었다고 버리지 않는다
