@@ -116,6 +116,7 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||";          snap 51_목록_발행완료
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done|블로그|맛집"; snap 52_목록_블로그맛집
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||" SIMCTL_CHILD_SHOT_PICK=1; snap 53_목록_발행글고르기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="||" SIMCTL_CHILD_SHOT_LJUMP=1; snap 56_목록_발행하고돌아옴
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||" SIMCTL_CHILD_SHOT_DARK=1; snap 54_목록_다크
           # 골라 지우기·휴지통은 맨 끝에 (SHOT_BIN 은 마지막 글 2개를 정말 휴지통으로 옮겨서, 뒤에 찍으면 그 글을 못 연다)
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_PICK=1;         snap 38_골라지우기

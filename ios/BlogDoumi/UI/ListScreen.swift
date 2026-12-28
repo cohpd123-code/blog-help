@@ -23,7 +23,10 @@ import UniformTypeIdentifiers
             .toolbar { bar }
             .safeAreaInset(edge: .bottom, spacing: 0) { if !editing { newButton } }   // 고르는 중엔 아래 도구 막대(PostList)
             .onChange(of: store.posts.isEmpty) { _, empty in if empty { setEditing(false) } }
-            .onAppear { if editing && picked.isEmpty { picked = Set(store.shownPosts().prefix(2).map { $0.id }) } }   // 촬영(SHOT_PICK): 앞 2개 고른 모습
+            .onAppear {   // 촬영(SHOT_PICK): 앞 2개 고른 모습 (견본 목록이 뜨고 탭이 정해진 뒤에)
+                guard ProcessInfo.processInfo.environment["SHOT_PICK"] != nil else { return }
+                Task { @MainActor in try? await Task.sleep(nanoseconds: 1_500_000_000); picked = Set(store.shownPosts().prefix(2).map { $0.id }) }
+            }
             .overlayPreferenceValue(CoachKey.self) { CoachOverlay(anchors: $0, inSheet: false) }
             .transformPreference(CoachKey.self) { $0 = [:] }   // 위(루트)에서 한 번 더 그리지 않게
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { result in
@@ -255,8 +258,8 @@ import UniformTypeIdentifiers
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
         .environment(\.editMode, $editMode)
-        .onAppear { jump(sv) }
-        .onChange(of: store.listJump) { _, on in   // 목록이 아직 가려져 있으면 돌아오는 움직임이 끝난 뒤에
+        .onAppear { if store.listJump { sv.scrollTo("nav", anchor: .top) } }   // 바로 한 번, 목록이 아직 가려져 안 먹었을 수 있어 돌아오는 움직임이 끝난 뒤 한 번 더
+        .onChange(of: store.listJump) { _, on in
             guard on else { return }
             Task { @MainActor in try? await Task.sleep(nanoseconds: 700_000_000); jump(sv) }
         }

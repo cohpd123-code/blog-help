@@ -180,6 +180,14 @@ extension Store {
             }
             let a = v.components(separatedBy: "|")
             showList(done: a[0] == "done", chan: a.count > 1 ? a[1] : "", area: a.count > 2 ? a[2] : "")
+            if env["SHOT_LJUMP"] != nil {   // 글을 열어 발행하고 돌아오면 발행 완료 탭의 맨 위에 보이는지
+                open("ldemo4")
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    if let i = self.posts.firstIndex(where: { $0.id == "ldemo4" }) { self.posts[i].url = "https://example.com/new"; self.posts[i].doneAt = self.nowMs }
+                    self.back()
+                }
+            }
         }
         if env["SHOT_IGSETUP"] != nil { igSetupOpen = true }   // 인스타 연결 안내 창
         if env["SHOT_BIN"] != nil {   // 휴지통 견본: 마지막 글 2개를 휴지통으로 (펼침은 BinSection, 띠는 숨김)
