@@ -45,12 +45,14 @@ import AVFoundation
         if busy {
             HStack(spacing: 8) {
                 ProgressView()
-                hint("읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초")
+                hint(who == "me" ? "읽을 문장을 쓰는 중이에요" : "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초")
             }
         } else {
             Flow(spacing: 8) {
                 if made { Button { store.voicePlay() } label: { Label("들어 보기", systemImage: "play.fill") }.buttonStyle(.ink) }
-                if who == "me" {
+                if who == "me" && !say.contains(where: { $0 != nil }) {
+                    Button("읽을 문장 만들기") { store.voiceLines() }.buttonStyle(.ink)
+                } else if who == "me" {
                     let title = post.voiceMade?["me"] == nil ? "녹음하기" : "다시 녹음"
                     if made { Button(title) { store.voiceRecOpen() }.buttonStyle(.bordered).buttonBorderShape(.capsule) }
                     else { Button(title) { store.voiceRecOpen() }.buttonStyle(.ink) }
@@ -94,7 +96,7 @@ import AVFoundation
                 .focused($on)
                 .inputBox()
                 .accessibilityLabel(Text(verbatim: "\(name) 읽을 문장"))
-            if Rules.sayLong(text, spot.sec) { Text("이 장면에는 조금 길어요").font(.caption).foregroundStyle(Theme.warn) }
+            if Rules.sayLong(text, spot.sec) { Text(verbatim: "\(secText(spot.sec))초 안에 읽기엔 길어요 · 조금 줄여 주세요").font(.caption).foregroundStyle(Theme.warn) }
         }
         .onAppear { text = value ?? "" }
         .onChange(of: text) { _, t in if on { store.voiceSay(i, t) } }
@@ -106,10 +108,12 @@ import AVFoundation
 private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
 
 // ---------- 내 목소리 녹음: 릴스를 소리 없이 틀어 놓고 문장을 보며 처음부터 끝까지 한 번에 읽는다 (그대로 영상과 맞는다) ----------
+// 문장이 바뀌어도 VoiceOver 로 소리 내어 알리지 않는다 (마이크에 섞임)
 @MainActor final class VoiceRec: ObservableObject {
     enum Step { case idle, wait, rec, done }
     @Published var step = Step.idle
-    @Published var now = ""
+    @Published var left = 0          // 시작까지 남은 초 (0 = 마이크 허락을 기다리는 중)
+    @Published var at = 0            // 지금 읽는 자리
     @Published var msg = ""
     let spots: [Rules.VoiceSpot]
     let lines: [String]
@@ -117,7 +121,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
     private(set) var file: URL? = nil
     private var rec: AVAudioRecorder? = nil
     private var job: Task<Void, Never>? = nil
-    private var turn = 0   // 다시 누르거나 닫으면 앞에 하던 것은 버린다
+    private var turn = 0             // 다시 누르거나 닫으면 앞에 하던 것은 버린다
 
     init(_ p: Post) {
         let s = p.draft.map { Rules.voiceSpots($0) } ?? []
@@ -125,29 +129,40 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
         spots = s
         lines = s.indices.map { say[$0] ?? s[$0].t }
         key = Rules.voiceKey(p, "me")
-        idle("3초 뒤 영상이 움직이면, 화면에 나오는 문장을 따라 읽으세요. 약 \(p.draft.map { Rules.secs($0) } ?? 0)초예요.")
+        msg = "3초를 센 뒤 녹음이 시작돼요. 영상 아래 큰 글씨를 읽고, 글씨가 바뀌면 이어서 읽으세요. 약 \(p.draft.map { Rules.secs($0) } ?? 0)초예요."
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SHOT_VOICE"] == "live" { step = .rec; at = min(1, s.count - 1); live() }   // 촬영: 녹음 중 화면만
+        #endif
     }
 
-    private func idle(_ t: String) {
-        step = .idle
-        now = lines.first.flatMap { $0.isEmpty ? nil : $0 } ?? "(첫 장면은 읽지 않아요)"
-        msg = t
+    var now: String {
+        if step == .done { return "녹음이 끝났어요" }
+        guard lines.indices.contains(at) else { return "" }
+        return !lines[at].isEmpty ? lines[at] : at == 0 && step != .rec ? "(첫 장면은 읽지 않아요)" : "(쉬어 가요)"
     }
+    var next: String {
+        if step == .done { return "" }
+        guard at + 1 < lines.count else { return "다음 끝" }
+        return "다음 " + (lines[at + 1].isEmpty ? "(쉬어 가요)" : lines[at + 1])
+    }
+    private func live() { msg = "녹음 중 · 장면 \(at + 1)/\(spots.count)" }
+    private func idle(_ t: String) { step = .idle; at = 0; msg = t }
 
     /// play = 미리보기를 처음부터 재생
     func start(play: @escaping () -> Void) {
         quit()
         let me = turn
         step = .wait
+        left = 0
+        at = 0
         msg = "준비하는 중이에요"
         job = Task {
             let ok = await AVAudioApplication.requestRecordPermission()
             guard me == self.turn else { return }
             guard ok else { self.idle("마이크가 막혀 있어요. 아이폰 설정 → 먹놀키 → 마이크를 켠 뒤 다시 눌러 주세요."); return }
-            UIApplication.shared.isIdleTimerDisabled = true
-            self.now = self.lines.first ?? ""
+            self.msg = "첫 문장을 보고 준비해 주세요"
             for n in stride(from: 3, to: 0, by: -1) {
-                self.msg = "\(n)초 뒤 시작해요"
+                self.left = n
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard me == self.turn else { return }
             }
@@ -156,22 +171,20 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
             let s = AVAudioSession.sharedInstance()
             guard (try? s.setCategory(.record, mode: .default)) != nil, (try? s.setActive(true)) != nil,
                   let r = try? AVAudioRecorder(url: u, settings: set), r.record() else {
-                self.quit()
-                self.idle("마이크를 켜지 못했어요. 통화 중이면 끊고 다시 눌러 주세요.")
+                self.free()
+                self.idle("마이크를 켜지 못했어요. 다른 앱이 마이크를 쓰고 있으면 끄고 다시 눌러 주세요.")
                 return
             }
             self.rec = r
             self.step = .rec
+            self.live()
             play()
             let from = Date()
             while true {
                 var t = Date().timeIntervalSince(from), i = 0
                 if t >= total { break }
                 while i < self.spots.count - 1 && t >= self.spots[i].sec { t -= self.spots[i].sec; i += 1 }
-                let line = self.lines[i].isEmpty ? "(쉬어 가요)" : self.lines[i]
-                if self.now != line { self.now = line }
-                let next = i + 1 < self.lines.count ? (self.lines[i + 1].isEmpty ? "(쉬어 가요)" : self.lines[i + 1]) : "끝"
-                if self.msg != "녹음 중 · 다음: \(next)" { self.msg = "녹음 중 · 다음: \(next)" }
+                if self.at != i { self.at = i; self.live() }
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard me == self.turn else { return }
             }
@@ -179,22 +192,23 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
             r.stop()
             self.rec = nil
             self.free()
-            guard whole else { self.cut(); return }
+            guard whole else { self.idle(VoiceRec.broken); return }
             let talk = await Task.detached { (try? VoiceSound.read(u)).map { Rules.voiceTalk($0.x, rate: $0.rate) } }.value
             guard me == self.turn else { return }
             guard let k = talk, !k.seg.isEmpty else { self.idle("목소리가 들리지 않았어요. 마이크를 확인하고 다시 녹음해 주세요."); return }
             self.file = u
-            self.now = "녹음이 끝났어요"
             self.msg = "들어 보고 마음에 들면 [이 녹음 쓰기]를 누르세요."
             self.step = .done
         }
     }
 
-    /// 전화·앱 전환으로 끊김: 녹음하던 것은 버린다
-    func cut() {
+    static let broken = "전화나 다른 소리 때문에 녹음을 멈췄어요. 다시 녹음해 주세요."
+
+    /// [멈추기]·앱 전환·전화: 녹음하던 것은 버리고 창은 그대로
+    func cut(_ why: String) {
         guard step == .wait || step == .rec else { return }
         quit()
-        idle("화면이 가려져서 멈췄어요. 이 창을 띄워 둔 채 다시 녹음해 주세요.")
+        idle(why)
     }
 
     func quit() {
@@ -207,7 +221,6 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
         file = nil
         Music.say(nil)
         if on { free() }
-        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     /// 소리 장치를 재생용으로 되돌리고 놓는다 (다른 앱 음악이 다시 나오게)
@@ -215,7 +228,6 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
         let s = AVAudioSession.sharedInstance()
         try? s.setActive(false, options: .notifyOthersOnDeactivation)
         try? s.setCategory(.playback, mode: .default)
-        UIApplication.shared.isIdleTimerDisabled = false
     }
 }
 
@@ -223,6 +235,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
     @EnvironmentObject var store: Store
     let post: Post
     @StateObject private var r: VoiceRec
+    @State private var ask = false
 
     init(post: Post) {
         self.post = post
@@ -231,20 +244,18 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
+            ScrollView {   // 큰 글씨로 넘치면 위쪽만 움직이고 버튼은 아래에 그대로
+                VStack(spacing: 12) {
                     ReelPreview(post: post, width: 200)
                         .accessibilityHidden(true)
-                    Text(verbatim: r.now)
-                        .font(.title2.weight(.bold))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 64)
+                    two(r.now).font(.title2.weight(.bold))
+                    two(r.next).font(.callout).foregroundStyle(.secondary)
                     Text(verbatim: r.msg)
-                        .font(.subheadline).monospacedDigit()
+                        .font(.subheadline.weight(r.step == .rec ? .bold : .regular)).monospacedDigit()
                         .foregroundStyle(r.step == .rec ? Theme.warn : Color.secondary)
-                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .multilineTextAlignment(.center)
                 .padding(16)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -255,11 +266,9 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
                             Button("다시 녹음") { begin() }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                         }
                     }
-                    Button { r.step == .done ? keep() : begin() } label: {
-                        Text(r.step == .done ? "이 녹음 쓰기" : r.step == .idle ? "녹음 시작" : "녹음 중").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.ink)
-                    .disabled(r.step == .wait || r.step == .rec)
+                    Button { main() } label: { Text(verbatim: label).monospacedDigit().frame(maxWidth: .infinity) }
+                        .buttonStyle(.ink)
+                        .disabled(r.step == .wait)
                 }
                 .controlSize(.large)
                 .padding(16)
@@ -267,14 +276,57 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
             }
             .navigationTitle("내 목소리 녹음")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { store.voiceOpen = false } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { if r.step == .done { ask = true } else { store.voiceOpen = false } }
+                }
+            }
+            .alert("이 녹음을 쓰지 않고 닫을까요?", isPresented: $ask) {
+                Button("닫기", role: .destructive) { store.voiceOpen = false }
+                Button("돌아가기", role: .cancel) {}
+            }
             .overlay(alignment: .top) { ToastView() }
         }
         .tint(Theme.ink)
         .interactiveDismissDisabled(r.step != .idle)   // 녹음 중이거나 아직 안 쓴 녹음이 있을 때 쓸어내려 잃지 않게
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in r.cut() }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: RunLoop.main)) { _ in r.cut() }
-        .onDisappear { r.quit(); store.voiceOpen = false }
+        .onChange(of: r.step) { _, s in if s == .wait || s == .idle { store.stillKey += 1 } }   // 그림도 첫 장면으로
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            r.cut("앱을 벗어나서 녹음을 멈췄어요. 이 창을 띄워 둔 채 다시 녹음해 주세요.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: RunLoop.main)) { _ in r.cut(VoiceRec.broken) }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }   // 문장을 보는 동안 화면이 꺼지지 않게
+        .onDisappear {
+            r.quit()
+            store.voiceOpen = false
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    /// 늘 두 줄 자리를 잡아 문장이 바뀌어도 화면이 흔들리지 않게 (더 길면 다 보인다)
+    private func two(_ t: String) -> some View {
+        ZStack(alignment: .top) {
+            Text(verbatim: "가\n가").hidden()
+            Text(verbatim: t).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var label: String {
+        switch r.step {
+        case .idle: return "녹음 시작"
+        case .wait: return r.left > 0 ? "\(r.left)초 뒤 시작" : "준비하는 중"
+        case .rec: return "멈추기"
+        case .done: return "이 녹음 쓰기"
+        }
+    }
+
+    private func main() {
+        switch r.step {
+        case .idle: begin()
+        case .wait: break
+        case .rec: r.cut("녹음을 멈췄어요. 다시 시작할 수 있어요.")
+        case .done: keep()
+        }
     }
 
     private func begin() { r.start { store.playKey += 1 } }

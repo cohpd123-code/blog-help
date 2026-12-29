@@ -80,6 +80,10 @@ private struct ReelPreviewKey: Equatable {
                 start = Date()
                 ended = false
             }
+            .onChange(of: store.stillKey) {
+                start = nil
+                ended = false
+            }
             .task(id: start) { await stopLater() }
     }
 

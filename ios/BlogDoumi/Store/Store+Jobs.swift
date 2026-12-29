@@ -89,10 +89,11 @@ extension Store {
         guard let d = post(id)?.draft else { return }
         let spots = Rules.voiceSpots(d)
         edit(id) { q in
-            q.voice = VoicePick(who: mode == "rec" ? "me" : "f", say: spots.map { Rules.sayClean($0.t.isEmpty ? "여기 정말 좋았어요" : $0.t) }, of: spots.map { $0.k })
+            if mode == "me" { q.voice = VoicePick(who: "me"); return }   // 아직 문장이 없는 내 목소리
+            q.voice = VoicePick(who: mode == "rec" || mode == "live" ? "me" : "f", say: spots.map { Rules.sayClean($0.t.isEmpty ? "여기 정말 좋았어요" : $0.t) }, of: spots.map { $0.k })
         }
-        if mode == "f" { Task { try? await Task.sleep(nanoseconds: 800_000_000); self.voiceFocus += 1 } }
-        if mode == "rec" { voiceRecOpen() }
+        if mode == "f" || mode == "me" { Task { try? await Task.sleep(nanoseconds: 800_000_000); self.voiceFocus += 1 } }
+        if mode == "rec" || mode == "live" { voiceRecOpen() }
         guard mode == "mix", let p = post(id) else { return }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         Task {   // 견본 소리: 첫 장면과 셋째 장면에서만 1초씩 작게 '삐' → 그때만 음악이 작아지고 삐 소리는 커져야 한다
@@ -128,7 +129,7 @@ extension Store {
 
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
     /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id,
-    /// SHOT_VOICE=f 음성 고른 카드 · rec 녹음 창 · mix 견본 소리로 영상을 만들어 확인 창까지 (Documents/voice.mp4·phone.m4a·voice.txt), SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본. 서버에는 묻지 않는다.
+    /// SHOT_VOICE=f 음성 고른 카드 · me 문장 없는 내 목소리 · rec 녹음 창 · live 녹음 중 모습 · mix 견본 소리로 영상을 만들어 확인 창까지 (Documents/voice.mp4·phone.m4a·voice.txt), SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }

@@ -60,6 +60,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var reelProgress: Double? = nil
     @Published var playKey = 0
     @Published var musicFocus = 0   // 바뀌면 릴스 초안이 '배경 음악' 카드로 스크롤 (촬영용)
+    @Published var stillKey = 0     // 바뀌면 릴스 미리보기가 멈추고 첫 장면으로 (녹음 창)
     @Published var voiceFocus = 0   // 바뀌면 릴스 초안이 '음성' 카드로 스크롤 (촬영용)
     @Published var voiceBusy: String? = nil   // 릴스 음성을 만드는 중인 글 (한 번에 하나)
     @Published var voiceOpen = false          // 내 목소리 녹음 창
