@@ -67,7 +67,7 @@ import AVFoundation
             if !made, post.voiceMade?[who] != nil {
                 hint(who == "me" ? "장면 길이가 바뀌어서 다시 녹음해야 해요." : "문장이나 장면이 바뀌었어요. 다시 만들면 바뀐 대로 읽어요.")
             } else if made, Rules.voiceMade(post)?.phone == true {
-                hint("아이폰에 들어 있는 음성이에요. 오후 5시쯤 무료 음성이 다시 채워지면 [다시 만들기]로 바꿀 수 있어요.")
+                hint("아이폰에 들어 있는 음성이에요. 나중에 [다시 만들기]를 누르면 AI 음성으로 바꿔 드려요.")
             }
         }
     }
@@ -119,6 +119,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
     @Published var msg = ""
     let spots: [Rules.VoiceSpot]
     let lines: [String]
+    let id: String
     let key: String
     private(set) var file: URL? = nil
     private var rec: AVAudioRecorder? = nil
@@ -129,6 +130,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
         let s = p.draft.map { Rules.voiceSpots($0) } ?? []
         let say = Rules.sayOf(p)
         spots = s
+        id = p.id
         lines = s.indices.map { say[$0] ?? s[$0].t }
         key = Rules.voiceKey(p, "me")
         msg = "3초를 센 뒤 녹음이 시작돼요. 영상 아래 큰 글씨를 읽고, 글씨가 바뀌면 이어서 읽으세요. 약 \(p.draft.map { Rules.secs($0) } ?? 0)초예요."
@@ -298,6 +300,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
         }
         .tint(Theme.ink)
         .interactiveDismissDisabled(r.step != .idle)   // 녹음 중이거나 아직 안 쓴 녹음이 있을 때 쓸어내려 잃지 않게
+        .onChange(of: post.draft.map { Rules.voiceSpots($0) }) { store.voiceOpen = false }   // 초안이 바뀌면 읽던 문장·길이가 안 맞는다 (닫히며 마이크도 끔)
         .onChange(of: r.step) { _, s in if s == .wait || s == .idle { store.stillKey += 1 } }   // 그림도 첫 장면으로
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             r.cut("앱을 벗어나서 녹음을 멈췄어요. 이 창을 띄워 둔 채 다시 녹음해 주세요.")
@@ -343,8 +346,13 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
     private func keep() {
         guard let u = r.file else { return }
         Music.say(nil)
+        guard store.curID == r.id, let p = store.post(r.id), Rules.voiceKey(p, "me") == r.key else {   // 녹음한 글·길이와 지금이 다르면 넣지 않는다
+            store.show("그사이 장면이 바뀌었어요. 다시 녹음해 주세요", 6000)
+            store.voiceOpen = false
+            return
+        }
         do {
-            try store.voiceKeep(post.id, "me", u, key: r.key)
+            try store.voiceKeep(r.id, "me", u, key: r.key)
             store.show("녹음을 넣었어요 · 영상을 만들면 함께 들어가요", 5000)
             store.voiceOpen = false
         } catch { store.show(store.voiceMsg(error), 6000) }

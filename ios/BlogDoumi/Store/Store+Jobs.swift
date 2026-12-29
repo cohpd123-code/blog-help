@@ -112,10 +112,10 @@ extension Store {
                 try self.voiceKeep(id, "f", tmp, key: Rules.voiceKey(p, "f"))
                 self.edit(id) { $0.music = "beat" }
                 note += "삐 시작 \(at) / 전체 \(total)초\n"
-                if let u = self.post(id).flatMap({ self.voiceURL($0) }) { let t = try VoiceSound.loud(u); note += "말하는 구간 \(t.seg)\n" }
+                if let u = self.post(id).flatMap({ self.voiceURL($0) }) { let t = try await Task.detached(operation: { try VoiceSound.loud(u) }).value; note += "말하는 구간 \(t.seg)\n" }
                 let ph = await VoiceSound.phone(self.post(id)?.voice?.say ?? [], secs: secs, who: "f")
                 note += "아이폰 음성 \(VoiceSound.korean("f")?.name ?? "없음") → \(ph == nil ? "못 만듦" : "만듦")\n"
-                if let u = ph { try? FileManager.default.copyItem(at: u, to: docs.appendingPathComponent("phone.m4a")) }
+                if let u = ph?.url { try? FileManager.default.copyItem(at: u, to: docs.appendingPathComponent("phone.m4a")) }
                 self.igUser = "mukno_test"
                 self.shipOpen = true
                 self.igReview()
@@ -523,7 +523,11 @@ extension Store {
             p.warns = res.warns ?? []
             p.copied = false; p.copiedText = false; p.savedPhotos = false; p.titleCopied = false
             p.dirty = false
-            if job.kind == "draft" { p.mediaChanged = false }
+            if job.kind == "draft" {
+                p.mediaChanged = false
+                if p.voice != nil { p.voice = VoicePick(who: p.voice?.who, say: [], of: []) }   // 새 초안에 예전 문장(바뀌기 전 가격 등)·예전 녹음을 쓰지 않게
+                p.voiceMade = nil
+            }
             if let f = job.feel { p.draftFeel = f }   // 이 초안이 본 질문 답·느낀 점 (바뀌면 초안 위 안내)
         }
         sel = nil

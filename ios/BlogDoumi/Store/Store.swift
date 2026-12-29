@@ -13,7 +13,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
 @MainActor final class Store: ObservableObject {
     @Published var posts: [Post] = []
-    @Published var curID: String? = nil
+    @Published var curID: String? = nil {
+        didSet {   // 어떤 길로든(누름·알림·동기화·지움) 글이 바뀌면 녹음 창을 닫고 들어 보던 음성도 끈다
+            guard curID != oldValue else { return }
+            voiceOpen = false
+            Music.say(nil)
+            Music.play("")
+        }
+    }
     // 목록 나눠 보기 (웹 lTab·lChan·lArea·lMonths). 앱을 새로 켜면 진행 중 + 전체
     @Published private(set) var listDone = false
     @Published private var chanSet = ""

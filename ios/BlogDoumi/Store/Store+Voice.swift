@@ -60,7 +60,7 @@ extension Store {
         guard let p = post(id), let d = p.draft else { throw VoiceErr(text: "초안이 없어요. 다시 눌러 주세요") }
         voiceBusy = id
         defer { voiceBusy = nil }
-        let spots = Rules.voiceSpots(d).map { $0.k }, from = Date()
+        let spots = Rules.voiceSpots(d), from = Date()
         let start = try await API.post("/api/voice", VoiceReq(info: infoFor(p), draft: d, who: who, say: Rules.sayOf(p)), as: VoiceJob.self)
         var got: VoiceResult? = nil
         while got == nil {
@@ -69,42 +69,52 @@ extension Store {
             do {
                 let r = try await API.get("/api/job/\(start.job)", as: VoicePoll.self)
                 if r.status == "error" { throw VoiceErr(text: r.error ?? "음성을 만들지 못했어요. 다시 눌러 주세요") }
-                if r.status != "run" { got = r.result ?? VoiceResult(say: nil, audio: nil, limit: nil) }
+                if r.status != "run" { got = r.result ?? VoiceResult(say: nil, audio: nil, limit: nil, fail: nil, long: nil) }
             } catch let f as API.Fail where f.status == 0 && !late { continue }   // 잠깐 끊긴 것은 기다린다
             if got == nil && late { throw VoiceErr(text: "음성이 너무 늦어요. 잠시 뒤 다시 눌러 주세요") }
         }
         guard let r = got, let say = r.say else { throw VoiceErr(text: "음성을 만들지 못했어요. 다시 눌러 주세요") }
         let moved = VoiceErr(text: "그사이 장면이 바뀌었어요. 다시 눌러 주세요")
-        func fits() -> Bool { post(id)?.draft.map { Rules.voiceSpots($0).map { $0.k } == spots } == true }
+        func fits() -> Bool { post(id)?.draft.map { Rules.voiceSpots($0) == spots } == true }   // 장면 표시와 초가 모두 그대로인가
         guard fits() else { throw moved }
         edit(id) { q in
             q.voice = q.voice ?? VoicePick()
             q.voice?.say = say
-            q.voice?.of = spots
+            q.voice?.of = spots.map { $0.k }
         }
         if who.isEmpty { return }
-        guard say.contains(where: { !($0 ?? "").isEmpty }) else { throw VoiceErr(text: "읽을 문장이 없어요. 문장을 적거나 [없음]을 골라 주세요") }
-        if let a = r.audio, let data = Data(base64Encoded: a) {
+        guard say.contains(where: { !($0 ?? "").isEmpty }) else { throw VoiceErr(text: "읽을 문장이 모두 비어 있어요 · 문장을 적거나 [없음]을 골라 주세요") }
+        guard let q = post(id) else { throw moved }
+        let key = Rules.voiceKey(q, who)   // 이 문장·길이로 만든 소리. 기다리는 동안 고치면 달라져 다시 만들게 된다
+        let cut = "문장이 길어 끝까지 못 읽어요 · 조금 줄여 주세요"
+        if let a = r.audio {
             let tmp = Disk.tempURL("voice.m4a")
-            do { try data.write(to: tmp) } catch { throw VoiceErr(text: "기기 저장 공간이 부족해요. 끝난 글을 지워 주세요") }
-            guard let q = post(id) else { throw moved }
-            try voiceKeep(id, who, tmp, key: Rules.voiceKey(q, who))
+            let ok: Bool = try await Task.detached {   // 화면이 멈칫하지 않게
+                guard let data = Data(base64Encoded: a) else { return false }
+                do { try data.write(to: tmp) } catch { throw VoiceErr(text: "기기 저장 공간이 부족해요. 끝난 글을 지워 주세요") }
+                return true
+            }.value
+            guard ok else { throw VoiceErr(text: "음성을 받지 못했어요. 다시 눌러 주세요") }
+            guard fits() else { throw moved }
+            try voiceKeep(id, who, tmp, key: key)
+            if r.long == true { show(cut, 8000) }
             return
         }
-        // 무료 음성을 다 씀 → 아이폰에 든 한국어 음성으로
-        guard let q = post(id), let now = q.draft else { throw moved }
-        let key = Rules.voiceKey(q, who)
-        guard let u = await VoiceSound.phone(say, secs: Rules.voiceSpots(now).map { $0.sec }, who: who) else {
-            throw VoiceErr(text: "오늘 무료 음성을 다 썼어요 (오후 5시쯤 다시 채워져요). 지금은 [내 목소리]로 녹음하거나 [없음]을 골라 주세요")
+        // 무료 음성을 다 썼거나 AI 가 응답하지 않음 → 아이폰에 든 한국어 음성으로
+        let limit = r.limit == true
+        guard limit || r.fail == true else { throw VoiceErr(text: "음성을 만들지 못했어요. 다시 눌러 주세요") }
+        guard let u = await VoiceSound.phone(say, secs: spots.map { $0.sec }, who: who) else {
+            throw VoiceErr(text: !limit ? "AI 음성이 응답하지 않아요. 잠시 뒤 다시 눌러 주세요" : "오늘 무료 음성을 다 썼어요 (오후 5시쯤 다시 채워져요). 지금은 [내 목소리]로 녹음하거나 [없음]을 골라 주세요")
         }
         guard fits() else { throw moved }
-        try voiceKeep(id, who, u, key: key, phone: true)
-        show("오늘 무료 음성을 다 써서 아이폰에 들어 있는 음성으로 읽었어요", 7000)
+        try voiceKeep(id, who, u.url, key: key, phone: true)
+        show((limit ? "오늘 무료 음성을 다 써서" : "AI 음성이 응답하지 않아서") + " 아이폰에 들어 있는 음성으로 읽었어요" + (u.long ? " · " + cut : ""), u.long ? 8000 : 7000)
     }
 
     /// 만든 소리(임시 파일)를 이 글 것으로 옮기고, 이제 안 쓰는 파일은 지운다
     func voiceKeep(_ id: String, _ who: String, _ tmp: URL, key: String, phone: Bool = false) throws {
-        let rel = "voice/\(Rules.uid()).m4a"
+        guard post(id) != nil else { throw VoiceErr(text: "글이 지워졌어요") }
+        let rel = "voice/\(Rules.uid()).m4a"   // 새로 만들 때마다 이름이 달라 예전 목소리 영상을 다시 쓰지 않는다 (igSame)
         do { try FileManager.default.moveItem(at: tmp, to: Disk.url(rel)) } catch { throw VoiceErr(text: "기기 저장 공간이 부족해요. 끝난 글을 지워 주세요") }
         try? FileManager.default.removeItem(at: tmp.deletingLastPathComponent())
         edit(id) { q in
@@ -149,5 +159,5 @@ extension Store {
 }
 
 private struct VoiceJob: Decodable { let job: String }
-private struct VoiceResult: Decodable { let say: [String?]?; let audio: String?; let limit: Bool? }
+private struct VoiceResult: Decodable { let say: [String?]?; let audio: String?; let limit: Bool?; let fail: Bool?; let long: Bool? }
 private struct VoicePoll: Decodable { let status: String?; let error: String?; let result: VoiceResult? }

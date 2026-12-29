@@ -52,8 +52,8 @@ enum VoiceSound {
         return all.first { $0.gender == (who == "m" ? .male : .female) } ?? all.first ?? AVSpeechSynthesisVoice(language: "ko-KR")
     }
 
-    /// 장면마다 읽어 영상 길이만큼의 파일 하나로. 한국어 음성이 없거나 못 읽으면 nil
-    static func phone(_ say: [String?], secs: [Double], who: String) async -> URL? {
+    /// 장면마다 읽어 영상 길이만큼의 파일 하나로. 앞 문장이 길면 다음 문장을 민다(겹치지 않게). 한국어 음성이 없거나 못 읽으면 nil, long = 끝까지 못 읽고 잘림
+    static func phone(_ say: [String?], secs: [Double], who: String) async -> (url: URL, long: Bool)? {
         guard let voice = korean(who) else { return nil }
         let pitch: Float = who == "m" && voice.gender != .male ? 0.75 : 1   // 남성 음성을 안 받아 둔 폰이면 낮은 목소리로
         let on = say.indices.filter { !(say[$0] ?? "").isEmpty && $0 < secs.count }
@@ -76,7 +76,7 @@ enum VoiceSound {
         }
         guard rate > 0 else { return nil }
         let u = Disk.tempURL("phone.m4a")
-        return (try? write(out, rate: rate, to: u)) == nil ? nil : u
+        return (try? write(out, rate: rate, to: u)) == nil ? nil : (u, end > total + 0.15)
     }
 }
 
