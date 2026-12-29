@@ -894,6 +894,7 @@ same(Rules.listAreas(ll, "블로그"), ["맛집", "다이빙", "기타"], "목�
 same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 인스타, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
 
 // ---------- 릴스 음성 (웹 voiceSpots·sayOf·voiceKey·voiceTalk·voiceDuck, 2026-12-29) ----------
+do {   // 앞의 점검과 이름이 겹치지 않게
 var vp = post("voice")
 vp.draft = Draft(kind: "reels", title: "t", blocks: [Block(media: 1, text: "하나", sec: 2), Block(media: nil, text: "", sec: nil), Block(media: 1, text: "하나", sec: 3)], cardHead: "저장해 두세요", cardShare: "보내기")
 same(Rules.voiceSpots(vp.draft!).map { $0.k }, ["1|하나", "null|", "1|하나", "card|저장해 두세요"], "음성: 장면 표시 글자")
@@ -935,6 +936,7 @@ same(Rules.voiceTalk([Float](repeating: 0, count: 8000), rate: 8000), Rules.Talk
 same([0, 1, 2, 3.05, 3.8, 4.9, 6.05].map { (Rules.duckAt(vt.seg, $0) * 100).rounded() / 100 }, [1, 0.22, 0.22, 0.22, 1, 0.74, 0.22], "음성: 말할 때만 음악이 작아짐")
 same(Rules.voiceStart([2, 3, 2], 1, after: 0), 2.12, "음성: 장면 시작 0.12초 뒤")
 same(Rules.voiceStart([2, 3, 2], 1, after: 2.5), 2.5, "음성: 앞 문장이 안 끝났으면 밀기")
+}
 
 // ---------- 결과 ----------
 if fails.isEmpty {
