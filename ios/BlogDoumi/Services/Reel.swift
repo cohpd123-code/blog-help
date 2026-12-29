@@ -432,13 +432,18 @@ enum Reel {
 
     // ---------- MP4 (H.264, 1080×1920·12Mbps 또는 720×1280·6Mbps, 30fps). 영상 장면은 그 영상의 현장음을 같은 자리에 (R-02) ----------
     // sources 는 d.media 순서(초안 사진 번호 b.media 가 1부터 가리킴, Store.reelSave 와 같음). 못 찾은 사진은 nil.
-    // music = 배경 음악 파일(Music.url, 없으면 nil). progress 는 배경에서 불림(퍼센트가 바뀔 때만).
-    static func makeMP4(_ d: Draft, sources: [MediaItem?], music: URL? = nil, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        try await Heavy.run { try await make(d, sources: sources, music: music, name: name, progress: progress) }
+    // music = 배경 음악 파일(Music.url, 없으면 nil). voice = 영상 처음부터 끝까지에 맞춘 음성 파일(없으면 nil, 있는데 못 넣으면 VoiceErr). progress 는 배경에서 불림(퍼센트가 바뀔 때만).
+    static func makeMP4(_ d: Draft, sources: [MediaItem?], music: URL? = nil, voice: URL? = nil, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        try await Heavy.run { try await make(d, sources: sources, music: music, voice: voice, name: name, progress: progress) }
     }
 
-    private static func make(_ d: Draft, sources: [MediaItem?], music: URL?, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+    private static func make(_ d: Draft, sources: [MediaItem?], music: URL?, voice: URL?, name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         guard !d.blocks.isEmpty else { throw ReelFail() }
+        var said: (url: URL, seg: [[Double]])? = nil
+        if let v = voice {   // 그리기 전에 먼저 열어 본다 (1분 그린 뒤에 실패하지 않게)
+            do { said = try VoiceSound.loud(v) } catch { throw VoiceErr(text: "음성 파일을 열지 못했어요 · 음성을 다시 만들어 주세요") }
+        }
+        defer { if let s = said { try? FileManager.default.removeItem(at: s.url.deletingLastPathComponent()) } }
         let url = Disk.tempURL(name)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let big: Bool = hd
@@ -530,11 +535,12 @@ enum Reel {
         input.markAsFinished()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in writer.finishWriting { c.resume() } }
         guard writer.status == .completed else { throw ReelFail() }
-        if !clips.isEmpty || music != nil, let mixed = await addSound(url, clips: clips, music: music) {   // 실패하면 소리 없는 영상 그대로
+        if !clips.isEmpty || music != nil || said != nil, let mixed = await addSound(url, clips: clips, music: music, voice: said) {   // 실패하면 소리 없는 영상 그대로
             try? FileManager.default.removeItem(at: url)
             if (try? FileManager.default.moveItem(at: mixed, to: url)) != nil { return url }
             return mixed
         }
+        if said != nil { throw VoiceErr(text: "음성을 영상에 넣지 못했어요 · 한 번 더 눌러 주세요") }   // 고른 음성이 빠진 영상은 내지 않는다
         return url
     }
 
@@ -542,8 +548,9 @@ enum Reel {
 
     // 영상만 있는 MP4 에 각 영상 장면의 소리 [from, from+len] 를 장면 시작 시각(at)에 넣어 새 파일로 (R-02 현장음).
     // music 이 있으면 영상 길이만큼 반복해 깔고 볼륨(현장음 있으면 0.25, 사진만이면 0.8, 처음 0.2초 커짐·마지막 1.2초 작아짐, 웹 recordReel).
+    // voice 가 있으면 0초부터 그대로 깔고, 말하는 동안 음악·현장음을 0.22배로 (Rules.duckAt).
     // 스피커로 재생하지 않고 파일에만 넣는다. 넣은 소리가 없거나 내보내기가 실패하면 nil
-    private static func addSound(_ video: URL, clips: [SoundClip], music: URL?) async -> URL? {
+    private static func addSound(_ video: URL, clips: [SoundClip], music: URL?, voice: (url: URL, seg: [[Double]])?) async -> URL? {
         let comp = AVMutableComposition()
         let base = AVURLAsset(url: video)
         guard let vt = try? await base.loadTracks(withMediaType: .video).first,
@@ -552,6 +559,8 @@ enum Reel {
               (try? cv.insertTimeRange(CMTimeRange(start: .zero, duration: vDur), of: vt, at: .zero)) != nil
         else { return nil }
         var end = CMTime.zero
+        var pars: [AVMutableAudioMixInputParameters] = []   // 트랙마다 소리 크기
+        let total: Double = CMTimeGetSeconds(vDur), seg = voice?.seg ?? []
         if !clips.isEmpty, let ca = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
             for c in clips {
                 let a = AVURLAsset(url: c.url)
@@ -572,8 +581,8 @@ enum Reel {
                 }
             }
             if end == .zero { comp.removeTrack(ca) }   // 현장음을 하나도 못 넣었으면 빈 트랙은 빼기
+            else if !seg.isEmpty { pars.append(level(ca, total, Rules.duckMarks(seg)) { Rules.duckAt(seg, $0) }) }
         }
-        var mix: AVMutableAudioMix? = nil
         if let music = music {   // 배경 음악: 못 불러오면 음악 없이
             let ma = AVURLAsset(url: music)
             if let mt = try? await ma.loadTracks(withMediaType: .audio).first,
@@ -586,30 +595,30 @@ enum Reel {
                     pos = pos + len
                 }
                 if pos > .zero {
-                    let vol: Float = clips.isEmpty ? 0.8 : 0.25   // 현장음이 있으면 그 아래로 작게
-                    let total: Double = CMTimeGetSeconds(vDur)
-                    let fadeIn: Double = min(0.2, total)
+                    let vol: Double = clips.isEmpty ? 0.8 : 0.25   // 현장음이 있으면 그 아래로 작게
                     let fadeOut: Double = max(0.3, total - 1.2)
-                    let par = AVMutableAudioMixInputParameters(track: cm)
-                    par.setVolumeRamp(fromStartVolume: 0, toEndVolume: vol,
-                                      timeRange: CMTimeRange(start: .zero, duration: CMTime(seconds: fadeIn, preferredTimescale: 600)))
-                    if fadeOut < total {
-                        par.setVolumeRamp(fromStartVolume: vol, toEndVolume: 0,
-                                          timeRange: CMTimeRange(start: CMTime(seconds: fadeOut, preferredTimescale: 600), end: vDur))
-                    }
-                    let m = AVMutableAudioMix()
-                    m.inputParameters = [par]
-                    mix = m
+                    pars.append(level(cm, total, [0.2, fadeOut] + Rules.duckMarks(seg)) { t in
+                        vol * min(1, t / 0.2) * (t <= fadeOut ? 1 : max(0, (total - t) / max(0.01, total - fadeOut))) * Rules.duckAt(seg, t)
+                    })
                 } else {
                     comp.removeTrack(cm)
                 }
             }
         }
+        if let v = voice {   // 못 넣으면 nil → 부른 쪽이 오류로 (음성 없는 영상을 내지 않게)
+            let va = AVURLAsset(url: v.url)
+            guard let at = try? await va.loadTracks(withMediaType: .audio).first, let len = try? await va.load(.duration),
+                  let cs = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
+                  (try? cs.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(len, vDur)), of: at, at: .zero)) != nil else { return nil }
+            end = CMTimeMaximum(end, CMTimeMinimum(len, vDur))
+        }
+        var mix: AVMutableAudioMix? = nil
+        if !pars.isEmpty { mix = AVMutableAudioMix(); mix?.inputParameters = pars }
         guard end > .zero || mix != nil else { return nil }
         let slow = clips.contains { $0.rate < 1 }   // 늘린 소리는 다시 인코딩해야 적용됨
         // 음악을 섞거나 소리를 늘릴 때: 소리만 m4a 로 따로 만들고, 영상은 다시 압축하지 않고 그대로 붙인다
         // (평가 V02: 예전엔 HighestQuality 로 영상까지 다시 인코딩해 화질이 한 번 더 떨어졌음)
-        if mix != nil || slow, let a = await export(comp, preset: AVAssetExportPresetAppleM4A, type: .m4a, mix: mix, dur: vDur, name: "sound.m4a") {
+        if mix != nil || slow || voice != nil, let a = await export(comp, preset: AVAssetExportPresetAppleM4A, type: .m4a, mix: mix, dur: vDur, name: "sound.m4a") {
             defer { try? FileManager.default.removeItem(at: a.deletingLastPathComponent()) }
             let fin = AVMutableComposition()
             let aa = AVURLAsset(url: a)
@@ -624,11 +633,22 @@ enum Reel {
                let r = await export(fin, preset: AVAssetExportPresetPassthrough, type: .mp4, mix: nil, dur: vDur, name: "sound.mp4") { return r }
         }
         // 현장음만 있으면 통과, 안 되면(또는 위가 실패하면) 예전처럼 다시 인코딩
-        let presets: [String] = mix == nil && !slow ? [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] : [AVAssetExportPresetHighestQuality]
+        let presets: [String] = mix == nil && !slow && voice == nil ? [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] : [AVAssetExportPresetHighestQuality]
         for preset in presets {
             if let r = await export(comp, preset: preset, type: .mp4, mix: mix, dur: vDur, name: "sound.mp4") { return r }
         }
         return nil
+    }
+
+    /// 트랙 크기를 f(t) 대로: 꺾이는 시각(marks) 사이를 곧은 선으로 잇는다. 구간이 겹치면 앱이 꺼지므로 한 줄로 이어 붙인다
+    private static func level(_ track: AVCompositionTrack, _ total: Double, _ marks: [Double], _ f: (Double) -> Double) -> AVMutableAudioMixInputParameters {
+        let par = AVMutableAudioMixInputParameters(track: track)
+        let ts: [Int64] = Set(([0, total] + marks).map { Int64((min(max($0, 0), total) * 600).rounded()) }).sorted()
+        for (a, b) in zip(ts, ts.dropFirst()) {
+            par.setVolumeRamp(fromStartVolume: Float(f(Double(a) / 600)), toEndVolume: Float(f(Double(b) / 600)),
+                              timeRange: CMTimeRange(start: CMTime(value: a, timescale: 600), end: CMTime(value: b, timescale: 600)))
+        }
+        return par
     }
 
     private static func export(_ asset: AVAsset, preset: String, type: AVFileType, mix: AVAudioMix?, dur: CMTime, name: String) async -> URL? {
@@ -744,18 +764,19 @@ enum Reel {
 
     private static var player: AVAudioPlayer? = nil
     private static var turn = 0
+    private static var said: AVAudioPlayer? = nil   // 릴스 음성 들어 보기·미리보기
 
     /// 미리 듣기·미리보기 재생 (스피커로, 볼륨 0.5, 반복). id 가 '' 면 끄기. sec 가 있으면 그만큼 뒤에 끔 (그사이 다른 곡을 틀었으면 그대로)
-    static func play(_ id: String, sec: Double? = nil) {
+    static func play(_ id: String, sec: Double? = nil, volume: Float = 0.5) {
         turn += 1
         if let old = player {
             old.stop()
             player = nil
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)   // 다른 앱 음악이 다시 나오게
+            rest()
         }
         guard let u = url(id), let pl = try? AVAudioPlayer(contentsOf: u) else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])   // 무음 모드여도 들리게 (미리 듣기는 누른 사람이 들으려는 것)
-        pl.volume = 0.5
+        pl.volume = volume
         pl.numberOfLoops = -1
         pl.play()
         player = pl
@@ -765,5 +786,25 @@ enum Reel {
             try? await Task.sleep(nanoseconds: UInt64(max(0, sec) * 1_000_000_000))
             if me == Music.turn { Music.play("") }
         }
+    }
+
+    static var saying: Bool { said?.isPlaying == true }
+
+    /// 릴스 음성 재생 (배경 음악과 함께 틀 수 있다). nil 이면 끄기. 끝나면 소리 장치를 놓는다
+    static func say(_ u: URL?) {
+        if let old = said { old.stop(); said = nil; rest() }
+        guard let u = u, let pl = try? AVAudioPlayer(contentsOf: u) else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+        pl.play()
+        said = pl
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64((pl.duration + 0.2) * 1_000_000_000))
+            if Music.said === pl { Music.say(nil) }
+        }
+    }
+
+    /// 다른 앱 음악이 다시 나오게 (음악·음성이 둘 다 꺼졌을 때만)
+    private static func rest() {
+        if player == nil && !saying { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 }

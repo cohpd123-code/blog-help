@@ -500,6 +500,7 @@ extension Store {
         bin = []
         for p in gone { Disk.removePost(p.id) }
         Disk.removeMedia(gone.flatMap { $0.media }, keepingFor: posts, loadFailed: loadFailed)
+        sweepVoice()
         curID = nil
         sel = nil
         mSel = nil
@@ -644,6 +645,7 @@ extension Store {
         bin.removeAll { $0.id == id }
         Disk.removePost(id)
         Disk.removeMedia(p.media, keepingFor: posts + bin, loadFailed: loadFailed)
+        sweepVoice()
     }
 
     /// 받은 줄 하나 (rules.js syncMerge 가 정한 대로). 바뀌었으면 true

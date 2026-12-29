@@ -159,6 +159,8 @@ struct Post: Codable, Equatable, Identifiable {
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
     var draftFeel: String?    // 이 초안이 본 질문 답·느낀 점 (웹 p.draftFeel). 지금 feeling 과 다르면 초안 위 [바뀐 내용 반영하기]
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
+    var voice: VoicePick?     // 릴스 음성 고르기·읽을 문장 (웹 p.voice, 키 없음 = 없음)
+    var voiceMade: [String: VoiceMade]? = nil   // 만든 소리 (웹 p._voice, 기기 전용: rules.js SYNC_SKIP)
     var igJob: IgJob?         // 인스타에 올리는 중인 서버 작업 (웹 p.igJob = {id, at}, 끝나면 키 없음)
     var trashed: Int?         // 휴지통에 넣은 시각 ms (웹 p.trashed, 키 없음 = 휴지통 아님). 2일 지나면 지움
     var labelOk: Int?         // 유료 파트너십 레이블을 켰다고 체크한 시각 ms (웹 p.labelOk, 0·키 없음 = 체크 안 함)
@@ -171,7 +173,8 @@ struct Post: Codable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music, draftFeel, igJob, trashed, labelOk
+        case attached, stats, after, igPosted, music, draftFeel, igJob, trashed, labelOk, voice
+        case voiceMade = "_voice"
         case syncRev, syncDirty, syncSig
     }
 }
@@ -447,6 +450,8 @@ extension Post {
         igPosted = c.soft(String.self, .igPosted)
         music = c.soft(String.self, .music)
         draftFeel = c.soft(String.self, .draftFeel)
+        voice = c.soft(VoicePick.self, .voice)
+        voiceMade = c.soft([String: VoiceMade].self, .voiceMade)
         igJob = c.soft(IgJob.self, .igJob)
         trashed = c.softInt(.trashed)
         labelOk = c.softInt(.labelOk)
@@ -486,6 +491,8 @@ extension Post {
         try c.encodeIfPresent(igPosted, forKey: .igPosted)
         try c.encodeIfPresent(music, forKey: .music)
         try c.encodeIfPresent(draftFeel, forKey: .draftFeel)
+        try c.encodeIfPresent(voice, forKey: .voice)
+        try c.encodeIfPresent(voiceMade, forKey: .voiceMade)
         try c.encodeIfPresent(igJob, forKey: .igJob)
         try c.encodeIfPresent(trashed, forKey: .trashed)
         try c.encodeIfPresent(labelOk, forKey: .labelOk)

@@ -69,6 +69,7 @@ extension Store {
             if ok { UserDefaults.standard.set(true, forKey: "fieldsV2") }
         }
         oldBlurs()
+        sweepVoice()   // 안 쓰는 릴스 음성 파일 정리
         syncBoot()   // 동기화 로그인 표 읽기 (네트워크 안 씀)
         #if DEBUG
         if shot() { return }
@@ -84,9 +85,50 @@ extension Store {
     }
 
     #if DEBUG
+    private func shotVoice(_ id: String, _ mode: String) {
+        guard let d = post(id)?.draft else { return }
+        let spots = Rules.voiceSpots(d)
+        edit(id) { q in
+            q.voice = VoicePick(who: mode == "rec" ? "me" : "f", say: spots.map { Rules.sayClean($0.t.isEmpty ? "여기 정말 좋았어요" : $0.t) }, of: spots.map { $0.k })
+        }
+        if mode == "f" { Task { try? await Task.sleep(nanoseconds: 800_000_000); self.voiceFocus += 1 } }
+        if mode == "rec" { voiceRecOpen() }
+        guard mode == "mix", let p = post(id) else { return }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        Task {   // 견본 소리: 첫 장면과 셋째 장면에서만 1초씩 작게 '삐' → 그때만 음악이 작아지고 삐 소리는 커져야 한다
+            var note = "", at: [Double] = []
+            let rate = 48000.0, secs = spots.map { $0.sec }, total = secs.reduce(0, +)
+            var x = [Float](repeating: 0, count: Int(total * rate))
+            let w = Float(2 * Double.pi * 1000 / rate)
+            for i in [0, 2] where i < secs.count {
+                let a = Rules.voiceStart(secs, i, after: 0)
+                at.append(a)
+                for k in 0..<Int(rate) where Int(a * rate) + k < x.count { x[Int(a * rate) + k] = 0.03 * sin(Float(k) * w) }
+            }
+            do {
+                let tmp = Disk.tempURL("shot.m4a")
+                try VoiceSound.write(x, rate: rate, to: tmp)
+                try self.voiceKeep(id, "f", tmp, key: Rules.voiceKey(p, "f"))
+                self.edit(id) { $0.music = "beat" }
+                note += "삐 시작 \(at) / 전체 \(total)초\n"
+                if let u = self.post(id).flatMap({ self.voiceURL($0) }) { let t = try VoiceSound.loud(u); note += "말하는 구간 \(t.seg)\n" }
+                let ph = await VoiceSound.phone(self.post(id)?.voice?.say ?? [], secs: secs, who: "f")
+                note += "아이폰 음성 \(VoiceSound.korean("f")?.name ?? "없음") → \(ph == nil ? "못 만듦" : "만듦")\n"
+                if let u = ph { try? FileManager.default.copyItem(at: u, to: docs.appendingPathComponent("phone.m4a")) }
+                self.igUser = "mukno_test"
+                self.shipOpen = true
+                self.igReview()
+                for _ in 0..<300 where !self.igReviewOpen { try await Task.sleep(nanoseconds: 500_000_000) }
+                if let v = self.igVideo { try FileManager.default.copyItem(at: v, to: docs.appendingPathComponent("voice.mp4")); note += "영상 만듦\n" }
+                else { note += "영상 못 만듦: \(self.stepFail["ig"] ?? "시간 넘음")\n" }
+            } catch { note += "오류 \(self.reelMsg(error)) \(error)\n" }
+            try? note.write(to: docs.appendingPathComponent("voice.txt"), atomically: true, encoding: .utf8)
+        }
+    }
+
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
     /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id,
-    /// SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본. 서버에는 묻지 않는다.
+    /// SHOT_VOICE=f 음성 고른 카드 · rec 녹음 창 · mix 견본 소리로 영상을 만들어 확인 창까지 (Documents/voice.mp4·phone.m4a·voice.txt), SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본. 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -143,6 +185,7 @@ extension Store {
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.musicFocus += 1 }
             }
         }
+        if let v = env["SHOT_VOICE"], let id = curID { shotVoice(id, v) }
         if env["SHOT_TAB"] == "info" { tab = .info }
         if env["SHOT_SHIP"] != nil { ship() }
         if env["SHOT_SHIP"] != nil, env["SHOT_ATTACH"] != nil {   // 필수 첨부 단계까지 내려야 06 과 다른 화면

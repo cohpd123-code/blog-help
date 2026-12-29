@@ -893,6 +893,49 @@ same(Rules.listOfTab(ll, done: true, chan: "", area: "", today: ld).map { $0.id 
 same(Rules.listAreas(ll, "블로그"), ["맛집", "다이빙", "기타"], "목록: 그 채널 분야만, 순서 고정")
 same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 인스타, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
 
+// ---------- 릴스 음성 (웹 voiceSpots·sayOf·voiceKey·voiceTalk·voiceDuck, 2026-12-29) ----------
+var vp = post("voice")
+vp.draft = Draft(kind: "reels", title: "t", blocks: [Block(media: 1, text: "하나", sec: 2), Block(media: nil, text: "", sec: nil), Block(media: 1, text: "하나", sec: 3)], cardHead: "저장해 두세요", cardShare: "보내기")
+same(Rules.voiceSpots(vp.draft!).map { $0.k }, ["1|하나", "null|", "1|하나", "card|저장해 두세요"], "음성: 장면 표시 글자")
+same(Rules.voiceSpots(vp.draft!).map { $0.sec }, [2, 2, 3, 2.8], "음성: 장면 길이")
+same(Rules.voiceWho(vp), "", "음성: 처음엔 없음")
+vp.voice = VoicePick(who: "f", say: ["첫째", nil, "셋째", ""], of: ["1|하나", "null|", "1|하나", "card|저장해 두세요"])
+same(Rules.sayOf(vp), ["첫째", nil, "셋째", ""], "음성: 같은 표시가 둘이면 차례대로")
+let vk = Rules.voiceKey(vp, "f"), vm = Rules.voiceKey(vp, "me")
+vp.voiceMade = ["f": VoiceMade(key: vk, file: "voice/a.m4a"), "me": VoiceMade(key: vm, file: "voice/b.m4a")]
+check(Rules.voiceMade(vp)?.file == "voice/a.m4a", "실패: 바뀐 게 없으면 만든 음성을 그대로 써요")
+var vq = vp
+vq.voice?.say?[0] = "고침"
+check(Rules.voiceMade(vq) == nil && Rules.voiceKey(vq, "me") == vm, "실패: 문장을 고치면 여성 음성은 다시, 녹음은 그대로")
+vq = vp
+vq.draft!.blocks[0].text = "바뀐 자막"
+same(Rules.sayOf(vq), [nil, nil, "첫째", ""], "음성: 달라진 장면만 새로 쓴다")
+vq = vp
+vq.draft!.blocks[2].sec = 4
+check(Rules.voiceMade(vq) == nil && Rules.voiceKey(vq, "me") != vm, "실패: 장면 길이가 바뀌면 녹음도 다시")
+// 저장: say 의 null 그대로, 만든 소리는 기기에만 (동기화·백업에 안 감)
+same(try? JSONDecoder().decode(Post.self, from: JSONEncoder().encode(vp)), vp, "음성: 저장했다 읽어도 같음")
+check(((encoded(vp)["voice"] as? [String: Any])?["say"] as? [Any])?[1] is NSNull, "실패: 아직 안 쓴 문장은 null 로 저장해야 해요")
+let vs = RulesJS.raw("syncData", [vp]) ?? ""
+check(vs.contains("첫째") && !vs.contains("a.m4a"), "실패: 동기화에는 문장만 가고 소리 파일은 안 가야 해요")
+let vb = (try? Backup.make([vp])) ?? Data()
+check(String(decoding: vb, as: UTF8.self).contains("첫째") && !String(decoding: vb, as: UTF8.self).contains("a.m4a"), "실패: 백업에도 문장만")
+var vOld = vp
+vOld.updated -= 1
+same((try? Backup.merge(vb, into: [vOld]))?.changed.first?.voiceMade, vp.voiceMade, "음성: 백업을 불러와도 이 기기 소리는 지킨다")
+check(Rules.sayLong(String(repeating: "가", count: 15), 2) && !Rules.sayLong(String(repeating: "가 ", count: 13), 2), "실패: 2초 장면은 13자까지")
+same(Rules.sayClean("  하나 \n 둘  "), "하나 둘", "음성: 문장 다듬기")
+// 말하는 구간: 1~2초와 2.5~3초(0.5초 쉼)는 하나로, 5~6초는 따로. 작은 소리는 키운다
+var vx = [Float](repeating: 0, count: 8000 * 8)
+for (a, b) in [(1.0, 2.0), (2.5, 3.0), (5.0, 6.0)] { for k in Int(a * 8000)..<Int(b * 8000) { vx[k] = 0.03 * sin(Float(k) * 0.7) } }
+let vt = Rules.voiceTalk(vx, rate: 8000)
+same(vt.seg.map { $0.map { ($0 * 100).rounded() / 100 } }, [[1, 3], [5, 6]], "음성: 말하는 구간")
+check(abs(vt.gain - 7.07) < 0.1, "실패: 작게 녹음된 소리는 키워야 해요 (\(vt.gain))")
+same(Rules.voiceTalk([Float](repeating: 0, count: 8000), rate: 8000), Rules.Talk(seg: [], gain: 1), "음성: 조용하면 말 없음")
+same([0, 1, 2, 3.05, 3.8, 4.9, 6.05].map { (Rules.duckAt(vt.seg, $0) * 100).rounded() / 100 }, [1, 0.22, 0.22, 0.22, 1, 0.74, 0.22], "음성: 말할 때만 음악이 작아짐")
+same(Rules.voiceStart([2, 3, 2], 1, after: 0), 2.12, "음성: 장면 시작 0.12초 뒤")
+same(Rules.voiceStart([2, 3, 2], 1, after: 2.5), 2.5, "음성: 앞 문장이 안 끝났으면 밀기")
+
 // ---------- 결과 ----------
 if fails.isEmpty {
     print("규칙 점검 통과: \(checked)개 확인")

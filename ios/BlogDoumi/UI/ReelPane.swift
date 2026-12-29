@@ -12,6 +12,7 @@ import SwiftUI
             WarnBox(post: post, draft: draft).coach("warns")
             ReelStage(post: post, draft: draft)
             if !(draft.hooks ?? []).isEmpty { HookCard(draft: draft).id("hooks") }
+            VoiceCard(post: post, draft: draft).id("voice")
             MusicCard(post: post).id("music")
             ScenesCard(post: post, draft: draft)
             if !draft.notice.isEmpty {
@@ -33,8 +34,8 @@ import SwiftUI
 
     var body: some View {
         VStack(spacing: 10) {
-            Group {   // 옮기기 창(같은 미리보기·영상 만들기)이 열려 있으면 이쪽 그림은 내려놓아 메모리를 아낀다
-                if store.shipOpen { Color.clear } else { ReelPreview(post: post, width: 200) }
+            Group {   // 옮기기 창·녹음 창(같은 미리보기·영상 만들기)이 열려 있으면 이쪽 그림은 내려놓아 메모리를 아낀다
+                if store.shipOpen || store.voiceOpen { Color.clear } else { ReelPreview(post: post, width: 200) }
             }
             .frame(width: 200, height: 200 * 16 / 9)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

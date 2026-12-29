@@ -10,7 +10,7 @@ enum Disk {
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let r = base.appendingPathComponent("BlogDoumi", isDirectory: true)
-        for sub in ["posts", "media", "thumbs"] {   // 처음엔 Application Support 도 없음
+        for sub in ["posts", "media", "thumbs", "voice"] {   // 처음엔 Application Support 도 없음
             try? fm.createDirectory(at: r.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
         }
         return r
@@ -63,6 +63,15 @@ enum Disk {
         for m in gone where !used.contains(m.id) {
             if !m.file.isEmpty { try? fm.removeItem(at: url(m.file)) }
             if let t = m.thumb, !t.isEmpty { try? fm.removeItem(at: url(t)) }
+        }
+    }
+
+    /// 어느 글도 안 쓰는 릴스 음성 파일 지우기 (글을 지웠거나 다시 만든 뒤). 못 읽은 글이 있으면 그 글 것일 수 있어 그대로 둔다
+    static func sweepVoice(keepingFor all: [Post], loadFailed: Int) {
+        guard loadFailed == 0 else { return }
+        let used = Set(all.flatMap { p in (p.voiceMade ?? [:]).values.map { $0.file } })
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: url("voice").path)) ?? [] where !used.contains("voice/" + f) {
+            try? FileManager.default.removeItem(at: url("voice/" + f))
         }
     }
 
