@@ -132,33 +132,19 @@ extension Store {
         return u
     }
 
-    /// [읽을 문장 만들기] (내 목소리): 소리 없이 문장만. 서버가 못 쓰면 자막을 넣어 두어 녹음은 할 수 있게
+    /// [읽을 문장 만들기] (내 목소리): 소리 없이 문장만
     func voiceLines() {
-        guard let p = cur, voiceBusy == nil else { return }
-        let id = p.id
-        Task {
-            do { try await self.voiceMake(id, "") } catch {
-                guard let q = self.post(id), let d = q.draft, !Rules.sayOf(q).contains(where: { $0 != nil }) else { return }
-                let spots = Rules.voiceSpots(d)
-                self.edit(id) { x in x.voice?.say = spots.map { Rules.sayClean($0.t) }; x.voice?.of = spots.map { $0.k } }
-                self.show("읽을 문장을 못 써서 자막을 보여 드려요", 5000)
-            }
-        }
+        guard let id = curID else { return }
+        Task { do { try await self.voiceMake(id, "") } catch { self.show(self.voiceMsg(error), 8000) } }
     }
 
-    /// [녹음하기]: 읽을 문장을 먼저 채우고 녹음 창을 연다 (못 쓰면 자막을 보여 준다)
+    /// [녹음하기]: 읽을 문장이 없는 장면은 자막을 보여 준다
     func voiceRecOpen() {
         guard let p = cur, voiceBusy == nil else { return }
         if reelMissing(p) { show(missingMsg(p), 8000); return }
         Music.say(nil)
         Music.play("")
-        let id = p.id
-        Task {
-            if Rules.sayOf(p).contains(where: { $0 == nil }) {
-                do { try await self.voiceMake(id, "") } catch { self.show("읽을 문장을 못 써서 자막을 보여 드려요", 5000) }
-            }
-            if self.curID == id && self.tab == .draft { self.voiceOpen = true }
-        }
+        voiceOpen = true
     }
 }
 

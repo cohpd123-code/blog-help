@@ -4,6 +4,7 @@ import AVFoundation
 
 @MainActor struct VoiceCard: View {
     @EnvironmentObject var store: Store
+    @ObservedObject private var said = Music.state
     let post: Post
     let draft: Draft
 
@@ -29,7 +30,7 @@ import AVFoundation
                         SayRow(i: i, spot: x, value: say[i]).id("\(i)|\(x.k)").disabled(busy)
                     }
                 } else {
-                    hint(who == "me" ? "읽을 문장을 준비해 드려요. 영상을 보면서 따라 읽으면 돼요." : "장면마다 읽을 문장을 쓰고 바로 들려 드려요. 문장은 고칠 수 있어요.")
+                    hint(who == "me" ? "읽을 문장을 써 드려요. 바로 녹음하면 자막을 읽으면 돼요." : "장면마다 읽을 문장을 쓰고 바로 들려 드려요. 문장은 고칠 수 있어요.")
                 }
                 acts(who, say, busy)
             }
@@ -37,6 +38,7 @@ import AVFoundation
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+        .onDisappear { Music.say(nil) }   // 글을 나가면 음성도 멈춘다
         .sheet(isPresented: $store.voiceOpen) { VoiceRecView(post: post).environmentObject(store) }
     }
 
@@ -45,16 +47,16 @@ import AVFoundation
         if busy {
             HStack(spacing: 8) {
                 ProgressView()
-                hint(who == "me" ? "읽을 문장을 쓰는 중이에요" : "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초")
+                hint(who == "me" ? "읽을 문장을 쓰는 중이에요 · 보통 10초쯤" : "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초")
             }
         } else {
             Flow(spacing: 8) {
-                if made { Button { store.voicePlay() } label: { Label("들어 보기", systemImage: "play.fill") }.buttonStyle(.ink) }
-                if who == "me" && !say.contains(where: { $0 != nil }) {
-                    Button("읽을 문장 만들기") { store.voiceLines() }.buttonStyle(.ink)
-                } else if who == "me" {
+                if made { Button { store.voicePlay() } label: { Label(said.on ? "멈추기" : "들어 보기", systemImage: said.on ? "stop.fill" : "play.fill") }.buttonStyle(.ink) }
+                if who == "me" {
+                    let none = !made && say.contains(where: { $0 == nil })   // 읽을 문장을 먼저 보고 고친 뒤 녹음하게
+                    if none { Button("읽을 문장 만들기") { store.voiceLines() }.buttonStyle(.ink) }
                     let title = post.voiceMade?["me"] == nil ? "녹음하기" : "다시 녹음"
-                    if made { Button(title) { store.voiceRecOpen() }.buttonStyle(.bordered).buttonBorderShape(.capsule) }
+                    if made || none { Button(title) { store.voiceRecOpen() }.buttonStyle(.bordered).buttonBorderShape(.capsule) }
                     else { Button(title) { store.voiceRecOpen() }.buttonStyle(.ink) }
                 } else if !made {
                     Button(say.contains { $0 != nil } ? "이 문장으로 음성 만들기" : "음성 만들기") { store.voiceRun() }.buttonStyle(.ink)
@@ -138,12 +140,12 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
     var now: String {
         if step == .done { return "녹음이 끝났어요" }
         guard lines.indices.contains(at) else { return "" }
-        return !lines[at].isEmpty ? lines[at] : at == 0 && step != .rec ? "(첫 장면은 읽지 않아요)" : "(쉬어 가요)"
+        return lines[at].isEmpty ? "(쉬어 가요)" : lines[at]
     }
     var next: String {
         if step == .done { return "" }
-        guard at + 1 < lines.count else { return "다음 끝" }
-        return "다음 " + (lines[at + 1].isEmpty ? "(쉬어 가요)" : lines[at + 1])
+        guard at + 1 < lines.count else { return "마지막 문장이에요" }
+        return "다음  " + (lines[at + 1].isEmpty ? "(쉬어 가요)" : lines[at + 1])
     }
     private func live() { msg = "녹음 중 · 장면 \(at + 1)/\(spots.count)" }
     private func idle(_ t: String) { step = .idle; at = 0; msg = t }
@@ -155,12 +157,12 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
         step = .wait
         left = 0
         at = 0
-        msg = "준비하는 중이에요"
+        msg = "마이크를 켜는 중이에요"
         job = Task {
             let ok = await AVAudioApplication.requestRecordPermission()
             guard me == self.turn else { return }
             guard ok else { self.idle("마이크가 막혀 있어요. 아이폰 설정 → 먹놀키 → 마이크를 켠 뒤 다시 눌러 주세요."); return }
-            self.msg = "첫 문장을 보고 준비해 주세요"
+            self.msg = "곧 시작해요. 큰 글씨를 읽을 준비를 하세요."
             for n in stride(from: 3, to: 0, by: -1) {
                 self.left = n
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -235,6 +237,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
     @EnvironmentObject var store: Store
     let post: Post
     @StateObject private var r: VoiceRec
+    @ObservedObject private var said = Music.state
     @State private var ask = false
 
     init(post: Post) {
@@ -262,7 +265,7 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
                 VStack(spacing: 10) {
                     if r.step == .done {
                         HStack(spacing: 10) {
-                            Button("들어 보기") { Music.say(r.file) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            Button(said.on ? "멈추기" : "들어 보기") { Music.say(said.on ? nil : r.file) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                             Button("다시 녹음") { begin() }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                         }
                     }
@@ -278,7 +281,13 @@ private func secText(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) 
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("닫기") { if r.step == .done { ask = true } else { store.voiceOpen = false } }
+                    Button("닫기") {
+                        switch r.step {
+                        case .rec: main()   // 녹음 중이면 먼저 멈추기만
+                        case .done: ask = true
+                        default: store.voiceOpen = false
+                        }
+                    }
                 }
             }
             .alert("이 녹음을 쓰지 않고 닫을까요?", isPresented: $ask) {

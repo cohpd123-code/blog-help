@@ -3,6 +3,7 @@
 // MainActor 아님. UIKit 그리기 함수만 쓴다(그리기 대상은 UIGraphicsPushContext 로 정함).
 import UIKit
 import AVFoundation
+import Combine
 import CoreImage
 
 /// 무거운 영상 작업(초안 사진·장면 모음, 릴스 만들기, 영상 사본 줄이기)은 앱 전체에서 하나씩 (디코더·메모리가 겹쳐 꺼지지 않게, 평가V03 P0-2)
@@ -738,6 +739,8 @@ enum Reel {
 
 // ---------- 배경 음악 (웹 MUSIC·musicOf·musicPlay). 곡은 Resources/music/*.m4a (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음) ----------
 // 글마다 Post.music, 새 글은 마지막에 고른 곡 (UserDefaults "music"), 처음은 분야 기본곡
+@MainActor final class Saying: ObservableObject { @Published var on = false }
+
 @MainActor enum Music {
     static let list: [(id: String, name: String)] = [("", "없음"), ("lofi", "잔잔한 로파이"), ("acoustic", "경쾌한 기타"), ("beat", "신나는 비트"), ("piano", "따뜻한 피아노"),
                                                         ("cafe", "카페 보사노바"), ("kids", "귀여운 우쿨렐레"), ("summer", "여름 트로피컬"), ("cinema", "감성 시네마틱")]
@@ -788,15 +791,22 @@ enum Reel {
         }
     }
 
-    static var saying: Bool { said?.isPlaying == true }
+    static let state = Saying()   // 들려 주는 동안 버튼을 [멈추기]로
+    static var saying: Bool { state.on }
 
     /// 릴스 음성 재생 (배경 음악과 함께 틀 수 있다). nil 이면 끄기. 끝나면 소리 장치를 놓는다
     static func say(_ u: URL?) {
-        if let old = said { old.stop(); said = nil; rest() }
+        if let old = said {
+            old.stop()
+            said = nil
+            state.on = false
+            rest()
+        }
         guard let u = u, let pl = try? AVAudioPlayer(contentsOf: u) else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
-        pl.play()
+        guard pl.play() else { return }
         said = pl
+        state.on = true
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64((pl.duration + 0.2) * 1_000_000_000))
             if Music.said === pl { Music.say(nil) }
