@@ -308,6 +308,20 @@ extension Store {
                 posts[i].draft?.blocks[1].media = 1
             }
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); self.reelPlay() }
+            // 같은 가로 사진의 처음(전체)과 끝(다가간 뒤)을 미리보기처럼 작게 읽은 그림으로 → Documents/pan_0·1.png
+            if let d = posts[i].draft, d.blocks.count > 1, let item = posts[i].media.first {
+                let small = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 225), format: fmt).image { _ in img.draw(in: CGRect(x: 0, y: 0, width: 400, height: 225)) }
+                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                Task {
+                    let big = await Reel.fullOf(item, small.cgImage)
+                    for (k, t) in [0.1, 2.3].enumerated() {
+                        let out = UIGraphicsImageRenderer(size: CGSize(width: 720, height: 1280), format: fmt).image { _ in
+                            Reel.draw(d, scene: 1, src: small.cgImage, isVideo: false, t: t, sec: 2.4, big: big)
+                        }
+                        try? out.pngData()?.write(to: docs.appendingPathComponent("pan_\(k).png"))
+                    }
+                }
+            }
         }
         if env["SHOT_AIM"] != nil, let id = curID, let i = posts.firstIndex(where: { $0.id == id }) {
             // 주인공 따라가기 견본 (2026-12-20, 웹 s12 와 같은 그림): 가로 16:9 물속에 검은 사람이 왼쪽 25% → 첫 장면에서 가운데로 와야 함. 저장하지 않음
