@@ -63,8 +63,8 @@ enum Reel {
             if box {
                 low = boxed(g, s, i, t: t, sec: sec)
             } else {
-                let push: CGFloat = n == 1 ? 1 + 0.08 * CGFloat(min(1, now / 0.15)) : 1   // 둘째 덩어리와 함께 살짝 당긴다
-                picture(s, i, isVideo: isVideo, t: t, sec: sec, push: push, cx: cx, tone: tone)
+                let at: Double = parts.count > 1 ? cut : max(0.6, sec * 0.4)   // 전체를 보여 주다가 다가가기 시작하는 때
+                picture(s, t: t, sec: sec, at: at, cx: cx, tone: tone)
             }
         }
         if b.stop == true {   // '잠깐!' 장면: 흑백 + 어둡게
@@ -132,28 +132,27 @@ enum Reel {
         g.restoreGState()
     }
 
-    // ---------- 화면을 꽉 채우는 사진·영상 (웹 reelPic) ----------
-    private static func picture(_ src: CGImage, _ i: Int, isVideo: Bool, t: Double, sec: Double, push: CGFloat, cx: Double?, tone: [Double]?) {
+    // ---------- 사진·영상 (웹 reelPic): 전체를 먼저 보여 주고 다가간다 (사용자 2026-12-30). at = 다가가기 시작하는 때, 0.35초 ----------
+    // 가로·정사각은 흐린 배경 위에 전체 → 원본 화소의 1.3배·처음의 2.2배까지만. 세로는 꽉 찬 화면에서 12% 만
+    private static func picture(_ src: CGImage, t: Double, sec: Double, at: Double, cx: Double?, tone: [Double]?) {
         let sw = CGFloat(src.width), sh = CGFloat(src.height)
-        let k: CGFloat = min(1, max(0, CGFloat(t / max(sec, 0.001))))
-        let q: CGFloat = 1 - CGFloat(min(1, t / 0.4))
-        let punch: CGFloat = i == 0 ? 1 + 0.12 * q * q : push   // 첫 장면은 0.4초 동안 살짝 다가오며 시작
-        let odd: Bool = i % 2 == 1
-        let pan: Bool = Rules.wideOf(sw: Double(sw), sh: Double(sh))
-        let move: CGFloat = isVideo || pan || i == 0 ? 1 : (odd ? 1.06 - 0.06 * k : 1 + 0.06 * k)   // 사진은 다가가기·물러나기를 번갈아 (6%)
-        let s: CGFloat = max(W / sw, H / sh) * punch * move
+        let cover: CGFloat = max(W / sw, H / sh)
+        let fit: CGFloat = min(W / sw, H / sh)
+        let wide: Bool = Rules.wideOf(sw: Double(sw), sh: Double(sh))
+        let near: CGFloat = min(cover, min(1.3 * W / 1080, fit * 2.2))
+        let from: CGFloat = wide ? fit : cover
+        let to: CGFloat = wide ? max(fit, near) : cover * 1.12
+        let r: CGFloat = 1 - CGFloat(min(1, max(0, (t - at) / 0.35)))
+        let e: CGFloat = 1 - r * r * r
+        let slow: CGFloat = 1 + 0.03 * CGFloat(t / max(sec, 0.001))
+        let s: CGFloat = (from + (to - from) * e) * slow
         let dw: CGFloat = sw * s, dh: CGFloat = sh * s
-        var x: CGFloat = (W - dw) / 2, y: CGFloat = (H - dh) / 2
-        if let c = cx {   // 주인공(사람·물고기)을 화면 가운데에: 영상은 따라가고, 사진은 화면 폭 6%만 천천히 흐른다
-            let way: CGFloat = odd ? -1 : 1
-            let drift: CGFloat = isVideo ? 0 : way * (k - 0.5) * 0.06 * W
-            x = min(0, max(W - dw, W / 2 - CGFloat(c) * dw + drift))
-        } else if pan && !isVideo {   // 주인공이 없는 가로 사진(풍경)만 끝에서 끝까지 훑는다 (처음·끝은 천천히, 장면마다 방향 번갈아)
-            let e: CGFloat = k * k * (3 - 2 * k)
-            let p: CGFloat = odd ? 1 - e : e
-            x = -(dw - W) * p
-            y = -(dh - H) * p
-        }
+        let aim = CGFloat(cx ?? 0.5)   // 주인공(사람·음식) 쪽으로
+        let c: CGFloat = wide ? 0.5 + (aim - 0.5) * e : aim
+        let x: CGFloat = min(0, max(W - dw, W / 2 - c * dw))
+        let up: CGFloat = H * (0.42 + 0.08 * e) - dh / 2   // 전체를 보여 줄 때는 조금 위로 (아래 자막이 덜 가리게)
+        let y: CGFloat = dh < H ? min(up, H - dh) : (H - dh) / 2
+        if dh < H - 1 { blurBg(src, 0.3) }
         UIImage(cgImage: src).draw(in: CGRect(x: x, y: y, width: dw, height: dh))
         toneOn(tone)   // 글자를 얹기 전에
     }

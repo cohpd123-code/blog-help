@@ -958,7 +958,7 @@ check(String(decoding: vb, as: UTF8.self).contains("첫째") && !String(decoding
 var vOld = vp
 vOld.updated -= 1
 same((try? Backup.merge(vb, into: [vOld]))?.changed.first?.voiceMade, vp.voiceMade, "음성: 백업을 불러와도 이 기기 소리는 지킨다")
-check(Rules.sayLong(String(repeating: "가", count: 15), 2) && !Rules.sayLong(String(repeating: "가 ", count: 13), 2), "실패: 2초 장면은 13자까지")
+check(Rules.sayLong(String(repeating: "가", count: 21), 2) && !Rules.sayLong(String(repeating: "가 ", count: 20), 2), "실패: 2초 장면은 20자까지")
 same(Rules.sayClean("  하나 \n 둘  "), "하나 둘", "음성: 문장 다듬기")
 // 말하는 구간: 1~2초와 2.5~3초(0.5초 쉼)는 하나로, 5~6초는 따로. 작은 소리는 키운다
 var vx = [Float](repeating: 0, count: 8000 * 8)

@@ -55,17 +55,18 @@ enum VoiceSound {
     /// 장면마다 읽어 영상 길이만큼의 파일 하나로. 앞 문장이 길면 다음 문장을 민다(겹치지 않게). 한국어 음성이 없거나 못 읽으면 nil, long = 끝까지 못 읽고 잘림
     static func phone(_ say: [String?], secs: [Double], who: String) async -> (url: URL, long: Bool)? {
         guard let voice = korean(who) else { return nil }
-        let pitch: Float = who == "m" && voice.gender != .male ? 0.75 : 1   // 남성 음성을 안 받아 둔 폰이면 낮은 목소리로
+        let pitch: Float = who == "m" && voice.gender != .male ? 0.8 : 1.1   // 남성 음성을 안 받아 둔 폰이면 낮은 목소리로
+        let usual = AVSpeechUtteranceDefaultSpeechRate + 0.04   // 처음부터 조금 빠르게 (사용자 2026-12-30)
         let on = say.indices.filter { !(say[$0] ?? "").isEmpty && $0 < secs.count }
         let total = secs.reduce(0, +)
         var out: [Float] = [], rate = 0.0, end = 0.0
         for (n, i) in on.enumerated() {
             let t = say[i] ?? "", at = Rules.voiceStart(secs, i, after: end)
             let room = (n + 1 < on.count ? secs[..<on[n + 1]].reduce(0, +) + 0.12 : total) - at - 0.05
-            guard var s = await Speaker().say(t, voice: voice, rate: AVSpeechUtteranceDefaultSpeechRate, pitch: pitch) else { return nil }
+            guard var s = await Speaker().say(t, voice: voice, rate: usual, pitch: pitch) else { return nil }
             let long = Double(s.x.count) / s.rate / max(0.1, room)
             if long > 1 {   // ponytail: 빠르기 값은 배속과 정확히 비례하지 않음. 0.5 → 0.6 이 약 1.25배
-                let fast = AVSpeechUtteranceDefaultSpeechRate + Float(min(0.25, long - 1)) * 0.4
+                let fast = min(0.62, usual + Float(min(0.25, long - 1)) * 0.4)
                 if let q = await Speaker().say(t, voice: voice, rate: fast, pitch: pitch) { s = q }
             }
             if rate == 0 { rate = s.rate; out = [Float](repeating: 0, count: Int(total * rate)) }

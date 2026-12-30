@@ -71,7 +71,7 @@ extension Rules {
 
     /// 이보다 길면 장면 안에 다 못 읽는다 (서버 voice_max·웹 sayMax 와 같게)
     static func sayLong(_ t: String, _ sec: Double) -> Bool {
-        Double(t.filter { !$0.isWhitespace }.count) > max(4, ((sec - 0.2) * 6).rounded(.down) * 1.35)
+        Double(t.filter { !$0.isWhitespace }.count) > max(5, (sec * 7.8).rounded(.down)) * 1.35
     }
 
     /// 고친 문장: 줄바꿈·겹친 빈칸은 하나로, 120자까지
