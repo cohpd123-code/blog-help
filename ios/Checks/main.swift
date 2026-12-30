@@ -968,7 +968,7 @@ var vx = [Float](repeating: 0, count: 8000 * 8)
 for (a, b) in [(1.0, 2.0), (2.5, 3.0), (5.0, 6.0)] { for k in Int(a * 8000)..<Int(b * 8000) { vx[k] = 0.03 * sin(Float(k) * 0.7) } }
 let vt = Rules.voiceTalk(vx, rate: 8000)
 same(vt.seg.map { $0.map { ($0 * 100).rounded() / 100 } }, [[1, 3], [5, 6]], "음성: 말하는 구간")
-check(abs(vt.gain - 7.07) < 0.1, "실패: 작게 녹음된 소리는 키워야 해요 (\(vt.gain))")
+check(vt.gain == 8, "실패: 작게 녹음된 소리는 키워야 해요 (\(vt.gain))")
 same(Rules.voiceTalk([Float](repeating: 0, count: 8000), rate: 8000), Rules.Talk(seg: [], gain: 1), "음성: 조용하면 말 없음")
 same([0, 1, 2, 3.05, 3.8, 4.9, 6.05].map { (Rules.duckAt(vt.seg, $0) * 100).rounded() / 100 }, [1, 0.22, 0.22, 0.22, 1, 0.74, 0.22], "음성: 말할 때만 음악이 작아짐")
 same(Rules.voiceStart([2, 3, 2], 1, after: 0), 2.12, "음성: 장면 시작 0.12초 뒤")
