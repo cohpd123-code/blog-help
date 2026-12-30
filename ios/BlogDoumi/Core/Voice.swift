@@ -100,7 +100,7 @@ extension Rules {
             let t = Double(k) / 20
             if let l = seg.last, t - l[1] < 0.8 { seg[seg.count - 1][1] = t + 0.05 } else { seg.append([t, t + 0.05]) }
         }
-        return Talk(seg: seg, gain: n == 0 ? 1 : min(8, max(0.5, 0.15 / (sum / n).squareRoot())))
+        return Talk(seg: seg, gain: n == 0 ? 1 : min(8, max(0.5, 0.18 / (sum / n).squareRoot())))
     }
 
     static let DUCK = 0.22

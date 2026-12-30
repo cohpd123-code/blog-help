@@ -21,12 +21,22 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
     let post: Post
     let draft: Draft
 
+    /// 아직 [맞아요]를 누르지 않은 메뉴판 가격 줄
+    private var unread: String? {
+        guard draft.isReels, let r = draft.cardRead, !r.isEmpty, r != post.cardOk else { return nil }
+        return r
+    }
+
     var body: some View {
         let ig: Bool = Rules.isReels(post)
         if draft.isReels != ig {
             NoteCard(icon: "arrow.triangle.2.circlepath",
                      text: "올릴 곳을 \(ig ? "인스타" : "블로그")로 바꾸셨어요. 지금 초안은 \(draft.isReels ? "인스타 릴스예요" : "블로그 글이에요").",
                      button: ig ? "릴스로 다시 만들기" : "블로그 글로 다시 만들기") { store.redraft() }
+        }
+        if let won = unread {   // 웹 readBox: 메뉴판에서 읽은 가격은 올리기 전에 눈으로. [맞아요]를 누르면 표가 바뀔 때까지 숨긴다
+            NoteCard(icon: "wonsign.circle", text: "메뉴판 사진에서 읽은 가격이에요. 사진과 같은지 봐 주세요: \(won)", button: "맞아요",
+                     other: ("고치기", { store.prefill("마지막 표 가격을 ") })) { store.edit(post.id) { $0.cardOk = won } }
         }
         if post.mediaChanged {
             if draft.isReels {
@@ -38,10 +48,10 @@ func kindOf(_ d: Draft, _ b: Block) -> String {
         } else if let was = post.draftFeel, Rules.feeling(post) != was {   // 웹 feelBox (사진도 바뀌었으면 위 안내 하나만)
             NoteCard(icon: "text.bubble", text: "질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.",
                      button: "바뀐 내용 반영하기") { store.feelFix() }
-        } else if draft.isReels, (draft.card ?? []).allSatisfy({ ["위치", "이름", "제품", "이런 분께"].contains($0.first ?? "") }),
+        } else if draft.isReels, unread == nil, (draft.card ?? []).count < 4,
                   Rules.answers(post).count < Rules.questions(post).count {
-            // 웹 cardBox: 끝 카드가 위치·이름뿐이면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스)
-            NoteCard(icon: "rectangle.and.text.magnifyingglass", text: "끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.",
+            // 웹 cardBox: 끝 표가 4줄이 안 되면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스). 가격 확인 안내가 있으면 그것만
+            NoteCard(icon: "rectangle.and.text.magnifyingglass", text: "주차·쉬는 시간·가격을 질문에 적고 다시 만들면 마지막 표에 들어가요.",
                      button: "질문에 답하러 가기") { store.goQa() }
         }
     }

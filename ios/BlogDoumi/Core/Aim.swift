@@ -39,7 +39,7 @@ enum Aim {
         let b: Double = min(at(lo, 0.02), 46) * 0.7
         let w: Double = 255 - (255 - max(at(hi, 0.99), 185)) * 0.7
         let g: Double = min(video ? 1.25 : 1.35, 255 / (w - b))
-        return g >= 1.03 ? [b, g] : nil
+        return g >= 1.08 ? [b, g] : nil
     }
 
     /// 화면 폭(원본의 frac)만한 창 중 가장 튀는 곳의 무게중심 0~1. 고르게 퍼진 풍경이면 nil

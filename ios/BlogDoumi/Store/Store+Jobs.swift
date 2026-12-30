@@ -166,7 +166,7 @@ extension Store {
         d.pin = "태백 황지동"
         d.badge = ["1인분", "9,000원"]
         d.tease = "끝에 가격표 한 장 정리!"
-        d.cardName = "태백 견본닭갈비"; d.cardFoot = "2026년 12월 방문 기준 · @mukno_test"; d.cardSec = 4.5; d.cardRead = true
+        d.cardName = "태백 견본닭갈비"; d.cardFoot = "2026년 12월 방문 기준 · @mukno_test"; d.cardSec = 4.5; d.cardRead = "공기밥 1,000원"
         d.cardHead = "태백 가기 전에 저장"; d.cardShare = "같이 갈 사람에게 보내기"
         d.card = [["가격", "물닭갈비 9,000원"], ["사리", "우동·라면·쫄면 각 3,000원, 볶음밥 3,000원"], ["주차", "가게 앞 5대"], ["휴무", "매주 화요일"]]
         posts[at].draft = d

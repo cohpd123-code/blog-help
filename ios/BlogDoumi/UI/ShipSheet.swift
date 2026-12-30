@@ -334,7 +334,7 @@ private struct ShipWarnLines: View {
             if let v = store.reelProgress {
                 let f: Double = min(max(v, 0), 1)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: store.voiceBusy != nil ? "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초" : "영상 만드는 중 \(Int((f * 100).rounded(.down)))%")
+                    Text(verbatim: store.voiceBusy != nil ? "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초, 길면 3분" : "영상 만드는 중 \(Int((f * 100).rounded(.down)))%")
                         .font(.subheadline.weight(.bold)).monospacedDigit()
                     ProgressView(value: f)
                 }

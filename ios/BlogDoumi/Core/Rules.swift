@@ -274,16 +274,16 @@ enum Rules {
         return min(8, max(1, s == 0 || !s.isFinite ? 2.8 : s))
     }
 
-    /// 9자가 넘는 자막은 띄어쓰기에서 두 덩어리로 나눠 차례로. 색 낱말(hi)이 뒤에 있으면 그 앞에서 끊고, '잠깐!' 은 따로 (웹 beatsOf)
+    /// 9자가 넘는 자막은 띄어쓰기에서 두 덩어리로 나눠 차례로, 8~9자는 색 낱말이 뒤에 있을 때만. 색 낱말(hi)이 뒤에 있으면 그 앞에서 끊고, '잠깐!' 은 따로 (웹 beatsOf)
     static func beatsOf(_ txt: String, _ sec: Double, _ hi: String?) -> [String] {
         let w: [String] = txt.split(separator: " ").map { String($0) }
         func len(_ a: ArraySlice<String>) -> Int { a.reduce(0) { (n: Int, s: String) -> Int in n + s.utf16.count } }
         let wait: Bool = w.first == "잠깐!"
-        if sec < 1.5 || w.count < 2 || (len(w[...]) <= 9 && !wait) { return [txt] }
+        let head: String = (hi ?? "").components(separatedBy: " ")[0]
+        let at: Int = head.isEmpty ? -1 : (w.firstIndex { $0.hasPrefix(head) } ?? -1)
+        if sec < 1.5 || w.count < 2 || (!wait && len(w[...]) <= (at > 0 ? 7 : 9)) { return [txt] }
         var k = 1
         if !wait {
-            let head: String = (hi ?? "").components(separatedBy: " ")[0]
-            let at: Int = head.isEmpty ? -1 : (w.firstIndex { $0.hasPrefix(head) } ?? -1)
             if at > 0 && len(w[..<at]) <= 9 {
                 k = at
             } else {
@@ -305,7 +305,8 @@ enum Rules {
 
     /// 자막에서 색을 넣을 조각: 서버가 고른 낱말(hi), 이 줄에 없으면 숫자 (웹 hiParts)
     static func hiParts(_ l: String, _ hi: String?) -> [(String, Bool)] {
-        guard let hi = hi, !hi.isEmpty, let r = l.range(of: hi) else { return numParts(l) }
+        guard let hi = hi, !hi.isEmpty else { return numParts(l) }
+        guard let r = l.range(of: hi) else { return [(l, false)] }
         let all: [(String, Bool)] = [(String(l[..<r.lowerBound]), false), (hi, true), (String(l[r.upperBound...]), false)]
         return all.filter { !$0.0.isEmpty }
     }
@@ -318,7 +319,6 @@ enum Rules {
         return b.stop == true ? "thud" : (b.step ?? "").isEmpty ? "whoosh" : "pop"
     }
 
-    static let SLOW = 0.7       // 마지막 영상 컷 재생 빠르기 (웹 SLOW, 여운)
     /// 달별 숫자 보낼 칸 (평가V03 P0-4, 안드로이드 Sync.monthlyDiff 와 같게): base(마지막으로 맞춘 서버 값)와 다른 칸만, 지운 칸은 "" 로.
     /// base 가 없으면(4.7 이전에서 올라왔거나 처음 로그인) 다른 기기 값을 덮지 않게 서버에 비어 있는 칸만 채운다
     static func monthlyDiff(_ mine: [String: Any], base: [String: Any]?, server: [String: Any]) -> [String: [String: String]] {

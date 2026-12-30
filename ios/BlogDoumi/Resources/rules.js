@@ -321,7 +321,7 @@ function toneOf(px, video) {
   for (let i = 0; i < n * 4; i += 4) { lo[(px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8]++; hi[Math.max(px[i], px[i + 1], px[i + 2])]++; }
   const at = (h, q) => { let s = 0; for (let v = 0; v < 256; v++) { s += h[v]; if (s >= q * n) return v; } return 255; };
   const b = Math.min(at(lo, .02), 46) * .7, w = 255 - (255 - Math.max(at(hi, .99), 185)) * .7, g = Math.min(video ? 1.25 : 1.35, 255 / (w - b));
-  return n && g >= 1.03 ? [b, g] : null;
+  return n && g >= 1.08 ? [b, g] : null;
 }
 
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------

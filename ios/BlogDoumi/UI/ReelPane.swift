@@ -149,7 +149,7 @@ private struct InReelCard: View {
                 Text(verbatim: "📍 위치 칩 (둘째 장면): \(pin)").font(.body).fixedSize(horizontal: false, vertical: true)
             }
             if draft.hasCard {
-                Text(verbatim: "마지막 카드 (\(sec2(Rules.cardSec(draft)))초): 「\((draft.cardHead ?? "").isEmpty ? "가기 전에 저장해 두세요" : draft.cardHead!)」"
+                Text(verbatim: "마지막 표 (\(sec2(Rules.cardSec(draft)))초): 「\((draft.cardHead ?? "").isEmpty ? "가기 전에 저장해 두세요" : draft.cardHead!)」"
                      + (draft.card ?? []).map { (r: [String]) -> String in " · " + r.prefix(2).joined(separator: " ") }.joined()
                      + ((draft.cardShare ?? "").isEmpty ? "" : " · 「\(draft.cardShare!)」"))
                     .font(.body).fixedSize(horizontal: false, vertical: true)
@@ -159,12 +159,6 @@ private struct InReelCard: View {
             }
             if let t = draft.tease, !t.isEmpty {
                 Text(verbatim: "예고 (셋째 장면): \(t)").font(.body).fixedSize(horizontal: false, vertical: true)
-            }
-            if draft.cardRead == true {
-                Text("메뉴판 사진에서 읽은 가격이 있어요. 올리기 전에 숫자가 맞는지 봐 주세요")
-                    .font(.body).foregroundStyle(Theme.markInk).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.mark))
             }
         }
         .padding(16)

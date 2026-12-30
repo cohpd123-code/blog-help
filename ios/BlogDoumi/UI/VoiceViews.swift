@@ -30,7 +30,7 @@ import AVFoundation
                         SayRow(i: i, spot: x, value: say[i]).id("\(i)|\(x.k)").disabled(busy)
                     }
                 } else {
-                    hint(who == "me" ? "읽을 문장을 써 드려요. 바로 녹음하면 자막을 읽으면 돼요." : "장면마다 읽을 문장을 쓰고 바로 들려 드려요. 문장은 고칠 수 있어요.")
+                    hint(who == "me" ? "읽을 문장을 써 드려요. 바로 녹음하면 자막을 읽으면 돼요." : "장면마다 읽을 문장을 쓰고 바로 들려 드려요. 문장은 고칠 수 있어요. 자막을 다 고친 뒤 마지막에 만드세요.")
                 }
                 acts(who, say, busy)
             }
@@ -47,7 +47,7 @@ import AVFoundation
         if busy {
             HStack(spacing: 8) {
                 ProgressView()
-                hint(who == "me" ? "읽을 문장을 쓰는 중이에요 · 보통 10초쯤" : "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초")
+                hint(who == "me" ? "읽을 문장을 쓰는 중이에요 · 보통 10초쯤" : "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초, 길면 3분")
             }
         } else {
             Flow(spacing: 8) {
@@ -87,7 +87,7 @@ import AVFoundation
     @FocusState private var on: Bool
 
     var body: some View {
-        let name = spot.k.hasPrefix("card|") ? "끝 카드" : "장면 \(i + 1)"
+        let name = spot.k.hasPrefix("card|") ? "마지막 표" : "장면 \(i + 1)"
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(verbatim: name).font(.caption.weight(.semibold))

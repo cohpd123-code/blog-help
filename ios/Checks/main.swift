@@ -217,7 +217,8 @@ same(Rules.beatsOf("태백에만 있는 물닭갈비", 2.4, "물닭갈비"), ["�
 same(Rules.beatsOf("사리 추가 각 3,000원", 2.4, "3,000원"), ["사리 추가", "각 3,000원"], "실패: beatsOf '각 3,000원' 붙이기")
 same(Rules.beatsOf("잠깐! 볶음밥 남았어요", 2, nil), ["잠깐!", "볶음밥 남았어요"], "실패: beatsOf 잠깐! 은 따로")
 same(Rules.beatsOf("채소부터 듬뿍", 2.4, "듬뿍"), ["채소부터 듬뿍"], "실패: beatsOf 짧으면 한 조각")
-same(Rules.beatsOf("마무리는 볶음밥이죠", 2.4, "볶음밥"), ["마무리는 볶음밥이죠"], "실패: beatsOf 9자까지는 한 조각")
+same(Rules.beatsOf("마무리는 볶음밥이죠", 2.4, "볶음밥"), ["마무리는", "볶음밥이죠"], "실패: beatsOf 8~9자는 색 낱말이 뒤에 있으면 두 조각")
+same(Rules.beatsOf("마무리는 볶음밥이죠", 2.4, nil), ["마무리는 볶음밥이죠"], "실패: beatsOf 9자까지는 한 조각")
 same(Rules.beatsOf("마무리는 꼭 볶음밥이죠", 2.4, "볶음밥"), ["마무리는 꼭", "볶음밥이죠"], "실패: beatsOf 10자부터 두 조각")
 check(abs(Rules.beatCut(["태백에만 있는", "물닭갈비"], "태백에만 있는 물닭갈비", 2.4) - 1.44) < 0.001, "실패: beatCut 60% 까지만")
 check(abs(Rules.beatCut(["사리 추가", "각 3,000원"], "사리 추가 각 3,000원", 2.4) - 0.8727) < 0.001, "실패: beatCut 글자 수 비율")
@@ -226,16 +227,18 @@ same(Rules.beatsOf("태백에만 있는 물닭갈비", 1.4, "물닭갈비").coun
 same(Rules.beatsOf("국물이 자작해서 밥이랑 좋아요", 2, nil), ["국물이 자작해서", "밥이랑 좋아요"], "실패: beatsOf 색 낱말이 없으면 비슷한 길이로")
 func hiText(_ l: String, _ hi: String?) -> [String] { Rules.hiParts(l, hi).map { (p: (String, Bool)) -> String in "\(p.0)|\(p.1)" } }
 same(hiText("각 3,000원 추가", "3,000원"), ["각 |false", "3,000원|true", " 추가|false"], "실패: hiParts 색 낱말")
-same(hiText("맵기 3단계", "볶음밥"), ["맵기 |false", "3단계|true"], "실패: hiParts 이 줄에 없는 낱말이면 숫자")
+same(hiText("맵기 3단계", "볶음밥"), ["맵기 3단계|false"], "실패: hiParts 색 낱말이 다른 줄에 있으면 숫자도 안 칠함")
+same(hiText("맵기 3단계", nil), ["맵기 |false", "3단계|true"], "실패: hiParts 색 낱말이 없으면 숫자")
 var v3 = Draft(kind: "reels", title: "t", blocks: [plainB, plainB, Block(media: 1, text: "b", hi: "b", step: "채소"), Block(media: 1, text: "c", stop: true)], card: [["가격", "9,000원"]])
-v3.cardName = "태백 닭갈비"; v3.cardFoot = "2026년 12월 방문 기준"; v3.cardSec = 4.5; v3.tease = "끝에 한 장 정리!"; v3.badge = ["1인분", "9,000원"]; v3.cardRead = true
+v3.cardName = "태백 닭갈비"; v3.cardFoot = "2026년 12월 방문 기준"; v3.cardSec = 4.5; v3.tease = "끝에 한 장 정리!"; v3.badge = ["1인분", "9,000원"]; v3.cardRead = "공기밥 1,000원"
 let fxWant: [String] = ["", "whoosh", "pop", "thud", "ding"]
 for (i, want) in fxWant.enumerated() { same(Rules.fxOf(v3, i), want, "실패: fxOf 효과음 이름 \(i)") }
 same(Rules.secs(v3), 13, "실패: secs 에 cardSec 4.5초 (12.5 → 13)")
 let v3back: Draft? = (try? JSONEncoder().encode(v3)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
 same(v3back, v3, "실패: V03 새 칸 저장·읽기")
 var v3p = Post(id: "v3", created: 0, updated: 0)
-v3p.draft = v3
+v3p.draft = v3; v3p.cardOk = "공기밥 1,000원"
+same((try? JSONEncoder().encode(v3p)).flatMap { try? JSONDecoder().decode(Post.self, from: $0) }?.cardOk, "공기밥 1,000원", "실패: cardOk 저장·읽기")
 let v3s = RulesJS.raw("syncData", [v3p]) ?? ""
 check(["cardName", "cardFoot", "cardSec", "tease", "badge", "cardRead", "\"hi\"", "\"step\"", "\"stop\""].allSatisfy { v3s.contains($0) }, "실패: 동기화에서 V03 새 칸이 빠졌어요")
 let v3old = encoded(Draft(title: "예전"))

@@ -128,7 +128,7 @@ struct Draft: Codable, Equatable {
     var cardSec: Double?      // 끝 카드 길이 초 (Rules.cardSec 로 읽을 것)
     var tease: String?        // 셋째 장면 예고 칩
     var badge: [String]?      // 첫 장면 가격 스티커 [작은 글, 가격]
-    var cardRead: Bool?       // 메뉴판 사진에서 읽은 가격이 카드에 있음 → 초안 화면에서 확인 안내
+    var cardRead: String?     // 메뉴판 사진에서 읽어 확인이 필요한 가격 줄 ('공기밥 1,000원')
     /// 끝 카드를 그릴지 (웹 hasCard): 줄이 있거나 보내기 권유가 있으면
     var hasCard: Bool { !(card ?? []).isEmpty || !(cardShare ?? "").isEmpty }
     var hooks: [String]?      // 릴스 첫 장면 훅 후보 (R-01). 고르면 첫 블록 text 가 된다
@@ -167,6 +167,7 @@ struct Post: Codable, Equatable, Identifiable {
     var stats: Stats?         // 조회수 등 성과 (G-01·R-04, 웹 p.stats)
     var after: [String: Bool]?   // 게시 뒤 할 일 체크 (R-05, 웹 p.after: label = 유료 파트너십 레이블)
     var igPosted: String?     // 인스타에 올린 미디어 id (성과 불러오기용, 웹 p.igPosted)
+    var cardOk: String?       // [맞아요]를 누른 메뉴판 가격 줄 (웹 p.cardOk). 초안의 cardRead 와 같으면 안내를 숨긴다
     var draftFeel: String?    // 이 초안이 본 질문 답·느낀 점 (웹 p.draftFeel). 지금 feeling 과 다르면 초안 위 [바뀐 내용 반영하기]
     var music: String?        // 릴스 배경 음악 id (웹 p.music, '' = 없음, 키 없음 = 마지막에 고른 곡)
     var voice: VoicePick?     // 릴스 음성 고르기·읽을 문장 (웹 p.voice, 키 없음 = 없음)
@@ -183,7 +184,7 @@ struct Post: Codable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, created, updated, media, info, draft, prevDraft, undone, warns, job, error, url, doneAt
         case copied, copiedText, savedPhotos, titleCopied, dirty, mediaChanged, openFields, piece
-        case attached, stats, after, igPosted, music, draftFeel, igJob, trashed, labelOk, voice
+        case attached, stats, after, igPosted, music, draftFeel, cardOk, igJob, trashed, labelOk, voice
         case voiceMade = "_voice"
         case syncRev, syncDirty, syncSig
     }
@@ -398,7 +399,7 @@ extension Draft {
         cardSec = c.soft(Double.self, .cardSec)
         tease = c.soft(String.self, .tease)
         badge = c.soft([String].self, .badge)
-        cardRead = c.soft(Bool.self, .cardRead)
+        cardRead = c.soft(String.self, .cardRead)
         best = c.softInt(.best)
         hooks = c.soft([String].self, .hooks)
         hashtags = c.soft([String].self, .hashtags) ?? []
@@ -478,6 +479,7 @@ extension Post {
         igPosted = c.soft(String.self, .igPosted)
         music = c.soft(String.self, .music)
         draftFeel = c.soft(String.self, .draftFeel)
+        cardOk = c.soft(String.self, .cardOk)
         voice = c.soft(VoicePick.self, .voice)
         voiceMade = c.soft([String: VoiceMade].self, .voiceMade)
         igJob = c.soft(IgJob.self, .igJob)
@@ -519,6 +521,7 @@ extension Post {
         try c.encodeIfPresent(igPosted, forKey: .igPosted)
         try c.encodeIfPresent(music, forKey: .music)
         try c.encodeIfPresent(draftFeel, forKey: .draftFeel)
+        try c.encodeIfPresent(cardOk, forKey: .cardOk)
         try c.encodeIfPresent(voice, forKey: .voice)
         try c.encodeIfPresent(voiceMade, forKey: .voiceMade)
         try c.encodeIfPresent(igJob, forKey: .igJob)
