@@ -94,7 +94,7 @@ enum Reel {
             stepChip(no, step, t: t)
         }
         let over: CGFloat = box ? H * 0.165 : roof - 22 * u   // 칩은 자막 위 (액자 장면은 액자 위)
-        if i == 1, let pin = d.pin, !pin.isEmpty { chip(g, pin, y: over, bg: ink, fg: .white, a: CGFloat(t / 0.2)) }
+        if i == 1, !(box && !step.isEmpty), let pin = d.pin, !pin.isEmpty { chip(g, pin, y: over, bg: ink, fg: .white, a: CGFloat(t / 0.2)) }
         if i == 2, b.stop != true, !(box && !step.isEmpty), let tease = d.tease, !tease.isEmpty {
             chip(g, tease, y: over, bg: lime, fg: ink, a: CGFloat((t - 0.3) / 0.2))
         }
