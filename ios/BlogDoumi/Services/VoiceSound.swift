@@ -41,7 +41,11 @@ enum VoiceSound {
         guard !s.x.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         let t = Rules.voiceTalk(s.x, rate: s.rate), g = Float(t.gain)
         let out = Disk.tempURL("voice.caf")
-        try write(s.x.map { max(-1, min(1, $0 * g)) }, rate: s.rate, to: out)
+        // 말+음악+효과음을 더할 때 넘쳐 찌그러지지 않게: 큰 곳은 둥글게 누르고 음악 자리를 남긴다 (릴스회의_V05 4차)
+        try write(s.x.map { v in
+            let a = abs(v * g), y = a <= 0.8 ? a : 0.8 + 0.19 * tanhf((a - 0.8) / 0.19)
+            return (v < 0 ? -y : y) * 0.8
+        }, rate: s.rate, to: out)
         return (out, t.seg)
     }
 
