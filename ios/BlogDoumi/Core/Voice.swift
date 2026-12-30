@@ -39,7 +39,7 @@ extension Rules {
         }
         if d.hasCard {
             let h = d.cardHead ?? ""
-            out.append(VoiceSpot(k: "card|\(h)", sec: CARD_SEC, t: h.isEmpty ? "가기 전에 저장해 두세요" : h))
+            out.append(VoiceSpot(k: "card|\(h)", sec: cardSec(d), t: h.isEmpty ? "가기 전에 저장해 두세요" : h))
         }
         return out
     }

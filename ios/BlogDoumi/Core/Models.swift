@@ -95,11 +95,14 @@ struct Block: Codable, Equatable {
     var sec: Double?          // 릴스만, 없으면 2 로 봄
     var cap: String?          // 블로그 사진 설명 (사진 있는 블록만, 없으면 키를 쓰지 않음)
     var start: Double?        // 릴스 영상 장면을 몇 초부터 쓸지 (R-03, 0 이면 키 없음)
-    var whole: Bool?          // 릴스 메뉴판처럼 글씨를 끝까지 보여야 하는 장면 → 꽉 채워 훑기 (서버가 true 일 때만 키를 씀)
+    var whole: Bool?          // 릴스 메뉴판처럼 전체를 보여야 하는 사진 → 액자 (서버가 true 일 때만 키를 씀)
     var x: Double?            // 릴스: AI 가 본 그 장면 주인공 가로 위치 0~1 (화면이 그 ±0.08 안에서 따라감, 2026-12-20)
+    var hi: String?           // 릴스: 자막에서 색을 넣을 낱말 (서버 dress, 2026-12-30)
+    var step: String?         // 릴스: 위 가운데 순서 번호 옆 이름 ('채소')
+    var stop: Bool?           // 릴스: 흑백 '잠깐!' 장면
     var extra: [String: JSONAny] = [:]   // 모르는 칸 (그대로 다시 씀)
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case media, text, sec, cap, start, whole, x }
+    enum CodingKeys: String, CodingKey, CaseIterable { case media, text, sec, cap, start, whole, x, hi, step, stop }
 }
 
 struct Draft: Codable, Equatable {
@@ -118,7 +121,14 @@ struct Draft: Codable, Equatable {
     var card: [[String]]?     // 릴스 마지막 정보 카드 [이름, 값] 줄
     var best: Int?            // 릴스 대표 사진 번호 (서버 AI, 인스타 표지 자리)
     var cardHead: String?     // 정보 카드 머리말 (서버 card_head: 글 종류·분야로 권유 하나, 없으면 예전 문구)
-    var cardShare: String?    // 끝 카드 아래 흰 알약 = 보내기 권유 (서버 card_share, 2026-12-20 회의)
+    var cardShare: String?    // 끝 카드 둘째 알약 = 보내기 권유 (서버 card_share, 2026-12-20 회의)
+    // 화면 모양 V03 (서버 card_more·badge_of, 2026-12-30). 예전 초안에는 없음
+    var cardName: String?     // 끝 카드 머리의 가게 이름 (없으면 title)
+    var cardFoot: String?     // 끝 카드 바닥글: 방문 기준·내 계정
+    var cardSec: Double?      // 끝 카드 길이 초 (Rules.cardSec 로 읽을 것)
+    var tease: String?        // 셋째 장면 예고 칩
+    var badge: [String]?      // 첫 장면 가격 스티커 [작은 글, 가격]
+    var cardRead: Bool?       // 메뉴판 사진에서 읽은 가격이 카드에 있음 → 초안 화면에서 확인 안내
     /// 끝 카드를 그릴지 (웹 hasCard): 줄이 있거나 보내기 권유가 있으면
     var hasCard: Bool { !(card ?? []).isEmpty || !(cardShare ?? "").isEmpty }
     var hooks: [String]?      // 릴스 첫 장면 훅 후보 (R-01). 고르면 첫 블록 text 가 된다
@@ -131,7 +141,7 @@ struct Draft: Codable, Equatable {
     var isReels: Bool { kind == "reels" }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, cardShare, best, hooks, hashtags, media, made, revision, auto
+        case kind, title, notice, ad, blocks, caption, account, link, place, map, mapName, pin, card, cardHead, cardShare, cardName, cardFoot, cardSec, tease, badge, cardRead, best, hooks, hashtags, media, made, revision, auto
     }
 }
 
@@ -338,6 +348,9 @@ extension Block {
         start = c.soft(Double.self, .start)
         whole = c.soft(Bool.self, .whole)
         x = c.soft(Double.self, .x)
+        hi = c.soft(String.self, .hi)
+        step = c.soft(String.self, .step)
+        stop = c.soft(Bool.self, .stop)
         extra = unknownKeys(decoder, CodingKeys.self)
     }
 
@@ -354,6 +367,9 @@ extension Block {
         try c.encodeIfPresent(start, forKey: .start)
         try c.encodeIfPresent(whole, forKey: .whole)
         try c.encodeIfPresent(x, forKey: .x)
+        try c.encodeIfPresent(hi, forKey: .hi)
+        try c.encodeIfPresent(step, forKey: .step)
+        try c.encodeIfPresent(stop, forKey: .stop)
         try writeUnknown(extra, encoder)
     }
 }
@@ -377,6 +393,12 @@ extension Draft {
         card = c.soft([[String]].self, .card)
         cardHead = c.soft(String.self, .cardHead)
         cardShare = c.soft(String.self, .cardShare)
+        cardName = c.soft(String.self, .cardName)
+        cardFoot = c.soft(String.self, .cardFoot)
+        cardSec = c.soft(Double.self, .cardSec)
+        tease = c.soft(String.self, .tease)
+        badge = c.soft([String].self, .badge)
+        cardRead = c.soft(Bool.self, .cardRead)
         best = c.softInt(.best)
         hooks = c.soft([String].self, .hooks)
         hashtags = c.soft([String].self, .hashtags) ?? []
@@ -405,6 +427,12 @@ extension Draft {
         try c.encodeIfPresent(card, forKey: .card)
         try c.encodeIfPresent(cardHead, forKey: .cardHead)
         try c.encodeIfPresent(cardShare, forKey: .cardShare)
+        try c.encodeIfPresent(cardName, forKey: .cardName)
+        try c.encodeIfPresent(cardFoot, forKey: .cardFoot)
+        try c.encodeIfPresent(cardSec, forKey: .cardSec)
+        try c.encodeIfPresent(tease, forKey: .tease)
+        try c.encodeIfPresent(badge, forKey: .badge)
+        try c.encodeIfPresent(cardRead, forKey: .cardRead)
         try c.encodeIfPresent(best, forKey: .best)
         try c.encodeIfPresent(hooks, forKey: .hooks)
         try c.encode(hashtags, forKey: .hashtags)

@@ -532,7 +532,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         playKey += 1
         if let p = cur, let d = p.draft {   // 고른 배경 음악을 미리보기 동안 반복 재생, 끝나면 끔 (웹 reelPlay → musicPlay)
             var total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-            if d.hasCard { total += Rules.CARD_SEC }
+            if d.hasCard { total += Rules.cardSec(d) }
             let said = voiceURL(p)   // 음성이 있으면 음악은 작게 깔고 함께
             Music.play(Music.of(p), sec: total, volume: said == nil ? 0.5 : 0.15)
             Music.say(said)

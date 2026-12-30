@@ -194,18 +194,52 @@ hk.hooks = ["훅 하나"]; hk.blocks = [Block(media: 1, text: "a", sec: 2, start
 let hkBack = (try? JSONEncoder().encode(hk)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
 same(hkBack?.hooks, ["훅 하나"], "실패: draft hooks 저장·읽기 (R-01)")
 same(hkBack?.blocks.first?.start, 3, "실패: block start 저장·읽기 (R-03)")
-same(Rules.CARD_SEC, 2.8, "실패: CARD_SEC 2.8 (릴스영상고도화_V01, 웹과 같게)")
-// 릴스화면개선안_V01: 전체 보기 판단과 자막 높이 (웹 wideOf·fitSub 값, 2% 이내)
-same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 꽉 채우기 (wideOf)")
-same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 꽉 채우기")
-same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각 사진은 전체 보기")
-// 릴스첫게시_점검보고_V01: 가로 2.2배 넘는 파노라마만 전체 보기, 나머지 가로·정사각은 꽉 채워 훑기 (웹 wideOf === 'pano')
-same(Rules.panoOf(sw: 2300, sh: 1000), true, "실패: 가로 2.3배 파노라마는 전체 보기 (panoOf)")
-same(Rules.panoOf(sw: 2000, sh: 1000), false, "실패: 가로 2:1 은 훑기 (panoOf)")
-same(Rules.panoOf(sw: 1000, sh: 1000), false, "실패: 정사각은 훑기 (panoOf)")
-check(abs(Rules.fitSub(sw: 2100, sh: 900) - 0.28138) < 0.28138 * 0.02, "실패: 가로 21:9 사진 자막 높이 (웹 0.2814)")
-check(abs(Rules.fitSub(sw: 4000, sh: 3000) - 0.245) < 0.245 * 0.02, "실패: 가로 4:3 사진 자막 높이는 24.5% 아래로 (웹 0.245)")
-check(abs(Rules.fitSub(sw: 2000, sh: 1000) - 0.25828) < 0.25828 * 0.02, "실패: 가로 2:1 사진 자막 높이 (웹 0.2583)")
+// 릴스 화면 모양 V03 (2026-12-30, 웹 app.js cardSec·wideOf·framed·beatsOf·hiParts·fxOf)
+func cardLen(_ s: Double?) -> Double {
+    var d = Draft()
+    d.cardSec = s
+    return Rules.cardSec(d)
+}
+same(cardLen(nil), 2.8, "실패: cardSec 기본 2.8")
+same(cardLen(0), 2.8, "실패: cardSec 0 이면 기본")
+same(cardLen(4.5), 4.5, "실패: cardSec 4.5")
+same(cardLen(0.2), 1, "실패: cardSec 1초 이상")
+same(cardLen(60), 8, "실패: cardSec 8초 이하")
+same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 가로가 아님 (wideOf)")
+same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 가로가 아님")
+same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각은 훑기 (wideOf)")
+let plainB = Block(media: 1, text: "a"), wholeB = Block(media: 1, text: "a", whole: true)
+same(Rules.framed(plainB, sw: 2300, sh: 1000, video: true), true, "실패: 가로 2.2배 넘는 파노라마는 액자")
+same(Rules.framed(plainB, sw: 2000, sh: 1000, video: false), false, "실패: 가로 2:1 은 꽉 채우기")
+same(Rules.framed(wholeB, sw: 900, sh: 1200, video: false), true, "실패: 메뉴판 사진은 액자")
+same(Rules.framed(wholeB, sw: 900, sh: 1200, video: true), false, "실패: 영상은 whole 이어도 꽉 채우기")
+same(Rules.beatsOf("태백에만 있는 물닭갈비", 2.4, "물닭갈비"), ["태백에만 있는", "물닭갈비"], "실패: beatsOf 색 낱말 앞에서 끊기")
+same(Rules.beatsOf("사리 추가 각 3,000원", 2.4, "3,000원"), ["사리 추가", "각 3,000원"], "실패: beatsOf '각 3,000원' 붙이기")
+same(Rules.beatsOf("잠깐! 볶음밥 남았어요", 2, nil), ["잠깐!", "볶음밥 남았어요"], "실패: beatsOf 잠깐! 은 따로")
+same(Rules.beatsOf("채소부터 듬뿍", 2.4, "듬뿍"), ["채소부터 듬뿍"], "실패: beatsOf 짧으면 한 조각")
+same(Rules.beatsOf("마무리는 볶음밥이죠", 2.4, "볶음밥"), ["마무리는 볶음밥이죠"], "실패: beatsOf 9자까지는 한 조각")
+same(Rules.beatsOf("마무리는 꼭 볶음밥이죠", 2.4, "볶음밥"), ["마무리는 꼭", "볶음밥이죠"], "실패: beatsOf 10자부터 두 조각")
+check(abs(Rules.beatCut(["태백에만 있는", "물닭갈비"], "태백에만 있는 물닭갈비", 2.4) - 1.44) < 0.001, "실패: beatCut 60% 까지만")
+check(abs(Rules.beatCut(["사리 추가", "각 3,000원"], "사리 추가 각 3,000원", 2.4) - 0.8727) < 0.001, "실패: beatCut 글자 수 비율")
+check(abs(Rules.beatCut(["잠깐!", "볶음밥 남았어요"], "잠깐! 볶음밥 남았어요", 2) - 0.7) < 0.001, "실패: beatCut 0.7초 이상")
+same(Rules.beatsOf("태백에만 있는 물닭갈비", 1.4, "물닭갈비").count, 1, "실패: beatsOf 1.5초보다 짧은 장면은 한 조각")
+same(Rules.beatsOf("국물이 자작해서 밥이랑 좋아요", 2, nil), ["국물이 자작해서", "밥이랑 좋아요"], "실패: beatsOf 색 낱말이 없으면 비슷한 길이로")
+func hiText(_ l: String, _ hi: String?) -> [String] { Rules.hiParts(l, hi).map { (p: (String, Bool)) -> String in "\(p.0)|\(p.1)" } }
+same(hiText("각 3,000원 추가", "3,000원"), ["각 |false", "3,000원|true", " 추가|false"], "실패: hiParts 색 낱말")
+same(hiText("맵기 3단계", "볶음밥"), ["맵기 |false", "3단계|true"], "실패: hiParts 이 줄에 없는 낱말이면 숫자")
+var v3 = Draft(kind: "reels", title: "t", blocks: [plainB, plainB, Block(media: 1, text: "b", hi: "b", step: "채소"), Block(media: 1, text: "c", stop: true)], card: [["가격", "9,000원"]])
+v3.cardName = "태백 닭갈비"; v3.cardFoot = "2026년 12월 방문 기준"; v3.cardSec = 4.5; v3.tease = "끝에 한 장 정리!"; v3.badge = ["1인분", "9,000원"]; v3.cardRead = true
+let fxWant: [String] = ["", "whoosh", "pop", "thud", "ding"]
+for (i, want) in fxWant.enumerated() { same(Rules.fxOf(v3, i), want, "실패: fxOf 효과음 이름 \(i)") }
+same(Rules.secs(v3), 13, "실패: secs 에 cardSec 4.5초 (12.5 → 13)")
+let v3back: Draft? = (try? JSONEncoder().encode(v3)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
+same(v3back, v3, "실패: V03 새 칸 저장·읽기")
+var v3p = Post(id: "v3", created: 0, updated: 0)
+v3p.draft = v3
+let v3s = RulesJS.raw("syncData", [v3p]) ?? ""
+check(["cardName", "cardFoot", "cardSec", "tease", "badge", "cardRead", "\"hi\"", "\"step\"", "\"stop\""].allSatisfy { v3s.contains($0) }, "실패: 동기화에서 V03 새 칸이 빠졌어요")
+let v3old = encoded(Draft(title: "예전"))
+check(["cardName", "cardFoot", "cardSec", "tease", "badge", "cardRead"].allSatisfy { v3old[$0] == nil }, "실패: 없는 V03 칸이 써졌어요")
 
 // 한 조각씩 붙이기 (P1-4): 웹 pieces → {name, photos:[n], cap, text}
 struct GPiece: Decodable, Equatable { let name: String; let photos: [Int]; let cap: String; let text: String }
@@ -533,7 +567,7 @@ check(blk["media"] is NSNull, "실패: Block media nil 이 null 로 써지지 �
 check(blk["sec"] == nil, "실패: Block sec 가 없는데 써졌어요")
 check(blk["whole"] == nil, "실패: Block whole 이 없는데 써졌어요")
 let wh = try? JSONDecoder().decode(Draft.self, from: Data("{\"blocks\":[{\"media\":1,\"text\":\"메뉴판\",\"whole\":true},{\"media\":1,\"text\":\"\",\"whole\":\"x\"}]}".utf8))
-same(wh?.blocks.first?.whole, true, "실패: Block whole(메뉴판 훑기) 읽기")
+same(wh?.blocks.first?.whole, true, "실패: Block whole(메뉴판 액자) 읽기")
 same(wh?.blocks.last?.whole, nil, "실패: Block whole 형이 다르면 nil")
 same(wh?.blocks.first.flatMap { encoded($0)["whole"] as? Bool }, true, "실패: Block whole 다시 쓰기")
 let lenient = try? JSONDecoder().decode(Draft.self, from: Data("{\"title\":\"t\",\"blocks\":[{\"text\":null}],\"revision\":null}".utf8))

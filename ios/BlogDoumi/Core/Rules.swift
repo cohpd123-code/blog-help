@@ -256,23 +256,68 @@ enum Rules {
             let s = b.sec ?? 0
             total += s == 0 ? 2 : s          // JS b.sec || 2
         }
-        if d.hasCard { total += CARD_SEC }   // 마지막 정보 카드
+        if d.hasCard { total += cardSec(d) }   // 마지막 '한 장 정리'
         return Int(total.rounded(.toNearestOrAwayFromZero))
     }
 
-    // 전체 보기 사진 (릴스화면개선안_V01, 웹 wideOf·fitSub·FIT_Y·FIT_ZOOM). 720×1280 기준
-    static let FIT_Y = 0.47, FIT_ZOOM = 1.15   // 사진 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
-    /// 세로 3:4 보다 넓은 사진·영상(가로÷세로 > 0.8) → 꽉 채워 끝에서 끝까지 훑기 (웹 wideOf 가 true 또는 'pano')
+    // ---------- 릴스 화면 모양 V03 (웹 app.js 2026-12-30) ----------
+    /// 세로 3:4 보다 넓은 사진·영상(가로÷세로 > 0.8). 주인공이 없는 사진이면 끝에서 끝까지 훑는다 (웹 wideOf 가 true 또는 'pano')
     static func wideOf(sw: Double, sh: Double) -> Bool { sw > 0 && sh > 0 && sw / sh > 0.8 }
-    /// 가로 2.2배 넘는 파노라마 (웹 wideOf === 'pano') → 예전처럼 전체 보기 + 흐린 배경 + fitSub
-    static func panoOf(sw: Double, sh: Double) -> Bool { sw > 0 && sh > 0 && sw / sh > 2.2 }
-    /// 전체 보기 사진의 자막 높이(화면 비율): 사진 윗변 바로 위, 단 [광고] 표시 아래(24.5%)보다 위로는 안 올림
-    static func fitSub(sw: Double, sh: Double, w: Double = 720, h: Double = 1280) -> Double {
-        let top = FIT_Y - sh * w * FIT_ZOOM / sw / h / 2
-        return max(0.245, top - 0.05)
+    /// 전체가 보여야 하는 장면은 액자에: 메뉴판·간판 사진(whole), 가로 2.2배 넘는 파노라마 (웹 framed)
+    static func framed(_ b: Block, sw: Double, sh: Double, video: Bool) -> Bool {
+        sw > 0 && sh > 0 && (sw / sh > 2.2 || (b.whole == true && !video))
     }
 
-    static let CARD_SEC = 2.8   // 마지막 정보 카드 (웹 CARD_SEC, 릴스영상고도화_V01: 다 읽고 저장할 틈 2.2 → 2.8초)
+    /// 마지막 '한 장 정리' 길이 초: 서버가 줄 수에 맞춰 정한다. 예전 초안은 2.8초 (웹 cardSec)
+    static func cardSec(_ d: Draft) -> Double {
+        let s = d.cardSec ?? 0
+        return min(8, max(1, s == 0 || !s.isFinite ? 2.8 : s))
+    }
+
+    /// 9자가 넘는 자막은 띄어쓰기에서 두 덩어리로 나눠 차례로. 색 낱말(hi)이 뒤에 있으면 그 앞에서 끊고, '잠깐!' 은 따로 (웹 beatsOf)
+    static func beatsOf(_ txt: String, _ sec: Double, _ hi: String?) -> [String] {
+        let w: [String] = txt.split(separator: " ").map { String($0) }
+        func len(_ a: ArraySlice<String>) -> Int { a.reduce(0) { (n: Int, s: String) -> Int in n + s.utf16.count } }
+        let wait: Bool = w.first == "잠깐!"
+        if sec < 1.5 || w.count < 2 || (len(w[...]) <= 9 && !wait) { return [txt] }
+        var k = 1
+        if !wait {
+            let head: String = (hi ?? "").components(separatedBy: " ")[0]
+            let at: Int = head.isEmpty ? -1 : (w.firstIndex { $0.hasPrefix(head) } ?? -1)
+            if at > 0 && len(w[..<at]) <= 9 {
+                k = at
+            } else {
+                for j in 2..<w.count where abs(len(w[..<j]) - len(w[j...])) < abs(len(w[..<k]) - len(w[k...])) { k = j }
+            }
+        }
+        if k > 1 && w[k - 1] == "각" { k -= 1 }   // '각 3,000원'은 붙여서
+        return [w[..<k].joined(separator: " "), w[k...].joined(separator: " ")]
+    }
+
+    /// 빈칸을 뺀 글자 수 (웹 long)
+    static func beatLen(_ s: String) -> Int { s.replacingOccurrences(of: " ", with: "").utf16.count }
+
+    /// 앞 덩어리가 떠 있는 초: 글자 수만큼 (35~60%, 0.7초 이상) (웹 reelFrame 의 cut)
+    static func beatCut(_ parts: [String], _ txt: String, _ sec: Double) -> Double {
+        let share: Double = Double(beatLen(parts.first ?? "")) / Double(max(1, beatLen(txt)))
+        return max(0.7, sec * min(0.6, max(0.35, share)))
+    }
+
+    /// 자막에서 색을 넣을 조각: 서버가 고른 낱말(hi), 이 줄에 없으면 숫자 (웹 hiParts)
+    static func hiParts(_ l: String, _ hi: String?) -> [(String, Bool)] {
+        guard let hi = hi, !hi.isEmpty, let r = l.range(of: hi) else { return numParts(l) }
+        let all: [(String, Bool)] = [(String(l[..<r.lowerBound]), false), (hi, true), (String(l[r.upperBound...]), false)]
+        return all.filter { !$0.0.isEmpty }
+    }
+
+    /// 장면이 바뀌는 순간의 효과음 이름 = Resources/sfx/<이름>.m4a. 첫 장면은 없음 (웹 fxOf)
+    static func fxOf(_ d: Draft, _ i: Int) -> String {
+        if i <= 0 { return "" }
+        if i >= d.blocks.count { return "ding" }
+        let b = d.blocks[i]
+        return b.stop == true ? "thud" : (b.step ?? "").isEmpty ? "whoosh" : "pop"
+    }
+
     static let SLOW = 0.7       // 마지막 영상 컷 재생 빠르기 (웹 SLOW, 여운)
     /// 달별 숫자 보낼 칸 (평가V03 P0-4, 안드로이드 Sync.monthlyDiff 와 같게): base(마지막으로 맞춘 서버 값)와 다른 칸만, 지운 칸은 "" 로.
     /// base 가 없으면(4.7 이전에서 올라왔거나 처음 로그인) 다른 기기 값을 덮지 않게 서버에 비어 있는 칸만 채운다

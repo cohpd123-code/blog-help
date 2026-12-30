@@ -127,9 +127,64 @@ extension Store {
         }
     }
 
+    /// 릴스 새 화면(V03) 견본: 장면마다 720×1280 그림을 Documents/endcard_N.png 로 (ios-shots 가 꺼냄). 열린 글의 초안도 견본으로 바꿔 초안 화면에서 보이게 (저장하지 않음).
+    /// 0 흑백 '잠깐' · 1 액자(메뉴판) · 2 한 장 정리 4줄 · 3 첫 장면 + 가격 스티커 · 4 순서 번호 + 예고 · 5 보내기 권유로 바뀐 카드 · 6 줄 없는 카드 · 7 장면이 바뀌는 순간 · 8 큰 '잠깐!' 글자
+    private func shotReel(_ id: String) {
+        guard let at = posts.firstIndex(where: { $0.id == id }), var d = posts[at].draft else { return }
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        let dish: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1200), format: fmt).image { c in   // 세로 사진: 상 위의 접시
+            UIColor(red: 0.45, green: 0.30, blue: 0.20, alpha: 1).setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 900, height: 1200))
+            UIColor(white: 0.95, alpha: 1).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 120, y: 330, width: 660, height: 660)).fill()
+            let cols: [UIColor] = [.systemRed, .systemOrange, .systemGreen, .systemYellow]
+            for k in 0..<12 {
+                cols[k % 4].setFill()
+                UIBezierPath(ovalIn: CGRect(x: 230 + (k % 4) * 115, y: 450 + (k / 4) * 140, width: 105, height: 105)).fill()
+            }
+        }
+        let menu: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 900), format: fmt).image { c in   // 가로 사진: 메뉴판
+            UIColor(red: 0.98, green: 0.95, blue: 0.86, alpha: 1).setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 1200, height: 900))
+            for (k, x) in ["차림표", "물닭갈비  9,000원", "우동사리  3,000원", "볶음밥  3,000원"].enumerated() {
+                NSAttributedString(string: x, attributes: [.font: UIFont.systemFont(ofSize: 90, weight: .bold), .foregroundColor: UIColor.black]).draw(at: CGPoint(x: 120, y: 90 + k * 190))
+            }
+        }
+        for (name, img) in [("shot_dish", dish), ("shot_menu", menu)] { try? img.jpegData(compressionQuality: 0.9)?.write(to: Disk.url("media/\(name).jpg"), options: .atomic) }
+        posts[at].media = [MediaItem(id: "s1", name: "dish.jpg", kind: "사진", t: "2026:12:30 12:00:00", file: "media/shot_dish.jpg", thumb: nil),
+                           MediaItem(id: "s2", name: "menu.jpg", kind: "사진", t: "2026:12:30 12:01:00", file: "media/shot_menu.jpg", thumb: nil)]
+        d.media = [DraftMedia(file: "s1", kind: "사진"), DraftMedia(file: "s2", kind: "사진")]
+        d.ad = "광고"
+        d.blocks = [
+            Block(media: 1, text: "태백에만 있는 물닭갈비", sec: 2, hi: "물닭갈비"),
+            Block(media: 1, text: "국물이 자작한 닭갈비", sec: 2.4, hi: "국물"),
+            Block(media: 1, text: "채소부터 듬뿍", sec: 2.4, hi: "듬뿍", step: "채소"),
+            Block(media: 2, text: "사리 추가 각 3,000원", sec: 2.4, whole: true, hi: "3,000원", step: "사리"),
+            Block(media: 1, text: "잠깐! 볶음밥 남았어요", sec: 2, hi: "볶음밥", stop: true),
+            Block(media: 1, text: "마무리는 볶음밥", sec: 2.4)]
+        d.pin = "태백 황지동"
+        d.badge = ["1인분", "9,000원"]
+        d.tease = "끝에 가격표 한 장 정리!"
+        d.cardName = "태백 견본닭갈비"; d.cardFoot = "2026년 12월 방문 기준 · @mukno_test"; d.cardSec = 4.5; d.cardRead = true
+        d.cardHead = "태백 가기 전에 저장"; d.cardShare = "같이 갈 사람에게 보내기"
+        d.card = [["가격", "물닭갈비 9,000원"], ["사리", "우동·라면·쫄면 각 3,000원, 볶음밥 3,000원"], ["주차", "가게 앞 5대"], ["휴무", "매주 화요일"]]
+        posts[at].draft = d
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var bare = d
+        bare.card = []
+        let shots: [(d: Draft, i: Int, t: Double)] = [(d, 4, 1.5), (d, 3, 0.6), (d, 6, 1.5), (d, 0, 1), (d, 2, 1), (d, 6, 3.5), (bare, 6, 1.5), (d, 1, 0.03), (d, 4, 0.4)]
+        for (k, x) in shots.enumerated() {
+            let b: Block? = x.i < x.d.blocks.count ? x.d.blocks[x.i] : nil
+            let src: CGImage? = (b?.media == 2 ? menu : dish).cgImage
+            let sec: Double = b.map { Reel.secOf($0) } ?? Rules.cardSec(x.d)
+            try? Reel.frameImage(x.d, scene: x.i, src: src, isVideo: false, t: x.t, sec: sec, width: 720).pngData()?.write(to: docs.appendingPathComponent("endcard_\(k).png"))
+        }
+    }
+
     /// 자동 촬영 전용 (GitHub Actions 의 ios-shots.yml 이 가상 아이폰에 환경 변수로 넘김, Debug 빌드에만 있음).
     /// SHOT_BACKUP=견본 백업 경로, SHOT_OPEN=열 글 id, SHOT_TAB=info|draft, SHOT_PIECE=조각 번호, SHOT_SET=세부 칸 펼침, SHOT_MUSIC=배경 음악 id,
-    /// SHOT_VOICE=f 음성 고른 카드 · me 문장 없는 내 목소리 · rec 녹음 창 · live 녹음 중 모습 · mix 견본 소리로 영상을 만들어 확인 창까지 (Documents/voice.mp4·phone.m4a·voice.txt), SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본. 서버에는 묻지 않는다.
+    /// SHOT_VOICE=f 음성 고른 카드 · me 문장 없는 내 목소리 · rec 녹음 창 · live 녹음 중 모습 · mix 견본 소리로 영상을 만들어 확인 창까지 (Documents/voice.mp4·phone.m4a·voice.txt), SHOT_IGSETUP=인스타 연결 창, SHOT_IGJOB=인스타 올리는 중으로 보일 글 id, SHOT_PAN=릴스 훑기 견본, SHOT_ENDCARD=릴스 새 화면 견본 그림 9장(shotReel). 서버에는 묻지 않는다.
     private func shot() -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["SHOT"] != nil else { return false }
@@ -157,19 +212,7 @@ extension Store {
                 edit(id) { q in q.draft?.hooks = ["웨이팅 40분, 그래도 또 와요", "판교에서 파스타 1등", "면 익힘 하나로 끝"] }
                 Task { try? await Task.sleep(nanoseconds: 800_000_000); self.hookFocus += 1 }   // 훅 카드까지 내려야 05 와 다른 화면
             }
-            if env["SHOT_ENDCARD"] != nil {   // 끝 카드 저장·보내기 권유: 줄 0·2·5개 견본을 2초 프레임으로 그려 Documents/endcard_N.png (ios-shots 가 꺼냄)
-                let ds: [(String, String, [[String]], String?)] = [
-                    ("세부 가기 전에 저장", "같이 갈 버디에게 보내기", [["위치", "세부"], ["이름", "세부 스노쿨링"]], nil),
-                    ("주문할 때 꺼내 보게 저장", "맛집 찾는 친구에게 보내기", [["이런 분께", "데이트할 때"], ["메뉴", "생면 파스타"], ["가격", "1.8만원"], ["웨이팅", "20분"], ["주차", "건물 1시간"]], "[광고]"),
-                    ("살 때 비교하게 저장", "고민하던 친구에게 보내기", [], nil)]
-                if var d = post(id)?.draft {
-                    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                    for (k, x) in ds.enumerated() {
-                        d.cardHead = x.0; d.cardShare = x.1; d.card = x.2; d.ad = x.3
-                        try? Reel.frameImage(d, scene: d.blocks.count, src: nil, isVideo: false, t: 2.0, sec: Rules.CARD_SEC, width: 720).pngData()?.write(to: docs.appendingPathComponent("endcard_\(k).png"))
-                    }
-                }
-            }
+            if env["SHOT_ENDCARD"] != nil { shotReel(id) }
             if env["SHOT_VMETA"] != nil {   // 네이버 영상 창 칸 채우기: 첫 사진을 영상으로 바꾼 견본을 둘째 조각(사진 01 + 문단)에서
                 edit(id) { q in
                     if var d = q.draft, !d.media.isEmpty { d.media[0].kind = "영상"; d.hashtags = d.hashtags + ["#판교맛집!"]; q.draft = d }
@@ -243,7 +286,7 @@ extension Store {
             posts[i].igJob = IgJob(id: "shot", at: nowMs)
         }
         if env["SHOT_PAN"] != nil, let id = curID, let i = posts.firstIndex(where: { $0.id == id }) {
-            // 릴스 훑기 견본 (릴스첫게시_점검보고_V01): 가로 16:9 사진 하나를 첫 장면과 둘째 장면(메뉴판 whole, 같은 사진 두 번)에 쓰고
+            // 릴스 훑기 견본 (릴스첫게시_점검보고_V01): 가로 16:9 사진 하나를 첫 장면과 둘째 장면(같은 사진 두 번)에 쓰고
             // 1.5초 뒤 재생 → 둘째 장면이 꽉 채워 훑는 중에 찍힌다. 저장하지 않음 (견본 백업의 사진은 비어 있음)
             let rel = "media/shot_pan.jpg"
             let fmt = UIGraphicsImageRendererFormat()
@@ -263,7 +306,6 @@ extension Store {
             posts[i].media = [MediaItem(id: "m1", name: "IMG_m1.jpg", kind: "사진", t: "2026:12:18 12:00:00", file: rel, thumb: nil)]
             if (posts[i].draft?.blocks.count ?? 0) > 1 {
                 posts[i].draft?.blocks[1].media = 1
-                posts[i].draft?.blocks[1].whole = true
             }
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); self.reelPlay() }
         }
