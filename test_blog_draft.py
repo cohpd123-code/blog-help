@@ -224,16 +224,27 @@ assert any("질문에 더 답하거나" in w for w in short)
 
 # 릴스 길이: 기본 20초(2026-12-20). 사진이 적으면 사진 장면을 3.5초까지 늘림, 사진이 많으면 그대로, 16초 미만은 경고
 M = lambda n: [{"kind": "사진"}] * n
-bl = [{"media": i + 1, "sec": 1.5 if i == 0 else 2.0, "text": ""} for i in range(6)]
-b.stretch(bl, M(6)); assert round(sum(x["sec"] for x in bl), 1) == 19 and bl[0]["sec"] == 1.5
-bl = [{"media": i + 1, "sec": 2.0, "text": ""} for i in range(12)]
-b.stretch(bl, M(12)); assert all(x["sec"] == 2.0 for x in bl)
+# 2026-12-30 릴스회의_V05: 장면은 짧게(한 덩어리 1.6초까지), 모자라면 뒤 장면부터, 끝 카드까지 20초
+_sum = lambda bl: round(sum(x["sec"] for x in bl), 1)
+bl = [{"media": i + 1, "sec": 1.5 if i == 0 else 2.0, "text": "채소 듬뿍"} for i in range(6)]
+b.stretch(bl, M(6), 4); assert bl[0]["sec"] == 1.5 and max(x["sec"] for x in bl) <= 3.0 and _sum(bl) >= 15.9, bl
+bl = [{"media": i + 1, "sec": 2.0, "text": "채소 듬뿍"} for i in range(12)]
+b.stretch(bl, M(12), 4); assert _sum(bl) >= 16 and all(x["sec"] <= 1.6 for x in bl[1:-1]), bl
+bl = [{"media": i + 1, "sec": 1.2, "text": t} for i, t in enumerate(["훅", "가게", "가", "나", "다", "라", "마", "바", "사", "아", "마무리"])]
+b.stretch(bl, M(11), 4); assert _sum(bl) >= 15.9 and bl[1]["sec"] <= bl[-1]["sec"] and bl[2]["sec"] <= bl[-2]["sec"], bl   # 둘째·셋째는 맨 나중에 늘린다
 bl = [{"media": i + 1, "sec": 2.0, "text": ""} for i in range(2)]
-b.stretch(bl, M(2)); assert bl[1]["sec"] == 3.5
-# 영상 재료가 남으면 안 쓴 구간을 자막 없는 컷으로 더해 20초 (폰에서 14초짜리 스노쿨링 초안)
-bl = [{"sec": 3, "media": 2, "start": .5, "text": "훅"}, {"sec": 3, "media": 1, "text": "어디"}, {"sec": 4, "media": 3, "start": .5, "text": "a"}, {"sec": 4, "media": 2, "start": 5, "text": "끝"}]
-b.stretch(bl, [{"kind": "사진"}, {"kind": "영상", "dur": 14.0}, {"kind": "영상", "dur": 21.5}])
-assert round(sum(x["sec"] for x in bl), 1) >= 20 and bl[-1]["text"] == "끝" and all(x["text"] or x.get("start") for x in bl), bl
+b.stretch(bl, M(2), 4); assert bl[1]["sec"] == 3.0
+# 영상 재료가 넉넉하면 안 쓴 구간을 자막 없는 새 컷으로 더해 채운다. 한 영상만 연달아 붙지 않는다
+bl = [{"sec": 1.5, "media": 2, "start": .5, "text": "훅"}, {"sec": 3, "media": 1, "text": "어디"}, {"sec": 4, "media": 3, "start": .5, "text": "a"}, {"sec": 4, "media": 2, "start": 5, "text": "끝"}]
+b.stretch(bl, [{"kind": "사진"}, {"kind": "영상", "dur": 14.0}, {"kind": "영상", "dur": 21.5}], 4)
+assert _sum(bl) >= 15.4 and bl[-1]["text"] == "끝" and all(x["text"] or x.get("start") for x in bl), bl
+# '잠깐!' 장면과 그 답 사이에는 채우는 컷을 끼우지 않고, 컷을 길게 늘이기보다 새 컷을 더한다 (2026-12-30)
+bl = [{"sec": 1.5, "media": 1, "start": .5, "text": "훅"}, {"sec": 1.5, "media": 2, "start": .5, "text": "a"}, {"sec": 1.5, "media": 1, "start": 4, "text": "잠깐", "stop": True}, {"sec": 2, "media": 3, "start": .5, "text": "끝"}]
+b.stretch(bl, [{"kind": "영상", "dur": 14.0}] * 3, 4)
+assert _sum(bl) >= 12 and max(x["sec"] for x in bl) <= 2.5 and bl[-2].get("stop") and bl[-1]["text"] == "끝", bl
+bl = [{"sec": 1.5, "media": m, "start": .5, "text": t} for m, t in ((1, "훅"), (2, "a"), (3, "b"), (4, "c"), (5, "끝"))]
+b.stretch(bl, [{"kind": "영상", "dur": 15.0}] * 5, 4)
+assert len({x["media"] for x in bl if not x["text"]}) == sum(not x["text"] for x in bl) > 2, bl   # 채움 컷은 영상마다 하나씩
 assert "같이 갈 사람에게 보내" in b.reels_rules({})
 
 # 분야 = 블로그 카테고리: 분야별 소제목·제목, 육아 일상은 일기, 예전 분야(가전·육아)는 새 이름으로
@@ -279,7 +290,7 @@ assert "대표 메뉴" in b.signature(pi) and "되풀이하지 않는다" in b.s
 # 릴스 위치 칩·정보 카드 (릴스디벨롭안_V01)
 assert b.card_rows([["메뉴", "라멘"], ["가격", "980엔"], ["x"], "bad", ["", "y"]]) == [["메뉴", "라멘"], ["가격", "980엔"]]
 assert b.card_rows([["메뉴", "라멘"]]) == [["메뉴", "라멘"]] and b.card_rows(None) == []
-assert len(b.card_rows([["a", "b"]] * 9)) == 5
+assert len(b.card_rows([["a", "b"]] * 9)) == 6
 assert b.carry({"title": "새"}, {"kind": "reels", "pin": "성수동", "card": [["a", "b"]]})["pin"] == "성수동"
 assert b.carry({"pin": ""}, {"kind": "reels", "pin": "성수동"})["pin"] == ""
 assert "pin" in b.reels_rules({}) and "card" in b.reels_rules({})
@@ -333,7 +344,7 @@ assert et.count(b.BUY) == 2 and et.index("📦 구성") < et.index("[사진 01]"
 assert b.insta_of({"내인스타": "https://www.instagram.com/my.acct/"}) == "@my.acct" and b.insta_of({"내인스타": "한글"}) == ""
 rd = b.assemble_reels({"title": "t", "hooks": ["이 국밥 진짜?", "송파 국밥 정착", "9,000원에 이 양?", "넷째"], "blocks": [{"media": 1, "sec": 3, "text": "a", "start": "2.46"}, {"media": 2, "text": "b", "start": "x"}],
                        "caption": "c", "hashtags": []}, {"유형": "내돈내산"}, [{"file": "1", "kind": "영상"}, {"file": "2", "kind": "사진"}], True)
-assert rd["hooks"] == ["이 국밥 진짜?", "송파 국밥 정착", "9,000원에 이 양?"] and rd["blocks"][0]["start"] == 2.5 and "start" not in rd["blocks"][1]   # R-01·R-03
+assert rd["hooks"] == ["이 국밥 진짜?", "9,000원에 이 양?", "넷째"] and rd["blocks"][0]["start"] == 2.5 and "start" not in rd["blocks"][1]   # R-01·R-03
 cr = b.carry({"blocks": [{"media": 1, "sec": 2, "text": "새 자막"}]}, rd)
 assert cr["hooks"] == rd["hooks"] and cr["blocks"][0]["start"] == 2.5, "고쳐도 훅 후보·클립 시작점 유지"
 assert "hooks" in b.reels_rules({})
@@ -425,7 +436,7 @@ assert any("짧은 편" in w and "질문에" in w for w in _sw), "제품 글도 
 assert any("써 본 기간 '3개월'" in w and "라고 요청" in w for w in _sw)
 assert "써 본 기간: 3개월" in b.build_prompt({"유형": "쿠팡", "분야": "제품", "사용기간": "3개월"}, [{"kind": "사진"}])
 assert "공백 제외 1300자" in b.build_prompt({"유형": "체험단", "분야": "맛집"}, [{"kind": "사진"}])
-assert "마지막 2.8초" in b.reels_rules({})
+assert "한 장 정리" in b.reels_rules({})
 print("1단계 사실·길이 점검 통과")
 _pr = b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "blocks": [{"media": 1, "sec": 2, "text": "a"}]}, {"분야": "맛집"}, [{"file": "1.jpg", "kind": "사진"}], False)
 assert any("영상이 없어요" in w and "요청" not in w for w in b.check_reels(_pr, {"분야": "맛집"})), "맛집 릴스에 영상이 없으면 안내만"
@@ -450,7 +461,7 @@ assert "최대 40초" in b.build_reels_prompt({"분야": "맛집"}, [{"kind": "�
 # 2026-12-20 끝 카드 저장·공유 (11명 회의): 카드가 빠져 권유 없이 끝나지 않게, 추천 줄은 작성자 답이 있을 때만
 _dv = {"유형": "내돈내산", "분야": "다이빙", "대상": "세부 스노쿨링"}
 assert b.card_rows([["포인트", "세부 바다"], ["시야", "최대 15m (좋음)"]], _subs, _dv, "세부") == [["위치", "세부"], ["이름", "세부 스노쿨링"]], "줄이 모자라면 위치·이름으로"
-assert b.card_head(_dv, "세부") == "세부 가기 전에 저장" and b.card_head(_dv, "판교역 근처") == "판교역 가기 전에 저장" and b.card_head(_dv, "서울 성동구 성수동") == "다이빙 가기 전에 저장"
+assert b.card_head(_dv, "세부") == "세부 가기 전에 저장" and b.card_head(_dv, "판교역 근처") == "판교역 가기 전에 저장" and b.card_head(_dv, "서울 성동구 성수동") == "성수동 가기 전에 저장" and b.card_head(_dv, "태백 황지동", 3) == "저장하면 태백 갈 때 끝!" and b.card_share({"유형": "내돈내산", "분야": "맛집"}, "강원 태백시") == "태백 같이 갈 사람에게 보내기"
 assert b.card_rows([], "", {"분야": "맛집", "지도": "경기 성남시 분당구 판교역로 1"}) == [["위치", "분당구"]], "주소는 구·동까지, 번지 없음"
 assert b.card_rows([], "", {"분야": "육아 일상", "대상": "우리 아들", "지도": "서울 강남구 역삼동 1"}) == [], "육아 일상은 이름·주소를 넣지 않음"
 _ad = {"유형": "체험단", "분야": "맛집", "한줄평": "다시 갈지, 누구에게 추천할지: 데이트로 또 갈래요"}
@@ -469,7 +480,7 @@ print("끝 카드 중복·40초·저장·공유 점검 통과")
 _vm = [{"file": f"{i}.jpg", "kind": "사진"} for i in range(1, 6)] + [{"file": "v.mp4", "kind": "영상", "dur": 10}]
 _vb = [{"media": 1, "sec": 2.5}, {"media": 2, "sec": 2.5}, {"media": 3, "sec": 2.5}, {"media": 4, "sec": 2.5}, {"media": 6, "sec": 2.0}, {"media": 5, "sec": 2.5}]
 b.vary(_vb, _vm)
-assert [x["sec"] for x in _vb] == [2.5, 2.1, 2.9, 2.5, 2.0, 2.5], _vb
+assert [x["sec"] for x in _vb] == [2.5, 2.3, 2.7, 2.5, 2.0, 2.5], _vb
 print("장면 길이 섞기 점검 통과")
 
 # 릴스구도점검_V01: 대표 사진을 첫 장면으로 옮겨도 주인공 위치(x) 유지, AI 가 빠뜨린 영상은 가운데 구간
@@ -477,7 +488,7 @@ _gm = [{"file": "1.jpg", "kind": "사진"}, {"file": "2.jpg", "kind": "사진"},
 _g = b.assemble_reels({"title": "t", "best": 2, "caption": "c", "hashtags": [], "blocks": [{"media": 1, "sec": 2, "text": "입구", "x": .5}, {"media": 2, "sec": 2, "text": "국밥", "x": .7}]}, {"유형": "내돈내산"}, _gm, True)
 assert _g["blocks"][0]["media"] == 2 and _g["blocks"][0]["x"] == .7, _g["blocks"]
 _gv = [x for x in _g["blocks"] if x["media"] == 3]
-assert 8.5 in [x["start"] for x in _gv], _gv   # AI 가 빠뜨린 영상은 가운데 구간 (20초 채우기 컷이 더 붙을 수 있음)
+assert 8.9 in [x["start"] for x in _gv], _gv   # AI 가 빠뜨린 영상은 가운데 구간 (20초 채우기 컷이 더 붙을 수 있음)
 print("릴스 구도 점검 통과")
 
 # 평가 V03 P0-6: AI 가 틀리게 쓴 'YYYY년 (M월) (방문) 기준'은 방문일로 바뀐다
@@ -577,3 +588,188 @@ _u = {"kind": "reels", "notice": "", "link": "", "title": "커버", "caption": "
 _w = " ".join(b.check_reels(_u, {"채널": "인스타", "최소사진수": "2"}))
 assert "사진이 1장이에요" in _w and "24초" not in _w, _w
 print("릴스 영상 길이·사진 수 세기 통과")
+# '~답니다'는 글 전체에서 앞의 두 번만 (2026-12-29). 받침 ㅆ·ㅄ 뒤만 바꾸고, 작성자 말투가 '~답니다'거나 릴스면 그대로
+_p = lambda: {"blocks": [{"media": None, "text": "좋았답니다. 있답니다!"}, {"media": None, "text": "먹었답니다. 추천한답니다. 자리가 없답니다. 또 가겠답니다~"}]}
+assert [x["text"] for x in b.soften(_p(), {})["blocks"]] == ["좋았답니다. 있답니다!", "먹었어요. 추천한답니다. 자리가 없어요. 또 가겠어요~"]
+assert b.soften(_p(), {"내글말투": "어미는 ~답니다"}) == _p() and b.soften({"kind": "reels", **_p()}, {}) == {"kind": "reels", **_p()}
+print("'~답니다' 다듬기 통과")
+
+# 릴스 꾸밈 (2026-12-30 서울닭갈비 릴스 참고): 색 낱말·순서 번호·흑백 한 장면·가격 스티커·한 장 정리
+_ri = {"채널": "인스타", "지도": "강원 태백시 1", "유형": "내돈내산", "분야": "맛집", "대상": "서울닭갈비", "한줄평": "닭갈비 1인분 11,000원, 볶음밥 2000원", "내인스타": "@muknol", "방문일": "2026-12-20"}
+_rm = [{"kind": "사진"}] * 7
+_rt = ["국물이 있다고?!", "태백 서울닭갈비", "채소 듬뿍", "라면사리 투하", "잠깐! 볶음밥 남았어요", "볶음밥 2,000원", "끝"]
+_ra = {"title": "물닭갈비", "blocks": [{"media": i + 1, "sec": 2, "text": t, "hi": t.split()[0]} for i, t in enumerate(_rt)], "pin": "태백", "badge": ["1인분", "11,000원"],
+       "card": [["메뉴", "닭갈비 1인 11,000원"], ["마무리", "볶음밥 2,000원"], ["사리", "라면, 우동, 당면 각 3,000원"]], "caption": "저장", "hashtags": ["#태백"]}
+_ra["blocks"][0].update(step="x", stop=True); _ra["blocks"][2]["step"] = "채소"; _ra["blocks"][3].update(step="라면사리", hi="없는말"); _ra["blocks"][4].update(stop=True, hi="볶음밥")
+_rd = b.assemble_reels(_ra, _ri, _rm, True)
+assert [x.get("step") for x in _rd["blocks"]] == [None, None, "채소", "라면사리", None, None, None], _rd["blocks"]
+assert [bool(x.get("stop")) for x in _rd["blocks"]] == [False] * 4 + [True, False, False] and "hi" not in _rd["blocks"][3] and _rd["blocks"][2]["hi"] == "채소"
+assert _rd["badge"] == ["1인분", "11,000원"] and len(_rd["card"]) == 3, "가격은 자막에 나왔어도 끝 카드에 모은다"
+assert b.card_more([], {"대상": "판교 OO파스타"}, "판교역 근처")["cardName"] == "판교 OO파스타"   # 동네를 두 번 적지 않음
+assert b.card_more([], {"대상": "서울닭갈비"}, "태백시 황지동")["cardName"] == "황지동 서울닭갈비"
+assert (_rd["cardName"], _rd["cardFoot"], _rd["cardSec"], _rd["tease"], _rd["cardRead"]) == ("태백 서울닭갈비", "2026년 12월 방문 기준 · @muknol", 4.0, "끝에 가격표 한 장 정리!", "사리 라면, 우동, 당면 각 3,000원"), _rd
+assert "badge" not in b.assemble_reels({**_ra, "badge": ["1인분", "9,000원"]}, _ri, _rm, True), "작성자가 말하지 않은 가격은 스티커로 붙이지 않는다"
+assert "cardRead" not in b.assemble_reels({**_ra, "card": _ra["card"][:2]}, _ri, _rm, True)
+assert b.voice_scenes(_rd)[-1][0] == 4.0 and b.voice_scenes({**_rd, "cardSec": "x"})[-1][0] == b.CARD_SEC
+_rr = lambda q: b.assemble_reels(b.carry({"title": "물닭갈비", "blocks": [{"media": x["media"], "sec": x["sec"], "text": x["text"]} for x in _rd["blocks"]], "hashtags": []}, _rd, q), _ri, _rm, False)
+assert _rr("캡션 짧게")["blocks"][4].get("stop") and _rr("캡션 짧게")["blocks"][2].get("step") and _rr("캡션 짧게")["badge"], "고쳐도 꾸밈이 남는다"
+assert not any(x.get("stop") for x in _rr("흑백 장면은 빼 줘")["blocks"])
+assert b.card_rows([{"주차": "2시간"}, {"나이": "3~6세"}]) == [["주차", "2시간"], ["나이", "3~6세"]] == b.card_rows({"주차": "2시간", "나이": "3~6세"})
+assert b.assemble_reels({**_ra, "pin": "백현동"}, {**_ri, "지도": "강원 태백시 황지동 1"}, _rm, True)["pin"] == "", "주소에 없는 동네는 버린다"
+assert b.assemble_reels({**_ra, "pin": "황지동"}, {**_ri, "지도": "강원 태백시 황지동 1"}, _rm, True)["pin"] == "황지동"
+_rs = lambda **k: b.assemble_reels({**_ra, "blocks": [{**x, **(k if i == 4 else {})} for i, x in enumerate(_ra["blocks"])]}, _ri, _rm * 2, False)["blocks"]
+assert not any(x.get("stop") for x in _rs(hi="사리")), "예고한 말이 다음 장면에 없으면 흑백을 뺀다"
+_rv = [{"media": 1, "text": "사리", "x": .2}, {"media": 2, "text": "잠깐! 볶음밥", "hi": "볶음밥"}, {"media": 2, "start": 3, "text": "볶음밥"}]; _rv = [{"media": 3, "text": "a"}, {"media": 3, "text": "b"}] + _rv; _rv[3]["stop"] = True; b.dress(_rv)
+assert (_rv[3]["media"], _rv[3]["stop"]) == (3, True), "예고하는 것이 먼저 보이지 않게, 바로 앞 장면이 아닌 앞의 그림으로"
+_ro = b.assemble_reels({**_ra, "blocks": _ra["blocks"][:6], "outro": "국물 닭갈비"}, _ri, _rm[:6], False)["blocks"]
+assert _ro[-1]["text"] == "볶음밥 2,000원" and _ro[-2]["stop"], "마무리 한마디가 예고한 것을 지우지 않는다"
+assert b.card_rows([["메뉴", "닭갈비 11,000원"], ["마무리", "볶음밥"]], "", {**_ri, "한줄평": "좋았어요\n아쉬운 점: 3시부터 브레이크타임 있어요"})[-1] == ["주의", "3시부터 브레이크타임 있어요"]
+print("릴스 꾸밈 통과")
+
+# 릴스회의_V05 (2026-12-30)
+# ① 끝 표 값은 가격을 남기고 이름을 줄인다 · 가격은 숫자끼리 비교한다
+assert b.short_val("라면사리, 우동사리, 당면사리, 쫄면사리 각 3,000원") == "라면사리, 우동사리 등 각 3,000원", b.short_val("라면사리, 우동사리, 당면사리, 쫄면사리 각 3,000원")
+assert b.short_val("닭갈비 1인 11,000원") == "닭갈비 1인 11,000원" and b.short_val("오후 세 시부터 다섯 시까지 브레이크타임이 있어서 헛걸음") == "오후 세 시부터 다섯 시까지 브레이크타임이", b.short_val("오후 세 시부터 다섯 시까지 브레이크타임이 있어서 헛걸음")
+assert b.badge_of(["1인분", "1,000원"], _ri) == [] and b.badge_of(["1인분", "11,000원"], _ri), "11,000원 안의 1,000원은 말한 가격이 아니다"
+assert b.card_more([["공기밥", "1,000원"]], _ri, "").get("cardRead") == "공기밥 1,000원"
+# ② 메뉴판에서 읽은 줄로 끝 표 채우기: 첫 초안만, 작성자 가격 먼저, 음료·처음 보는 메뉴는 빼고
+_ms = ["1: 닭갈비 냄비", "8: 메뉴판: 닭갈비(1인) 11,000원, 우동사리 3,000원, 당면사리 3,000원, 라면사리 3,000원, 맥주 4,000원, 공기밥 1,000원, 볶음밥 2,000원, 감자전 12,000원"]
+assert b.menu_of(_ms)["우동사리"] == 3000 and len(b.menu_of(_ms)) == 8
+assert b.menu_of(["1: 메뉴판: 라떼 4.5, 케이크 6,50원, 볶음밥 2,000원, 볶음밥 3,000원", "2: 가게 외관, 주차 1,000원", 3, None]) == {}
+_mr, _mt = b.menu_rows([["메뉴", "닭갈비 1인 11,000원"]], _ms, _ri, "")
+assert _mt and ["볶음밥", "2,000원"] in _mr and any("각 3,000원" in v for _, v in _mr) and not any(w in str(_mr) for w in ("맥주", "감자전")) and len(_mr) <= 5, _mr
+assert b.menu_rows([], _ms, {**_ri, "한줄평": "닭갈비 12,000원"}, "")[0][0][0] != "닭갈비", "작성자가 다른 값을 말한 메뉴는 메뉴판 값을 쓰지 않는다"
+assert b.menu_rows([["추가", "사리 3,000원 / 볶음밥 2,000원"], ["메뉴", "닭갈비 1인 11,000원"]], _ms, _ri, "")[0][:3] == [["추가", "볶음밥 2,000원"], ["메뉴", "닭갈비 1인 11,000원"], ["사리", "우동, 당면, 라면 각 3,000원"]]
+_mf = b.assemble_reels({**_ra, "see": _ms, "card": _ra["card"][:1]}, _ri, _rm, True); assert len(_mf["card"]) >= 3 and _mf["cardRead"] and len(_mf["see"][1]) > 100
+assert len(b.assemble_reels({**_ra, "see": _ms, "card": _ra["card"][:2]}, _ri, _rm, False)["card"]) == 2, "고치기에서는 채우지 않는다"
+# ③ 고치기·다시 검사에서 장면 길이가 그대로 (녹음한 목소리가 어긋나지 않게)
+_s0 = [x["sec"] for x in _rd["blocks"]]
+assert [x["sec"] for x in _rr("캡션 짧게")["blocks"]] == _s0 and [x["sec"] for x in b.assemble_reels(_rd, _ri, _rm, False)["blocks"]] == _s0
+_rl = lambda q: [x["sec"] for x in b.carry({"blocks": [{**x, "sec": 1.1} for x in _rd["blocks"]]}, _rd, q)["blocks"]]
+assert _rl("자막을 짧게 줄여 줘") == _s0 and _rl("장면을 더 짧게") == [1.1] * 7 == _rl("20초로 줄여 줘"), (_rl("자막을 짧게 줄여 줘"), _s0)
+# ④ '잠깐!': 답이 보이는 그림이면 앞의 음식 장면으로 바꾸고 원래 그림은 답의 첫 컷으로. 다시 조립해도 남는다
+_sb = lambda: [{"media": m, "sec": 1.5, "text": t} for m, t in ((1, "훅"), (2, "가게"), (3, "사리"), (4, "잠깐! 볶음밥"), (5, "볶음밥 2,000원"), (6, "끝"))]
+_s1 = _sb(); _s1[3].update(stop=True, hi="볶음밥"); b.dress(_s1, {4: ("볶음밥을 긁는 모습",)}, True)
+assert [(x["media"], bool(x.get("stop"))) for x in _s1] == [(1, False), (2, False), (3, False), (1, True), (4, False), (5, False), (6, False)] and _s1[4]["text"] == "볶음밥", _s1
+_sv = [{"kind": "영상", "dur": 14.0}] + [{"kind": "사진"}] * 6
+_sa = {"title": "t", "caption": "c", "hashtags": [], "blocks": [dict(x, start=1.0) if x["media"] == 1 else x for x in _s1]}
+_s2 = b.assemble_reels(_sa, {}, _sv, False)["blocks"]
+assert [x["media"] for x in _s2] == [1, 2, 3, 1, 4, 5, 6] and _s2[3].get("stop") and [x["media"] for x in b.assemble_reels({**_sa, "blocks": _s2}, {}, [{"kind": "사진"}] * 7, False)["blocks"]] == [1, 2, 3, 1, 4, 5, 6], "같은 영상·사진을 멈춰 보여 주는 장면은 겹쳐도 남는다"
+_s3 = [{"media": m, "sec": 1.5, "text": t} for m, t in enumerate(("훅", "가게", "잠깐! 볶음밥", "사리", "국물", "볶음밥 2,000원", "끝"), 1)]; _s3[2].update(stop=True, hi="볶음밥")
+b.dress(_s3, {}, True); assert [x["text"] for x in _s3] == ["훅", "가게", "사리", "국물", "잠깐! 볶음밥", "볶음밥 2,000원", "끝"] and _s3[4]["stop"], _s3
+# ⑤ 간판은 넷째 안으로, 번호 장면보다 앞에. 뻔한 번호 이름은 뗀다
+_sg = [{"media": m, "sec": 1.5, "text": str(m)} for m in range(1, 8)]; _sg[5]["whole"] = True; _sg[2]["step"] = _sg[3]["step"] = "채소"
+b.sign_up(_sg, {6: ("가게 외관과 간판",)}); assert [x["media"] for x in _sg] == [1, 2, 6, 3, 4, 5, 7], _sg
+b.sign_up(_sg, {5: ("메뉴판",)}); assert [x["media"] for x in _sg] == [1, 2, 6, 3, 4, 5, 7]
+_sd2 = [{"media": m, "sec": 1.5, "text": str(m), **({"step": t} if t else {})} for m, t in ((1, ""), (2, ""), (3, "채소"), (4, "특징"), (5, "사리"), (6, ""))]
+b.dress(_sd2); assert [x.get("step") for x in _sd2] == [None, None, "채소", None, "사리", None]
+# ⑥ 인기 단정·겉모습 과장: 릴스에서만 잡고, 화면에 보이거나 작성자가 말했으면 통과
+assert b.untold_reel("원조 닭갈비가 수북", {}) == "원조·수북" and b.untold_reel("미나리가 수북", {}, "미나리가 수북하게 쌓인 냄비") == "" == b.untold_reel("원조집", {"한줄평": "원조집이래요"}) == b.untold_reel("산더미 채소", {}, "채소가 높이 쌓인 냄비")
+assert b.untold_reel("정말 싸죠! 완벽", {}) == "완벽·싸" and b.untold_reel("쌈 싸요 말고 쌈싸 먹고", {"한줄평": "싸고 좋아요"}) == ""
+assert b.untold("지원조건과 회원조회", {}) == "" == b.untold_reel("지원조건 회원조회 현지인데 유명산", {})
+# ⑦ 읽을 말: 숫자는 읽는 대로 세고, 이상한 모양의 답도 견디고, 지시문 예시가 금지 낱말에 걸리지 않는다
+assert [b.say_len(t) for t in ("11,000원", "12,500원", "110,000원", "10,000원", "1인분")] == [3, 6, 4, 2, 3]
+assert b.says({"say": [{"n": 1, "text": "가"}, 3, None, "나"]}) == ["가", "3", "", "나"] and b.says({"say": "x"}) == [] == b.says({})
+import re
+_ex = re.search(r"이런 느낌으로.*?\n(.*?)\n", b.build_voice_prompt({}, _rd))[1]
+assert not [t for t in re.findall(r'→ "([^"]+)"', _ex) if b.untold_reel(t, {})], "예시에서 새어 나온 '산처럼'이 V02 음성에 들어갔다"
+assert "3,000원" not in b.build_voice_prompt(_ri, _rd).split("[캡션]")[0].split("[정보 카드]")[1], "메뉴판에서 읽은 가격은 소리로 말하지 않는다"
+_t6 = {"kind": "reels", "blocks": [{"media": 1, "sec": 1.6, "text": "가나"}] * 5, "media": []}
+_g6 = ["국물이 정말 이렇게나 끓어요?!", "채소를 듬뿍 더 올려 끓이고", "사리까지 듬뿍 더 넣어 주면", "국물이 또 보글보글 끓어요!", "남은 국물에다 밥을 볶으면"]
+assert b.voice_thin({"say": _g6}, _t6, {}) == "", b.voice_thin({"say": _g6}, _t6, {})
+assert "5번" in b.voice_thin({"say": _g6[:4] + ["짧아"]}, _t6, {}), "하나만 짧아도 다 합쳐 모자라면 다시"
+assert "3번" in b.voice_thin({"say": _g6[:2] + ["짧아"] * 3}, _t6, {}) and "원조" in b.voice_thin({"say": ["원조집이라 다르더라고요!"] + _g6[1:]}, _t6, {})
+assert b.voice_thin({"say": []}, _t6, {}, ["내가 쓴 말"] * 5) == "" and b.voice_pick({"say": ["짧아"] + _g6[1:]}, {"say": _g6[:1] + [""] * 4}, _t6, {})["say"] == _g6
+assert b.voice_pick({"say": ["국물이 끓어요?!"] + _g6[1:]}, {"say": _g6}, _t6, {})["say"][0] == _g6[0], "점수가 같으면 덜 모자란 쪽"
+# ⑦-2 3차 회의: 간판은 whole 이 빠져도 전체가 보이게, 냄비 전체는 셋째로, 되풀이되는 말은 작성자가 적은 다른 가격으로, 작성자가 안 한 '별미·정착'은 잡는다
+_xi = {"한줄평": "닭갈비 1인분 11,000원, 사리 각 3,000원, 볶음밥 2,000원. 국물이 있어서 신기했어요", "대상": "서울닭갈비"}
+_xb = lambda **k: b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "badge": ["1인분", "11,000원"], "outro": "라면사리에 볶음밥까지 마무리", "hooks": ["태백에 정착한 맛", "국물이 있다고?"],
+    "see": ["1: 닭갈비 가까이", "2: 가게 외관 간판", "3: 미나리", "4: 라면사리 넣는 손, 뒤에 간판", "5: 메뉴판: 닭갈비 11,000원, 사리 3,000원", "6: 끓는 냄비 전체", "7: 볶음밥", "8: 볶음밥 긁기"],
+    "blocks": [{"media": m, "sec": 1.5, "text": t, **h} for m, t, h in ((1, "국물이 있다고?", {}), (2, "서울닭갈비", {}), (3, "미나리 듬뿍", {}), (4, "라면사리 투하", {}), (5, "닭갈비 1인 11,000원", {"whole": True}), (6, "보글보글", {}), (1, "잠깐! 볶음밥이 남았어요", {"stop": True, "hi": "볶음밥"}), (7, "마무리는 볶음밥", {}), (8, "", {}))], **k}, _xi, [{"kind": "사진"}] * 8, True)
+_xd = _xb(); _xt = [x["text"] for x in _xd["blocks"]]
+assert _xd["blocks"][1].get("whole") and [x["media"] for x in _xd["blocks"][:4]] == [1, 2, 6, 3] and not _xd["blocks"][4].get("whole"), _xd["blocks"]
+assert "사리 각 3,000원" in _xt and "닭갈비 1인 11,000원" not in _xt and _xt[-1] == "볶음밥 2,000원" == _xd["outro"] and _xd["blocks"][-1]["hi"] == "2,000원", _xt
+assert _xd["hooks"] == ["국물이 있다고?"] and b.stale([{"text": "마무리는 볶음밥 2,000원"}, {"text": "볶음밥으로 마무리"}]) and not b.stale([{"text": "볶음밥"}, {"text": "바닥까지 싹싹"}]) and not b.stale([{"text": "볶음밥"}, {"text": ""}]) and _xb(outro="바닥까지 싹싹")["blocks"][-1]["text"] == "바닥까지 싹싹" and "별미" in b.untold_reel("태백 별미", _xi) and not b.untold_reel("정착지", _xi)
+def _qa3():   # 3차 회의 QA 가 찾은 것: 음성의 효능 말, 고치기 뒤 장면 길이, 말하지 않은 가격, 동네, 예전 초안의 컷
+    import copy; bd = b0
+    V = lambda n, dur=6: [{"file": str(i), "kind": "영상", "dur": dur} for i in range(n)]
+    C = lambda m, start, sec, text="국물", **k: {"media": m, "start": start, "sec": sec, "text": text, **k}
+    I = {"유형": "내돈내산", "분야": "맛집", "대상": "서울닭갈비", "지도": "강원 태백시 황지동 1", "한줄평": "닭갈비 1인분 11,000원"}
+    R = lambda d, i=I: {"title": "t", "caption": "c", "hashtags": [], "kind": "reels", **d}
+    chk = lambda d, m, i=I: bd.assemble_reels(copy.deepcopy(d), i, m, False)
+    def ok(name, good): assert good, name
+    # 1
+    b = R({"blocks": [C(1, 0, 2.0)] * 2, "media": V(1)}); beauty = {"유형": "체험단", "분야": "뷰티", "대상": "세럼", "한줄평": "촉촉해요"}
+    ok("1 효능 말은 음성으로 안 나감", "재생" not in bd.voice_lines({"say": ["", "피부 재생에 미백 효과까지!"]}, beauty, b)[1])
+    ok("1 '저렴해서 좋았어요'라고 했으면 통과", not bd.untold_reel("가격이 저렴해요", {"한줄평": "저렴해서 좋았어요"}))
+    ok("1 '비싸요'라고 했는데 '싸요'는 걸림", bd.untold_reel("진짜 싸요!", {"한줄평": "조금 비싸요"}))
+    # 2
+    m = V(4); d = chk(R({"blocks": [C(1, .5, 1.4), C(2, .5, 1.6), C(3, .5, 1.6), C(1, .5, 1.8, "잠깐! 볶음밥 남았어요", hi="볶음밥", stop=True), C(4, .5, 2.0, "볶음밥 마무리", hi="볶음밥")], "see": ["4: 볶음밥"]}), m); d["media"] = m
+    sec = [x["sec"] for x in d["blocks"]]
+    fix = lambda q, s=None: [x["sec"] for x in chk(bd.carry({"blocks": [{**x, "sec": s or x["sec"]} for x in d["blocks"]], "title": "t", "caption": "c"}, d, q), m)["blocks"]]
+    ok("2 고치기 뒤 '잠깐!' 길이 그대로", fix("국물 이야기 빼 줘") == sec)
+    ok("2 '캡션을 더 짧게'에 장면 길이 그대로", fix("캡션을 더 짧게 써 줘", 2.4) == sec)
+    # 3
+    ok("3 스티커 '1만원' 거절", bd.badge_of(["1인분", "1만원"], I) == [])
+    rows = lambda r, see, say: bd.menu_rows(r, ["1: 메뉴판: " + see], {"분야": "맛집", "한줄평": say}, "")[0]
+    ok("3 크기만 적힌 줄(중·소)은 안 넣음", not rows([], "아구찜 대 45,000원, 중 35,000원, 소 25,000원", "소스가 중간 맵기"))
+    ok("3 작성자가 적은 볶음밥 값이 남음", "볶음밥 2,000원" in str(rows([["추가", "라면사리 3,000원 / 볶음밥 2,000원"]], "라면사리 3,000원, 우동사리 3,000원", "볶음밥 2,000원")))
+    # 4
+    ai = R({"blocks": [C(1, .5, 1.5), C(2, .5, 1.6, "태백 황지동 서울닭갈비"), C(3, .5, 1.6)], "pin": "태백 황지동", "card": [["메뉴", "11,000원"], ["사리", "3,000원"], ["밥", "2,000원"]]})
+    a = bd.assemble_reels(copy.deepcopy(ai), I, V(3), True); ok("4 다시 검사해도 끝 카드 권유 그대로", a["cardHead"] == chk(a, V(3))["cardHead"])
+    ok("4 '위례신도시'", "위례신도시" in bd.card_head({"분야": "맛집"}, "위례신도시", 4))
+    # 5
+    old = R({"blocks": [C(1, 0, 1.5), C(2, 11, 2.5, "장비도 깔끔"), C(3, 0, 2), C(2, 8.5, 2.3, "내돈내산 솔직한 다이빙")]}); ok("5 예전 초안 장면 수 그대로", len(chk(old, V(3, 20))["blocks"]) == 4)
+
+
+b0 = b
+_qa3()
+def _qa4():   # 4차 회의 QA: 마지막 자막 고치기, 길이 요청, 헛경고, 다시 검사해도 끝 표 그대로
+    import copy; bd = b0
+    def ok(name, good): assert good, name
+    I = {"유형": "내돈내산", "분야": "맛집", "대상": "서울닭갈비", "지도": "강원 태백시 황지동 1", "한줄평": "닭갈비 11,000원"}
+    V = [{"file": str(i), "kind": "영상", "dur": 5} for i in range(4)]
+    C = lambda m, text, sec=1.6: {"media": m, "start": .5, "sec": sec, "text": text}
+    R = lambda ai, first=False: bd.assemble_reels(copy.deepcopy(ai), I, V, first)
+    d = R({"title": "t", "caption": "c", "blocks": [C(1, "국물?"), C(2, "보글보글 볶음밥"), C(3, "마무리는 볶음밥"), C(4, "볶음밥으로 마무리")], "outro": "볶음밥으로 마무리"}); d["kind"] = "reels"
+    def rev(req, text=None, sec=None, **k):
+        b = [{**x, "sec": sec or x["sec"]} for x in d["blocks"]]; b[-1]["text"] = text or b[-1]["text"]
+        return R(bd.carry({"title": "t", "caption": "c", "blocks": b, **k}, d, req))["blocks"]
+    q = "마지막 자막을 그때 보이는 동작이나 모습으로 바꿔 줘"
+    ok("1 고친 마지막 자막이 남음 (outro 안 적음)", rev(q, "눌은 밥까지 박박")[-1]["text"] == "눌은 밥까지 박박")
+    ok("1 고친 마지막 자막이 남음 (outro 는 예전 것)", rev(q, "눌은 밥까지 박박", outro=d["outro"])[-1]["text"] == "눌은 밥까지 박박")
+    ok("1 outro 만 고쳐도 반영", rev(q, None, outro="눌은 밥까지 박박")[-1]["text"] == "눌은 밥까지 박박")
+    for r in ("제목은 그대로 두고 전체를 줄여 줘", "훅 장면을 더 짧게"): ok(f"2 '{r}' 가 먹음", all(b["sec"] == 1.3 for b in rev(r, sec=1.3)))
+    for r in ("캡션을 더 짧게 써 줘", "자막 길이를 줄여 줘"): ok(f"2 '{r}' 에는 장면 길이 그대로", all(b["sec"] == 1.6 for b in rev(r, sec=1.3)))
+    for t in ("제일 먼저 나온 반찬", "과일 위 크림", "최고 수심 18m"): ok(f"3 헛경고 없음: {t}", not bd.untold_reel(t, I))
+    for t in ("제일 맛있는 집", "1위 맛집", "최고의 한 끼"): ok(f"3 그래도 잡음: {t}", bd.untold_reel(t, I))
+    g = {"유형": "내돈내산", "분야": "육아템", "대상": "베이비 안전문"}
+    ok("3 상품 이름 '안전문'은 읽음", not bd.unsafe("안전문 설치가 쉬워요", g)); ok("3 '아기에게 안전해요'는 막음", bd.unsafe("안전문이라 아기에게 안전해요", g))
+    a = R({"title": "t", "caption": "c", "blocks": [C(1, "국물?"), C(2, "태백 황지동 서울닭갈비"), C(3, "보글보글")], "pin": "태백 황지동", "card": [["메뉴", "닭갈비 11,000원"]], "see": ["4: 메뉴판: 우동사리 3,000원, 라면사리 3,000원, 볶음밥 2,000원, 공기밥 1,000원"]}, True); b = R(a)
+    ok("4 다시 검사해도 끝 표 그대로", (a["card"], a["cardSec"]) == (b["card"], b["cardSec"]))
+    s = bd.voice_scenes(d); t = bd.voice_thin({"say": ["가" * -(-bd.voice_max(x) * 9 // 10) + "!" for x, _ in s]}, d, I)
+    ok("5 다시 써 달라면서 목록이 비지 않음", not t or "번:" in t)
+
+
+_qa4()
+_pp = [{"media": m, "sec": 1.5, "text": ""} for m in (1, 2, 3, 4, 5)]; b.pot_up(_pp, b.seen({"see": ["4: 채소가 쌓인 냄비 전체"]})); assert [x["media"] for x in _pp] == [1, 2, 4, 3, 5]
+b.pot_up(_pp, b.seen({"see": ["4: 냄비 전체", "5: 상 전체"]})); assert [x["media"] for x in _pp] == [1, 2, 4, 3, 5], "이미 앞에 있으면 그대로"
+_cd = {"kind": "reels", "see": ["2: 채소가 쌓인 모습"], "blocks": [{"media": m, "sec": 1.5, "text": t} for m, t in ((1, "국물이 있다고?"), (2, "채소 듬뿍"), (3, "완벽한 찰떡궁합"), (4, "국물"))]}
+_ca = {"blocks": [{"media": 1, "sec": 1.5, "text": "국물이 있다고?"}]}
+assert [x["text"] for x in b.carry(_ca, _cd, "'찰떡' 이야기는 빼 줘", _ri)["blocks"]] == ["국물이 있다고?", "채소 듬뿍", "", ""], [x["text"] for x in b.carry(_ca, _cd, "'찰떡' 이야기는 빼 줘", _ri)["blocks"]]   # 지어낸 말·되풀이는 비운다
+assert [x["text"] for x in b.carry(_ca, _cd, "채소 이야기 빼 줘")["blocks"]][1:] == ["", "", ""], "직접 고치기에서는 빼 달라고 한 말이 되살아나지 않게 늘 비운다"
+_rw = lambda pin, at: b.assemble_reels({**_ra, "pin": pin}, {**_ri, "지도": at}, _rm, True)["cardHead"]
+assert "태백 갈 때" in _rw("황지동", "강원 태백시 황지동 1") and "백현동 갈 때" in _rw("백현동", "경기 성남시 분당구 백현동 1"), "지방은 시 이름으로"
+# ⑧ 무작위 재료: 늘 장면이 있고, 영상 구간이 겹치거나 끝을 넘지 않고, 45초를 넘지 않는다
+import random
+for _z in range(300):
+    random.seed(_z); _n = random.randint(1, 14)
+    _mm = [{"kind": "영상", "dur": round(random.uniform(1.2, 40), 1)} if random.random() < .4 else {"kind": "사진"} for _ in range(_n)]
+    _bb = [{"media": random.randint(1, _n), "start": round(random.uniform(0, 20), 1), "sec": random.choice([0, .5, 1.5, 3, 9]), "text": random.choice(["", "훅", "채소 듬뿍", "라면사리 투하하고 끓이기", "잠깐! 볶음밥"]), "hi": "볶음밥", **({"stop": True} if random.random() < .2 else {})} for _ in range(random.randint(0, 14))]
+    _zz = b.assemble_reels({"title": "t", "caption": "c", "hashtags": [], "blocks": _bb, "open": [{"media": 1, "start": 2}], "see": _ms}, _ri, _mm, True)
+    _tot = sum(x["sec"] for x in _zz["blocks"])
+    assert _zz["blocks"] and all(.5 <= x["sec"] <= 10 for x in _zz["blocks"]) and (_tot <= 45 or len(_zz["blocks"]) > 14), (_z, _tot, _zz["blocks"])
+    for _m, _q in [q for q in enumerate(_mm, 1) if q[1]["kind"] == "영상"]:
+        _c = sorted((x["start"], x["start"] + x["sec"]) for x in _zz["blocks"] if x["media"] == _m and "start" in x and not x.get("stop"))
+        assert all(p[1] <= q[0] + .05 for p, q in zip(_c, _c[1:])) and (not _c or _c[-1][1] <= max(_q["dur"], 1.5) + .05), (_z, _m, _q, _c)
+print("릴스회의 V05 규칙 통과")

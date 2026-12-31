@@ -359,7 +359,7 @@ internal class Echo {
 @Composable
 internal fun FieldInput(
     saved: String, onText: (String) -> Unit, label: String, hint: String, resetKey: Any?, modifier: Modifier = Modifier,
-    number: Boolean = false, uri: Boolean = false, multiline: Boolean = false, supporting: String? = null,
+    number: Boolean = false, uri: Boolean = false, multiline: Boolean = false, supporting: String? = null, warn: Boolean = false, oneLine: Boolean = !multiline, enabled: Boolean = true,
 ) {
     var text by remember(resetKey) { mutableStateOf(saved) }
     val echo = remember(resetKey) { Echo() }
@@ -368,8 +368,8 @@ internal fun FieldInput(
         text, { text = it; echo.sent(Rules.jsTrim(it)); onText(it) }, modifier.fillMaxWidth(),
         label = if (label.isNotEmpty()) ({ Text(label) }) else null,
         placeholder = if (hint.isNotEmpty()) ({ Text(hint) }) else null,
-        supportingText = supporting?.let { s -> { Text(s) } },
-        singleLine = !multiline, minLines = if (multiline) 3 else 1,
+        supportingText = supporting?.let { s -> { Text(s, color = if (warn) MaterialTheme.colorScheme.error else Color.Unspecified) } },
+        enabled = enabled, singleLine = oneLine, minLines = if (multiline) 3 else 1,
         shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(
             keyboardType = when { number -> KeyboardType.Number; uri -> KeyboardType.Uri; else -> KeyboardType.Text },

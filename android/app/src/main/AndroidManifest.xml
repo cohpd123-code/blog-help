@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 릴스에 내 목소리 녹음 (누를 때만 묻는다) · 무료 음성을 다 썼을 때 폰에 든 한국어 음성 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
     <!-- 인터넷이 다시 연결되면 서버를 자동으로 다시 확인 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 초안 완료·마감 알림 (안드로이드 13+ 는 처음 [초안 만들기] 때 한 번 묻는다) -->

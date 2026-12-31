@@ -67,8 +67,8 @@ jobs:
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_HOOKS=1; snap 30_릴스_훅고르기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_MUSIC=lofi; snap 34_배경음악
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_FEEL=1; snap 37_답바뀜안내
-          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_ENDCARD=1; sleep 5   # 화면은 05 와 같아 찍지 않고 그린 그림만 꺼냄
-          for k in 0 1 2; do cp "$DATA/Documents/endcard_$k.png" "shots/45_끝카드_$k.png" || true; done
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_ENDCARD=1; sleep 5; snap 45_새릴스초안
+          for k in 0 1 2 3 4 5 6 7 8; do cp "$DATA/Documents/endcard_$k.png" "shots/45_끝카드_$k.png" || true; done
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_PUBLISHED=8 SIMCTL_CHILD_SHOT_OPEN=$B SIMCTL_CHILD_SHOT_MONTH=1; snap 31_월간돌아보기
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OLD=1; snap 32_업데이트카드
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_RULES=1; snap 33_규칙엔진_상태
@@ -110,7 +110,18 @@ jobs:
           xcrun simctl ui "$UDID" content_size large
           # 훑기·주인공 견본은 릴스 글의 사진을 바꾸므로 릴스 글을 쓰는 촬영이 다 끝난 뒤에 (뒤 촬영에 새어 들지 않게)
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_PAN=1; snap 37_릴스_훑기
+          for k in 0 1; do cp "$DATA/Documents/pan_$k.png" "shots/37_다가가기_$k.png" || true; done
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_AIM=1; snap 47_릴스_주인공
+          # 릴스 음성 (2026-12-29): 고른 카드 · 녹음 창 · 견본 소리를 넣어 정말 만든 영상과 확인 창 (릴스 글을 바꾸므로 여기에)
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_VOICE=f;   snap 57_음성_고르기
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_VOICE=rec; snap 58_음성_녹음창
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_VOICE=live; snap 60_음성_녹음중
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_VOICE=me;  snap 61_음성_내목소리_문장없음
+          run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_OPEN=$R SIMCTL_CHILD_SHOT_VOICE=mix
+          for n in $(seq 80); do [ -f "$DATA/Documents/voice.txt" ] && break; sleep 3; done
+          snap 59_음성_확인창
+          for f in voice.txt voice.mp4 phone.m4a; do cp "$DATA/Documents/$f" "shots/$f" || true; done
+          cat shots/voice.txt || true
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="||";              snap 49_목록_진행중
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="|인스타|";         snap 50_목록_인스타만
           run env SIMCTL_CHILD_SHOT=1 SIMCTL_CHILD_SHOT_LDEMO="done||";          snap 51_목록_발행완료

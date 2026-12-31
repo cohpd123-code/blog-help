@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <title>먹놀키 헬퍼</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/black-han-sans@6.0.1/index.min.css">
 <style>
 :root{
   --kraft:#c9a77c; --kraft-2:#bd9a6f; --kraft-ink:#3b2b19;
@@ -237,6 +238,13 @@ html:has(.pickbar),#side:has(.pickbar){scroll-padding-bottom:96px}
 .scene{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:start}
 .scene figure{margin:0}.scene img,.scene video{aspect-ratio:9/16;object-fit:cover;width:72px}
 .scene .sub{font-weight:700;font-size:16px}
+/* 릴스 음성 */
+.caption.vc{white-space:normal}.dlg-foot [hidden]{display:none}.vc-live::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--warn);margin-right:6px}.vc-pick,.vc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.vc .hint{margin:8px 0;width:100%}.vc-acts{margin-top:10px}.vc-acts .flow{width:100%}.vc-acts .hint{margin:0}
+.vc-say{list-style:none;margin:0;padding:0;display:grid;gap:8px}.vc-say li{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:start}
+.vc-say label{font-size:13px;font-weight:700;padding-top:10px}.vc-say label span{display:block;font-weight:500;color:var(--ink-3)}
+.vc-say textarea{min-height:44px;padding:9px 12px;line-height:1.5;resize:none;field-sizing:content}.vc-say small{color:var(--warn);font-size:12px}
+.vc-next{font-size:16px;line-height:1.5;min-height:48px;color:var(--ink-2);word-break:keep-all}.vc-rec{text-align:center}.vc-rec .reel-cv{justify-self:center}.vc-now{font-size:20px;font-weight:800;line-height:1.45;min-height:58px;display:grid;place-items:center;word-break:keep-all}
+@media(max-width:600px),(pointer:coarse){.vc .btn.small{min-height:44px}}
 .caption{white-space:pre-wrap;font-size:15px;line-height:1.65;border-top:1.5px dashed var(--rule);padding-top:14px;margin-top:14px}
 .mini{margin:6px 0 8px;font-size:14px;line-height:1.6;counter-reset:m}.mini p{margin:0 0 4px;padding-left:22px;position:relative}.mini p::before{counter-increment:m;content:counter(m) ".";position:absolute;left:0;font-weight:700}
 
@@ -457,6 +465,7 @@ body.waiting>:not(#locked){display:none!important}
 <dialog id="ship"></dialog>
 <dialog id="ig"></dialog>
 <dialog id="save"></dialog>
+<dialog id="voice"></dialog>
 <input type="file" id="picker" multiple accept="image/*,video/*,.heic,.heif" hidden>
 <input type="file" id="restore" accept="application/json,.json" hidden>
 <div id="toast" popover="manual" role="status" aria-live="polite"></div>

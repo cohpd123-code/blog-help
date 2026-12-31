@@ -83,6 +83,6 @@ object Aim {
         val b = min(at(lo, 0.02), 46) * 0.7
         val w = 255 - (255 - max(at(hi, 0.99), 185)) * 0.7
         val g = min(if (video) 1.25 else 1.35, 255 / (w - b))
-        return if (g >= 1.03) doubleArrayOf(b, g) else null
+        return if (g >= 1.08) doubleArrayOf(b, g) else null
     }
 }

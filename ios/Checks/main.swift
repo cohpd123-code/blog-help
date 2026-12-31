@@ -194,18 +194,55 @@ hk.hooks = ["훅 하나"]; hk.blocks = [Block(media: 1, text: "a", sec: 2, start
 let hkBack = (try? JSONEncoder().encode(hk)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
 same(hkBack?.hooks, ["훅 하나"], "실패: draft hooks 저장·읽기 (R-01)")
 same(hkBack?.blocks.first?.start, 3, "실패: block start 저장·읽기 (R-03)")
-same(Rules.CARD_SEC, 2.8, "실패: CARD_SEC 2.8 (릴스영상고도화_V01, 웹과 같게)")
-// 릴스화면개선안_V01: 전체 보기 판단과 자막 높이 (웹 wideOf·fitSub 값, 2% 이내)
-same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 꽉 채우기 (wideOf)")
-same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 꽉 채우기")
-same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각 사진은 전체 보기")
-// 릴스첫게시_점검보고_V01: 가로 2.2배 넘는 파노라마만 전체 보기, 나머지 가로·정사각은 꽉 채워 훑기 (웹 wideOf === 'pano')
-same(Rules.panoOf(sw: 2300, sh: 1000), true, "실패: 가로 2.3배 파노라마는 전체 보기 (panoOf)")
-same(Rules.panoOf(sw: 2000, sh: 1000), false, "실패: 가로 2:1 은 훑기 (panoOf)")
-same(Rules.panoOf(sw: 1000, sh: 1000), false, "실패: 정사각은 훑기 (panoOf)")
-check(abs(Rules.fitSub(sw: 2100, sh: 900) - 0.28138) < 0.28138 * 0.02, "실패: 가로 21:9 사진 자막 높이 (웹 0.2814)")
-check(abs(Rules.fitSub(sw: 4000, sh: 3000) - 0.245) < 0.245 * 0.02, "실패: 가로 4:3 사진 자막 높이는 24.5% 아래로 (웹 0.245)")
-check(abs(Rules.fitSub(sw: 2000, sh: 1000) - 0.25828) < 0.25828 * 0.02, "실패: 가로 2:1 사진 자막 높이 (웹 0.2583)")
+// 릴스 화면 모양 V03 (2026-12-30, 웹 app.js cardSec·wideOf·framed·beatsOf·hiParts·fxOf)
+func cardLen(_ s: Double?) -> Double {
+    var d = Draft()
+    d.cardSec = s
+    return Rules.cardSec(d)
+}
+same(cardLen(nil), 2.8, "실패: cardSec 기본 2.8")
+same(cardLen(0), 2.8, "실패: cardSec 0 이면 기본")
+same(cardLen(4.5), 4.5, "실패: cardSec 4.5")
+same(cardLen(0.2), 1, "실패: cardSec 1초 이상")
+same(cardLen(60), 8, "실패: cardSec 8초 이하")
+same(Rules.wideOf(sw: 3000, sh: 4000), false, "실패: 세로 3:4 사진은 가로가 아님 (wideOf)")
+same(Rules.wideOf(sw: 800, sh: 1000), false, "실패: 4:5 는 경계(0.8)라 가로가 아님")
+same(Rules.wideOf(sw: 1000, sh: 1000), true, "실패: 정사각은 훑기 (wideOf)")
+let plainB = Block(media: 1, text: "a"), wholeB = Block(media: 1, text: "a", whole: true)
+same(Rules.framed(plainB, sw: 2300, sh: 1000, video: true), true, "실패: 가로 2.2배 넘는 파노라마는 액자")
+same(Rules.framed(plainB, sw: 2000, sh: 1000, video: false), false, "실패: 가로 2:1 은 꽉 채우기")
+same(Rules.framed(wholeB, sw: 900, sh: 1200, video: false), true, "실패: 메뉴판 사진은 액자")
+same(Rules.framed(wholeB, sw: 900, sh: 1200, video: true), false, "실패: 영상은 whole 이어도 꽉 채우기")
+same(Rules.beatsOf("태백에만 있는 물닭갈비", 2.4, "물닭갈비"), ["태백에만 있는", "물닭갈비"], "실패: beatsOf 색 낱말 앞에서 끊기")
+same(Rules.beatsOf("사리 추가 각 3,000원", 2.4, "3,000원"), ["사리 추가", "각 3,000원"], "실패: beatsOf '각 3,000원' 붙이기")
+same(Rules.beatsOf("잠깐! 볶음밥 남았어요", 2, nil), ["잠깐!", "볶음밥 남았어요"], "실패: beatsOf 잠깐! 은 따로")
+same(Rules.beatsOf("채소부터 듬뿍", 2.4, "듬뿍"), ["채소부터 듬뿍"], "실패: beatsOf 짧으면 한 조각")
+same(Rules.beatsOf("마무리는 볶음밥이죠", 2.4, "볶음밥"), ["마무리는", "볶음밥이죠"], "실패: beatsOf 8~9자는 색 낱말이 뒤에 있으면 두 조각")
+same(Rules.beatsOf("마무리는 볶음밥이죠", 2.4, nil), ["마무리는 볶음밥이죠"], "실패: beatsOf 9자까지는 한 조각")
+same(Rules.beatsOf("마무리는 꼭 볶음밥이죠", 2.4, "볶음밥"), ["마무리는 꼭", "볶음밥이죠"], "실패: beatsOf 10자부터 두 조각")
+check(abs(Rules.beatCut(["태백에만 있는", "물닭갈비"], "태백에만 있는 물닭갈비", 2.4) - 1.44) < 0.001, "실패: beatCut 60% 까지만")
+check(abs(Rules.beatCut(["사리 추가", "각 3,000원"], "사리 추가 각 3,000원", 2.4) - 0.8727) < 0.001, "실패: beatCut 글자 수 비율")
+check(abs(Rules.beatCut(["잠깐!", "볶음밥 남았어요"], "잠깐! 볶음밥 남았어요", 2) - 0.7) < 0.001, "실패: beatCut 0.7초 이상")
+same(Rules.beatsOf("태백에만 있는 물닭갈비", 1.4, "물닭갈비").count, 1, "실패: beatsOf 1.5초보다 짧은 장면은 한 조각")
+same(Rules.beatsOf("국물이 자작해서 밥이랑 좋아요", 2, nil), ["국물이 자작해서", "밥이랑 좋아요"], "실패: beatsOf 색 낱말이 없으면 비슷한 길이로")
+func hiText(_ l: String, _ hi: String?) -> [String] { Rules.hiParts(l, hi).map { (p: (String, Bool)) -> String in "\(p.0)|\(p.1)" } }
+same(hiText("각 3,000원 추가", "3,000원"), ["각 |false", "3,000원|true", " 추가|false"], "실패: hiParts 색 낱말")
+same(hiText("맵기 3단계", "볶음밥"), ["맵기 3단계|false"], "실패: hiParts 색 낱말이 다른 줄에 있으면 숫자도 안 칠함")
+same(hiText("맵기 3단계", nil), ["맵기 |false", "3단계|true"], "실패: hiParts 색 낱말이 없으면 숫자")
+var v3 = Draft(kind: "reels", title: "t", blocks: [plainB, plainB, Block(media: 1, text: "b", hi: "b", step: "채소"), Block(media: 1, text: "c", stop: true)], card: [["가격", "9,000원"]])
+v3.cardName = "태백 닭갈비"; v3.cardFoot = "2026년 12월 방문 기준"; v3.cardSec = 4.5; v3.tease = "끝에 한 장 정리!"; v3.badge = ["1인분", "9,000원"]; v3.cardRead = "공기밥 1,000원"
+let fxWant: [String] = ["", "whoosh", "pop", "thud", "ding"]
+for (i, want) in fxWant.enumerated() { same(Rules.fxOf(v3, i), want, "실패: fxOf 효과음 이름 \(i)") }
+same(Rules.secs(v3), 13, "실패: secs 에 cardSec 4.5초 (12.5 → 13)")
+let v3back: Draft? = (try? JSONEncoder().encode(v3)).flatMap { try? JSONDecoder().decode(Draft.self, from: $0) }
+same(v3back, v3, "실패: V03 새 칸 저장·읽기")
+var v3p = Post(id: "v3", created: 0, updated: 0)
+v3p.draft = v3; v3p.cardOk = "공기밥 1,000원"
+same((try? JSONEncoder().encode(v3p)).flatMap { try? JSONDecoder().decode(Post.self, from: $0) }?.cardOk, "공기밥 1,000원", "실패: cardOk 저장·읽기")
+let v3s = RulesJS.raw("syncData", [v3p]) ?? ""
+check(["cardName", "cardFoot", "cardSec", "tease", "badge", "cardRead", "\"hi\"", "\"step\"", "\"stop\""].allSatisfy { v3s.contains($0) }, "실패: 동기화에서 V03 새 칸이 빠졌어요")
+let v3old = encoded(Draft(title: "예전"))
+check(["cardName", "cardFoot", "cardSec", "tease", "badge", "cardRead"].allSatisfy { v3old[$0] == nil }, "실패: 없는 V03 칸이 써졌어요")
 
 // 한 조각씩 붙이기 (P1-4): 웹 pieces → {name, photos:[n], cap, text}
 struct GPiece: Decodable, Equatable { let name: String; let photos: [Int]; let cap: String; let text: String }
@@ -533,7 +570,7 @@ check(blk["media"] is NSNull, "실패: Block media nil 이 null 로 써지지 �
 check(blk["sec"] == nil, "실패: Block sec 가 없는데 써졌어요")
 check(blk["whole"] == nil, "실패: Block whole 이 없는데 써졌어요")
 let wh = try? JSONDecoder().decode(Draft.self, from: Data("{\"blocks\":[{\"media\":1,\"text\":\"메뉴판\",\"whole\":true},{\"media\":1,\"text\":\"\",\"whole\":\"x\"}]}".utf8))
-same(wh?.blocks.first?.whole, true, "실패: Block whole(메뉴판 훑기) 읽기")
+same(wh?.blocks.first?.whole, true, "실패: Block whole(메뉴판 액자) 읽기")
 same(wh?.blocks.last?.whole, nil, "실패: Block whole 형이 다르면 nil")
 same(wh?.blocks.first.flatMap { encoded($0)["whole"] as? Bool }, true, "실패: Block whole 다시 쓰기")
 let lenient = try? JSONDecoder().decode(Draft.self, from: Data("{\"title\":\"t\",\"blocks\":[{\"text\":null}],\"revision\":null}".utf8))
@@ -892,6 +929,51 @@ same(Rules.listOfTab(ll, done: false, chan: "블로그", area: "맛집", today: 
 same(Rules.listOfTab(ll, done: true, chan: "", area: "", today: ld).map { $0.id }, ["끝2", "끝1"], "목록: 최근 발행 순")
 same(Rules.listAreas(ll, "블로그"), ["맛집", "다이빙", "기타"], "목록: 그 채널 분야만, 순서 고정")
 same(Rules.say(ll[1], today: ld, now: 0), "인1, 제품, 인스타, 6단계 중 2단계 \(Rules.STEPS[1]), 사진 0장", "목록: 읽어 주기")
+
+// ---------- 릴스 음성 (웹 voiceSpots·sayOf·voiceKey·voiceTalk·voiceDuck, 2026-12-29) ----------
+do {   // 앞의 점검과 이름이 겹치지 않게
+var vp = post("voice")
+vp.draft = Draft(kind: "reels", title: "t", blocks: [Block(media: 1, text: "하나", sec: 2), Block(media: nil, text: "", sec: nil), Block(media: 1, text: "하나", sec: 3)], cardHead: "저장해 두세요", cardShare: "보내기")
+same(Rules.voiceSpots(vp.draft!).map { $0.k }, ["1|하나", "null|", "1|하나", "card|저장해 두세요"], "음성: 장면 표시 글자")
+same(Rules.voiceSpots(vp.draft!).map { $0.sec }, [2, 2, 3, 2.8], "음성: 장면 길이")
+same(Rules.voiceWho(vp), "", "음성: 처음엔 없음")
+vp.voice = VoicePick(who: "f", say: ["첫째", nil, "셋째", ""], of: ["1|하나", "null|", "1|하나", "card|저장해 두세요"])
+same(Rules.sayOf(vp), ["첫째", nil, "셋째", ""], "음성: 같은 표시가 둘이면 차례대로")
+let vk = Rules.voiceKey(vp, "f"), vm = Rules.voiceKey(vp, "me")
+vp.voiceMade = ["f": VoiceMade(key: vk, file: "voice/a.m4a"), "me": VoiceMade(key: vm, file: "voice/b.m4a")]
+check(Rules.voiceMade(vp)?.file == "voice/a.m4a", "실패: 바뀐 게 없으면 만든 음성을 그대로 써요")
+var vq = vp
+vq.voice?.say?[0] = "고침"
+check(Rules.voiceMade(vq) == nil && Rules.voiceKey(vq, "me") == vm, "실패: 문장을 고치면 여성 음성은 다시, 녹음은 그대로")
+vq = vp
+vq.draft!.blocks[0].text = "바뀐 자막"
+same(Rules.sayOf(vq), [nil, nil, "첫째", ""], "음성: 달라진 장면만 새로 쓴다")
+vq = vp
+vq.draft!.blocks[2].sec = 4
+check(Rules.voiceMade(vq) == nil && Rules.voiceKey(vq, "me") != vm, "실패: 장면 길이가 바뀌면 녹음도 다시")
+// 저장: say 의 null 그대로, 만든 소리는 기기에만 (동기화·백업에 안 감)
+same(try? JSONDecoder().decode(Post.self, from: JSONEncoder().encode(vp)), vp, "음성: 저장했다 읽어도 같음")
+check(((encoded(vp)["voice"] as? [String: Any])?["say"] as? [Any])?[1] is NSNull, "실패: 아직 안 쓴 문장은 null 로 저장해야 해요")
+let vs = RulesJS.raw("syncData", [vp]) ?? ""
+check(vs.contains("첫째") && !vs.contains("a.m4a"), "실패: 동기화에는 문장만 가고 소리 파일은 안 가야 해요")
+let vb = (try? Backup.make([vp])) ?? Data()
+check(String(decoding: vb, as: UTF8.self).contains("첫째") && !String(decoding: vb, as: UTF8.self).contains("a.m4a"), "실패: 백업에도 문장만")
+var vOld = vp
+vOld.updated -= 1
+same((try? Backup.merge(vb, into: [vOld]))?.changed.first?.voiceMade, vp.voiceMade, "음성: 백업을 불러와도 이 기기 소리는 지킨다")
+check(Rules.sayLong(String(repeating: "가", count: 21), 2) && !Rules.sayLong(String(repeating: "가 ", count: 20), 2), "실패: 2초 장면은 20자까지")
+same(Rules.sayClean("  하나 \n 둘  "), "하나 둘", "음성: 문장 다듬기")
+// 말하는 구간: 1~2초와 2.5~3초(0.5초 쉼)는 하나로, 5~6초는 따로. 작은 소리는 키운다
+var vx = [Float](repeating: 0, count: 8000 * 8)
+for (a, b) in [(1.0, 2.0), (2.5, 3.0), (5.0, 6.0)] { for k in Int(a * 8000)..<Int(b * 8000) { vx[k] = 0.03 * sin(Float(k) * 0.7) } }
+let vt = Rules.voiceTalk(vx, rate: 8000)
+same(vt.seg.map { $0.map { ($0 * 100).rounded() / 100 } }, [[1, 3], [5, 6]], "음성: 말하는 구간")
+check(vt.gain == 8, "실패: 작게 녹음된 소리는 키워야 해요 (\(vt.gain))")
+same(Rules.voiceTalk([Float](repeating: 0, count: 8000), rate: 8000), Rules.Talk(seg: [], gain: 1), "음성: 조용하면 말 없음")
+same([0, 1, 2, 3.05, 3.8, 4.9, 6.05].map { (Rules.duckAt(vt.seg, $0) * 100).rounded() / 100 }, [1, 0.22, 0.22, 0.22, 1, 0.74, 0.22], "음성: 말할 때만 음악이 작아짐")
+same(Rules.voiceStart([2, 3, 2], 1, after: 0), 2.12, "음성: 장면 시작 0.12초 뒤")
+same(Rules.voiceStart([2, 3, 2], 1, after: 2.5), 2.5, "음성: 앞 문장이 안 끝났으면 밀기")
+}
 
 // ---------- 결과 ----------
 if fails.isEmpty {

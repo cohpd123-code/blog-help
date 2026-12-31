@@ -12,6 +12,7 @@ import SwiftUI
             WarnBox(post: post, draft: draft).coach("warns")
             ReelStage(post: post, draft: draft)
             if !(draft.hooks ?? []).isEmpty { HookCard(draft: draft).id("hooks") }
+            VoiceCard(post: post, draft: draft).id("voice")
             MusicCard(post: post).id("music")
             ScenesCard(post: post, draft: draft)
             if !draft.notice.isEmpty {
@@ -33,8 +34,8 @@ import SwiftUI
 
     var body: some View {
         VStack(spacing: 10) {
-            Group {   // 옮기기 창(같은 미리보기·영상 만들기)이 열려 있으면 이쪽 그림은 내려놓아 메모리를 아낀다
-                if store.shipOpen { Color.clear } else { ReelPreview(post: post, width: 200) }
+            Group {   // 옮기기 창·녹음 창(같은 미리보기·영상 만들기)이 열려 있으면 이쪽 그림은 내려놓아 메모리를 아낀다
+                if store.shipOpen || store.voiceOpen { Color.clear } else { ReelPreview(post: post, width: 200) }
             }
             .frame(width: 200, height: 200 * 16 / 9)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -134,7 +135,10 @@ import SwiftUI
     }
 }
 
-// 영상에 들어가는 정보: 📍 위치 칩 · 마지막 정보 카드 (웹 reelPaper 와 같은 문구)
+/// 초 글자: 2.0 → "2", 2.8 → "2.8"
+private func sec2(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
+
+// 영상에 들어가는 정보: 📍 위치 칩 · 마지막 카드 · 가격 스티커 · 예고 (웹 reelPaper 와 같은 문구)
 private struct InReelCard: View {
     let draft: Draft
 
@@ -145,10 +149,16 @@ private struct InReelCard: View {
                 Text(verbatim: "📍 위치 칩 (둘째 장면): \(pin)").font(.body).fixedSize(horizontal: false, vertical: true)
             }
             if draft.hasCard {
-                Text(verbatim: "마지막 카드 (\(String(Rules.CARD_SEC))초): 「\((draft.cardHead ?? "").isEmpty ? "가기 전에 저장해 두세요" : draft.cardHead!)」"
+                Text(verbatim: "마지막 표 (\(sec2(Rules.cardSec(draft)))초): 「\((draft.cardHead ?? "").isEmpty ? "가기 전에 저장해 두세요" : draft.cardHead!)」"
                      + (draft.card ?? []).map { (r: [String]) -> String in " · " + r.prefix(2).joined(separator: " ") }.joined()
                      + ((draft.cardShare ?? "").isEmpty ? "" : " · 「\(draft.cardShare!)」"))
                     .font(.body).fixedSize(horizontal: false, vertical: true)
+            }
+            if let b = draft.badge, !b.isEmpty {
+                Text(verbatim: "가격 스티커 (첫 장면): \(b.joined(separator: " "))").font(.body).fixedSize(horizontal: false, vertical: true)
+            }
+            if let t = draft.tease, !t.isEmpty {
+                Text(verbatim: "예고 (셋째 장면): \(t)").font(.body).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
@@ -212,9 +222,13 @@ private struct CaptionCard: View {
     // '장면 1 · 사진 1 · 2초' (b.sec 가 없거나 0 이면 2초)
     private func label(_ b: Block) -> String {
         let sec: Double = (b.sec ?? 0) == 0 ? 2 : (b.sec ?? 2)
-        let secText: String = sec == sec.rounded() ? String(Int(sec)) : String(sec)
         let media: String = b.media.map { String($0) } ?? ""
-        return "장면 \(i + 1) · \(kindOf(draft, b)) \(media) · \(secText)초" + ((b.start ?? 0) != 0 ? " · \(sec2(b.start ?? 0))초부터" : "")
+        var out: String = "장면 \(i + 1) · \(kindOf(draft, b)) \(media) · \(sec2(sec))초"
+        if let s = b.start, s != 0 { out += " · \(sec2(s))초부터" }
+        if let s = b.step, !s.isEmpty { out += " · 번호 「\(s)」" }
+        if b.stop == true { out += " · 흑백 잠깐" }
+        if b.whole == true { out += " · 액자" }
+        return out
     }
 
     @ViewBuilder private func thumb(_ b: Block) -> some View {
@@ -230,8 +244,6 @@ private struct CaptionCard: View {
                 .accessibilityLabel("지워진 사진")
         }
     }
-
-    private func sec2(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
 
     private var tools: some View {
         let n: Int = i + 1

@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -101,6 +102,7 @@ fun Root(store: Store) {
                     }) { PostScreen(store, id) }
                 }
                 if (sheet) ShipSheet(store)
+                if (store.voice.recOpen && !store.needLogin && !sheet) key(cur?.id, cur?.draft) { VoiceRecDialog(store) }   // 릴스 음성: 내 목소리 녹음
                 if (store.myStyleOpen && !store.needLogin) MyStyleDialog(store)   // ⋮ → 내 말투 배우기
                 if (store.myInstaOpen && !store.needLogin) MyInstaDialog(store)   // ⋮ → 글 끝 인스타 안내 (G-04)
                 store.monthOpen?.let { if (!store.needLogin) PerfScreen(store, it) }   // 목록 위 [성과 보기]

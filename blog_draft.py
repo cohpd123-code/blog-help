@@ -409,7 +409,8 @@ def reels(info):
     return info.get("채널") == "인스타"
 
 
-CARD_SEC = 2.8   # 끝 정보 카드 길이: 웹 app.js·안드로이드 Rules.kt·아이폰 Rules.swift 와 같게
+CARD_SEC = 2.8   # 초안에 cardSec 가 없을 때(예전 초안·예전 앱)의 끝 카드 길이
+card_sec = lambda n: {3: 4.0, 4: 4.5}.get(n, 5.0 if n > 4 else 3.0)   # 줄 수에 맞춘 끝 카드 길이: 1초 12자로 읽을 만큼 (2026-12-30 릴스회의_V05, 3줄이 4.5초면 멈춘 그림처럼 보였다)
 
 
 def reels_rules(info):
@@ -427,32 +428,44 @@ def reels_rules(info):
   open 고르는 기준: ① 첫 1초 안에 눈에 띄는 움직임·변화 (지글지글·김·치즈 늘어남·붓기·자르기·입수·달려옴·놀란 표정) ② 주인공(음식·제품·사람)이 크게 보임 ③ 준비·걷기·입장·풍경보다 결과·절정의 순간 ④ 또렷함.
   start 는 그 일이 시작되기 전이 아니라 이미 일어나고 있는 초로 적는다. 완벽하지 않아도 멈춘 사진보다 낫다.
   영상이 모두 '저화질'이거나, 흔들림·어두움으로 무엇인지 알아볼 수 없는 구간뿐일 때만 open 을 [] 로 하고 best 사진으로 연다.
-  사진은 첫 장면에 몰지 말고 영상 컷 사이에 끼운다 (메뉴판·가격·전체 모습 같은 정보 장면). 마지막 장면은 잔잔한 영상 구간이 있으면 그것.
+  사진은 첫 장면에 몰지 말고 영상 컷 사이에 끼운다 (메뉴판·가격·전체 모습 같은 정보 장면). 마지막 장면은 움직임이 살아 있는 영상 구간이 있으면 그것.
+  가게 외관·간판 사진은 둘째~넷째 장면에만 둔다. 이웃한 두 장면은 크기를 다르게 (전체가 보이는 장면 ↔ 가까이 찍은 장면). 음식 전체(냄비·상)가 보이는 장면을 셋째 장면 안에 한 번 넣고, see 에 '냄비 전체'처럼 적는다.
   음식·제품이 주인공인 글에서 영상으로 열었으면 둘째 장면은 best 사진으로 (3초 안에 대표 메뉴가 보이게).
-  질문형("이 ○○ 진짜일까?") / 결론형("○○에서 ○○ 정착") / 숫자형("○○원에 이 양?" — 숫자는 작성자가 알려 준 것만)
+  궁금하게 묻는 질문형이 손을 가장 잘 멈추게 한다. 특별한 이유가 없으면 질문형을 쓴다 (이 글의 가장 색다른 사실을 물음으로. 모양: "○○에 ○○이 있다고?").
+  질문형("이 ○○ 진짜일까?") / 결론형("○○에서 먹은 ○○○") / 숫자형("○○원에 이 양?" — 숫자는 작성자가 알려 준 것만)
   hooks 에 세 유형 후보를 하나씩(각 15자 이내) 쓰고, 그중 가장 센 것을 첫 장면 자막으로 쓴다 (작성자가 화면에서 바꿔 고를 수 있다).
   첫 장면에는 훅 하나만 크게 들어간다 (커버 문구는 첫 장면에 따로 그리지 않는다).
 - 흐름: 훅 → 어디·무엇인지 → 핵심 장면들 → (작성자가 아쉬운 점을 말했을 때만) 아쉬운 점 한 가지 → 마지막 장면 = 마무리 한마디.
   작성자가 아쉬운 점을 말하지 않았으면 아쉬운 점 장면·캡션 줄을 만들지 않는다 (작성자 말에 없는 단점·사정을 짐작해서 지어내지 않는다).
-- outro: 마무리 한마디 14자 이내. 작성자의 느낀 점에 있는 말로만 (작성자가 말하지 않은 재방문 의사·추천·감탄은 쓰지 않는다). 마지막 장면 자막으로 크게 들어간다.
+- outro: 마무리 한마디 14자 이내. 작성자의 느낀 점에 있는 말이나 마지막 장면 see 에 보이는 모습으로만 (작성자가 말하지 않은 재방문 의사·추천·감탄은 쓰지 않는다). 마지막 장면 자막으로 크게 들어간다.
   릴스 편집 전문가처럼 쓴다: 작성자 문장을 그대로 옮기지 말고, 영상 전체를 한 줄로 정리하는 여운 있는 말로 다듬는다.
   ① 첫 장면 훅에 답하듯 끝낸다 (질문 훅이면 그 답, 결론 훅이면 그 이유) ② 작성자 말 중 가장 구체적인 사실 하나(누가·무엇이·어땠는지)를 담는다
   ③ '~했던 ○○'·'○○, 이 맛'처럼 명사로 끝내거나 짧게 끊어 말끝을 남긴다 ④ 앞 장면 자막에 나온 말을 되풀이하지 않는다 ⑤ 상투어(최고·강추·꼭 가세요·인생○○·여기 어때요)·이모지·팔로우/저장 권유는 쓰지 않는다 (권유는 끝 카드가 한다).
   예) 작성자 '국물이 진해서 해장이 됐어요' + 훅 '이 국물 실화?' → '해장까지 끝낸 진한 국물' (모양만 참고, 그대로 쓰지 않는다)
-  마지막 장면은 여운 있는 장면(영상이면 2.5~3.5초의 잔잔한 구간 — 조금 느리게 재생된다).
-- 장면 길이 sec: 사진 2~3초(사진이 8장보다 적으면 3~3.5초). 영상 컷은 훅 1.2~1.8초, 중간 1.5~2.5초, 마무리 2.5~3.5초. 같은 길이를 세 장면 넘게 잇지 말고 짧은 장면과 긴 장면을 섞는다 (리듬).
-  릴스는 기본 20초 이상 (사용자 기준). 영상 길이 합이 20초 이상이면 전체 20~28초·컷 9~13개로 좋은 구간을 빠짐없이 쓴다. 영상이 적으면 한 영상의 서로 다른 구간을 여러 컷으로 나눠 20초를 채운다. 사진만이면 전체 20~30초 (첫 장면 훅만 1.5~2초로 짧게).
-  사진·영상이 많으면(합쳐서 8개 이상, 또는 영상 길이 합 40초 이상) 20초 안에서 끊지 말고 좋은 장면을 더 넣어 최대 40초·컷 16개까지 쓴다 (40초는 넘기지 않는다).
+  '잠깐!' 장면이 있으면 예고한 것의 이름은 바로 다음 장면에서 한 번만 말하고, 마지막 한마디에는 그 이름과 '마무리'를 다시 쓰지 않는다. 마지막 화면에 보이는 동작이나 첫 장면 훅의 답으로 끝낸다 (모양: "바닥까지 싹싹").
+  마지막 장면은 손이 움직이거나 김이 나는 것처럼 살아 있는 장면(1.8~2.2초).
+- 장면 길이 sec: 9자 이하 자막은 1.3~1.6초, 그보다 긴 자막은 1.6~2.2초, 메뉴판 1.8~2.4초, 마무리 1.8~2.2초. 첫 장면 훅은 1.2~1.8초. 한 장면을 길게 끌지 말고 컷을 더 넣는다 (멈춘 화면은 넘겨 버린다). 짧은 장면과 긴 장면을 섞는다 (리듬).
+  릴스는 끝 카드(3~5초)까지 20~26초, 컷 9~12개. 영상이 적으면 한 영상의 서로 다른 구간을 여러 컷으로 나눠 쓴다.
+  사진·영상이 많으면(합쳐서 8개 이상, 또는 영상 길이 합 40초 이상) 20초 안에서 끊지 말고 좋은 장면을 더 넣어 끝 카드까지 최대 40초·컷 16개까지 쓴다 (40초는 넘기지 않는다).
   같은 미디어(사진·영상 구간)를 장면 두 번에 쓰지 않는다 — 장면마다 다른 사진이나 영상의 다른 구간. 자막도 장면마다 다른 말로 (같은 말·같은 정보를 두 번 쓰지 않는다).
 - 자막 text: 장면마다 한 줄, 15자 이내. 화면에 크게 들어갈 짧은 말. 이모지는 자막 전체에서 2개까지. 그 장면 사진에 보이는 것과 맞는 말만.
 - 둘째 장면 자막에는 가게(제품) 이름이나 동네를 넣는다 (보는 사람이 '어디야?'를 가장 먼저 궁금해한다). 커버(title)에 있는 말을 되풀이하지 말고 커버에 없는 정보(지점·메뉴·숫자)를 붙인다. '솔직 후기' 같은 말은 커버에만.
+- 어느 가게에나 붙일 수 있는 말(유명한·맛있는·스타일·조합·조화·추천·필수·다양한)로 자막을 만들지 않는다. 그 자리에 재료 이름·숫자·지금 일어나는 동작을 쓴다 (모양: "○○ 투하!", "○○ 보글보글", "○○ 2,000원!"). 작성자 문장을 그대로 옮기지 않는다.
+- 작성자의 말이나 메뉴판에 없는 재료는 겉모습만 보고 이름을 단정하지 않는다. '미나리·한우'처럼 짐작한 이름 대신 채소·고기·해산물처럼 넓은 말로 쓴다. see 와 자막, 캡션 모두.
+- 9자가 넘는 자막은 띄어쓰기에서 앞뒤로 나뉘어 차례로 뜬다. 앞은 궁금하게, 뒤는 답이 되게 쓴다 (모양: "○○에서 먹은 ○○○", "마무리는 ○○○"). 뒤는 서술어(올라가요·좋아요)로 끝내지 말고 이름·숫자로 끝낸다. 말할 것이 짧으면 9자 이내로 써서 한 번에 뜨게 한다 (모양: "채소 듬뿍").
+- hi: 자막에서 색을 넣을 낱말 하나. 메뉴·재료·지역·숫자처럼 가장 중요한 말, 8자 이내, 둘로 나뉘는 자막이면 뒤쪽 답 낱말, text 에 있는 글자 그대로 (모든 자막 장면에).
+- step: 재료 넣는 순서·놀이 종류·장점처럼 나란한 장면이 2~4개 이어지면 반드시 그 장면마다 그 장면의 이름 5자 이내 (화면 위에 ①②③ 번호와 함께 뜬다). 그 장면에 보이는 것의 이름만 쓴다 (채소·라면사리 O, 특징·재료·꿀조합·가격·메뉴 X). 그런 장면이 없으면 쓰지 않는다. 자막과 똑같은 말이면 자막을 바꾼다.
+- "stop": true 는 많아야 한 장면. 마지막에 볶음밥·디저트·반전처럼 따로 자랑할 것이 있을 때 쓴다. 전체의 60~75% 지점, 마지막 볼거리 바로 앞 장면에 붙이면 흑백 화면에 붉은 자막으로 잠깐 멈춘 느낌을 준다 (1.5~2초).
+  자막은 '잠깐!'으로 시작하고 바로 다음 장면에 실제로 나오는 것을 예고한다 (모양: "잠깐! ○○이 남았어요"). hi 는 예고하는 것의 이름이고, 다음 장면 자막에 그 이름을 꼭 넣는다. 흑백 장면의 media 는 예고하는 것이 아니라 앞에 나온 음식·장면으로. 예고할 것이 없으면 쓰지 않는다.
+- badge: 첫 장면에 붙는 가격 스티커 ["1인분", "○○,○○○원"]. 작성자·가게 소개가 알려 준 대표 메뉴 가격만. 모르면 []. badge 를 쓰면 메뉴판 장면 자막은 다른 가격으로 (같은 숫자 되풀이 금지).
 - 자막은 감탄보다 정보: 메뉴 이름·맵기·양처럼 화면과 작성자 말에 있는 구체적인 것을 쓴다.
 - title: 커버(썸네일) 문구, 12자 이내, 이모지 없이. 첫 장면 자막과 같은 말을 되풀이하지 않는다 (커버 = 가게·메뉴 이름, 첫 자막 = 훅).
 - best: 가장 먹음직한 대표 메뉴(제품이면 제품 전체) 사진 번호 하나. 외관·입구·간판·메뉴판·자리 사진은 고르지 않는다. 썸네일(커버)이 된다. 첫 장면은 위 '영상 우선'을 따른다.
-- 메뉴판·영수증·안내문처럼 글씨를 끝까지 읽어야 하는 사진 장면에는 "whole": true 를 붙인다 (화면이 잘리지 않게 훑어 보여 준다).
+- 메뉴판·안내문·간판·가게 외관처럼 전체가 보여야 하는 사진 장면에는 "whole": true 를 붙인다 (액자에 넣어 전체를 보여 준다). 음식·사람 사진에는 붙이지 않는다.
 - pin: 둘째 장면에 붙는 위치 칩. 동네·역 이름 12자 이내 (모양: "○○역 근처", "○○동"). 가게 이름은 넣지 않는다 (자막에 이미 있다). 둘째 장면 자막에 같은 말이 있으면 "". 주소·가게 소개·작성자 말에 있는 것만, 모르면 "".
-- card: 영상 마지막 {CARD_SEC:g}초 '저장해 두세요' 정보 카드 (저장·보내기 권유는 서버가 넣는다). [이름, 값] 줄 0~4개. 이름 4자 이내(메뉴·가격·맵기·웨이팅·주차·자리·위치·꿀팁·용량·장점 등 그 글에 맞게), 값 14자 이내. 자막에서 이미 말한 것(같은 숫자·같은 낱말)은 카드에 다시 쓰지 말고, 자막에 없는 정보만 (자막을 그대로 되풀이하면 촌스러워요).
-  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실만 쓴다 (가격·웨이팅·주차는 작성자가 말한 것만). 값에 '추천·강추' 같은 평가를 붙이지 않는다. 아는 것만 0~4줄 (모르면 []).
+- card: 영상 마지막의 '한 장 정리' 표 (저장·보내기 권유는 서버가 넣는다). 이것만 저장해 두면 되게 [이름, 값] 줄 3~6개. 작성자 말·가게 소개·메뉴판과 안내문 사진을 다시 훑어 가격·시간·주차·나이·조심할 것을 빠짐없이 모은다 (자막에 쓴 것도 넣는다. 아는 사실이 있는데 비워 두면 틀린 답이다). 이름 4자 이내(메뉴·추가·마무리·주차·자리·예약·주의·문의·용량·장점 등 그 글에 맞게), 값 24자 이내.
+  가격은 메뉴마다 한 줄로 (모양: ["메뉴", "○○ 1인 ○○,○○○원"], ["추가", "○○, ○○ 각 ○,○○○원"]). 자막에 나온 가격도 여기 다시 모은다. 브레이크타임·휴무처럼 조심할 것은 이름을 '주의'로.
+  작성자의 느낀 점·질문 답·가게 소개·주소에 있는 사실과, 메뉴판·안내문 사진에 또렷이 읽히는 글자만 쓴다 (흐려서 확실하지 않은 숫자는 쓰지 않는다. 웨이팅·주차는 작성자가 말한 것만). 값은 숫자·이름 같은 사실만 (맛·느낌·평가는 쓰지 않는다).
   작성자가 '누구에게 추천할지' 질문에 답했으면 맨 앞에 ["이런 분께", 그 답의 대상을 줄인 말] 한 줄 (예: 답 '데이트로 또 갈래요' → "데이트할 때"). 답에 없는 대상은 쓰지 않는다.
 
 [캡션]
@@ -469,11 +482,11 @@ def reels_rules(info):
 - 사진·정보로 알 수 없는 것(거리, 주차, 웨이팅, 영업시간, 재료 등)은 꺼내지 않는다. "[확인 필요]"는 꼭 필요할 때 최대 1번.
 - 가게·제품 소개에서 강조해 달라는 점은 장면 자막이나 캡션에 넣는다.
 {pay_rule(info)}{style_rule(info)}
-- 치료·개선·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다. 판매가·할인 여부는 쓰지 않는다.{f"{chr(10)}- 가이드 금지 사항(반드시 지킨다): {rule}" if rule else ""}
+- 치료·개선·효과 보장 같은 단정 표현, "최고·1위·유일·최저가" 같은 최상급 표현을 쓰지 않는다. 할인 여부와 온라인 판매가는 쓰지 않는다.{f"{chr(10)}- 가이드 금지 사항(반드시 지킨다): {rule}" if rule else ""}
 
 [출력] 아래 모양의 JSON 하나만 출력한다.
-{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: 0~4초 …, 6~11초 …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "open": [{{"media": 2, "start": 6.5, "sec": 1.5, "x": 0.45, "why": "물에 뛰어드는 순간"}}], "blocks": [{{"media": 2, "start": 6.5, "sec": 1.5, "x": 0.45, "text": "훅 자막"}}, {{"media": 1, "sec": 2, "x": 0.5, "text": "자막"}}, {{"media": 3, "sec": 3, "text": "메뉴판 자막", "whole": true}}], "outro": "마무리 한마디", "pin": "위치 칩", "card": [["메뉴", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
-- see 를 먼저 쓴다: 미디어마다 번호와 화면에 실제로 보이는 것을 한 줄씩 (예: "3: 가게 입구와 간판"). 영상은 구간마다 (예: "2: 0~4초 입수, 6~11초 산호 위 유영, 18~20초 수면 실루엣"). 장면 자막·best·whole 은 이 see 와 맞게 고른다 (입구 사진에 좌석 이야기를 붙이는 식으로 섞지 않는다).
+{{"see": ["1: 사진 1에 보이는 것 한 줄", "2: 0~4초 …, 6~11초 …"], "title": "커버 문구", "hooks": ["질문형 훅", "결론형 훅", "숫자형 훅"], "best": 1, "open": [{{"media": 2, "start": 6.5, "sec": 1.5, "x": 0.45, "why": "물에 뛰어드는 순간"}}], "blocks": [{{"media": 2, "start": 6.5, "sec": 1.5, "x": 0.45, "text": "훅 자막", "hi": "낱말"}}, {{"media": 1, "sec": 2, "x": 0.5, "text": "자막", "hi": "낱말", "step": "이름1"}}, {{"media": 4, "sec": 2, "x": 0.5, "text": "자막", "hi": "낱말", "step": "이름2"}}, {{"media": 3, "sec": 3, "text": "메뉴판 자막", "hi": "낱말", "whole": true}}, {{"media": 2, "start": 9, "sec": 1.5, "x": 0.5, "text": "잠깐! 예고", "hi": "낱말", "stop": true}}], "outro": "마무리 한마디", "pin": "위치 칩", "badge": ["1인분", "가격"], "card": [["메뉴", "값"], ["추가", "값"], ["주차", "값"], ["주의", "값"]], "caption": "캡션", "hashtags": ["#태그"]}}
+- see 를 먼저 쓴다: 미디어마다 번호와 화면에 실제로 보이는 것을 한 줄씩 (예: "3: 가게 입구와 간판"). 메뉴판·요금표는 "번호: 메뉴판: 이름 가격원, 이름 가격원, …" 모양으로, 또렷이 읽히는 이름과 가격을 하나도 빼지 말고 그대로 옮겨 적는다 ('각종 사리'처럼 묶지 않는다. 흐린 숫자는 적지 않는다). 영상은 구간마다 (예: "2: 0~4초 입수, 6~11초 산호 위 유영, 18~20초 수면 실루엣"). 장면 자막·best·whole 은 이 see 와 맞게 고른다 (입구 사진에 좌석 이야기를 붙이는 식으로 섞지 않는다).
 - 첫 장면을 바꿔 달라는 요청이 있으면 그대로 따른다.
 - blocks 는 장면 순서. media 는 미디어 번호(모든 장면에 꼭 있음). 영상 장면은 start 도 꼭 있음.
 - hashtags 는 3~5개 (인스타는 5개까지만 허용). 지역+맛집 → 상호 → 메뉴 → 상황 순서.
@@ -499,6 +512,7 @@ def build_reels_prompt(info, media):
 유형: {info.get("유형", "제품리뷰")}
 분야: {info.get("분야") or "(미지정)"}
 대상: {info.get("대상", "(미지정)")}
+주소: {info.get("지도") or "(없음)"} (동네 이름은 여기서만. 가게 이름에 든 지명은 위치가 아니다)
 제공받은 것: {info.get("제공받은것") or "(없음)"}{used_for(info)}
 가게·제품 소개 (가이드에 적힌 사실, 써도 됨): {info.get("소개") or "(없음)"}
 작성자의 느낀 점·알고 있는 사실: {info.get("한줄평") or "(없음)"}
@@ -545,9 +559,10 @@ def build_prompt(info, media):
 def build_reels_revise_prompt(info, draft, request):
     current = {
         "title": draft["title"],
-        "blocks": [{"장면": i, "media": b["media"], **{k: b[k] for k in ("start", "x") if k in b}, "sec": b.get("sec", 2), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
+        "blocks": [{"장면": i, "media": b["media"], **{k: b[k] for k in ("start", "x", "hi", "step", "stop", "whole") if k in b}, "sec": b.get("sec", 2), "text": b["text"]} for i, b in enumerate(draft["blocks"], 1)],
         "outro": draft.get("outro", ""),
         "pin": draft.get("pin", ""),
+        "badge": draft.get("badge", []),
         "card": draft.get("card", []),
         "caption": draft.get("caption", ""),
         "hashtags": draft["hashtags"],
@@ -574,7 +589,8 @@ def build_reels_revise_prompt(info, draft, request):
 {media}
 {("[미디어에 보이는 것 (처음 볼 때 적어 둔 것, 영상 구간을 고를 때 쓴다)]" + chr(10) + chr(10).join(draft["see"]) + chr(10)) if draft.get("see") else ""}
 {reels_rules(info)}
-- 출력의 blocks 에는 "장면" 번호를 넣지 않는다."""
+- 출력의 blocks 에는 "장면" 번호를 넣지 않는다.
+- card 에 지금 없는 줄을 새로 넣지 않는다 (요청이 있을 때만)."""
 
 
 def build_revise_prompt(info, draft, request, look=False):
@@ -890,18 +906,30 @@ CARD_SHARE = {"맛집": ("같이 갈 사람에게 보내기", "맛집 찾는 친
               "골프": ("같이 칠 동반자에게 보내기", "골프 친구에게 보내기")}
 
 
-def card_head(info, pin=""):
-    """끝 카드 노란 띠 = 저장 권유. 장소 글에 짧은 위치 칩이 있으면 '세부 가기 전에 저장'처럼 그곳 이름으로."""
-    p = re.sub(r"\s*근처$", "", str(pin or "")).strip()
-    if area(info) in PLACES and p and len(p) <= 6:
-        return f"{p} 가기 전에 저장"
+CITY = re.compile(r"(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별|광역|특별자치)?[시도]?$")
+
+
+def town(pin):
+    """위치 칩에서 권유에 쓸 동네 한 낱말: '태백 황지동' → 태백, '서울 성동구 성수동' → 성수동, '판교역 근처' → 판교역. 길면 ''."""
+    w = re.sub(r"\s*(?:근처|앞|옆)$", "", str(pin or "")).split()
+    p = (w[-1] if CITY.match(w[0]) else w[0]) if w else ""
+    p = re.sub(r"(?<=..)(?<!신도)[시군]$", "", p)
+    return p if len(p) <= 6 else ""
+
+
+def card_head(info, pin="", rows=0):
+    """끝 카드 저장 권유. 장소 글에 위치 칩이 있으면 그곳 이름으로. 표가 3줄은 돼야 '저장하면 끝'이라고 할 수 있다."""
+    p = town(pin)
+    if area(info) in PLACES and p:
+        return f"저장하면 {p} 갈 때 끝!" if rows > 2 else f"{p} 가기 전에 저장"
     return CARD_SAVE.get(area(info), "나중에 꺼내 보게 저장")
 
 
-def card_share(info):
-    """끝 카드 흰 알약 = 보내기 권유 (내돈내산이면 같이 갈 사람, 체험단이면 정보가 필요한 사람)."""
+def card_share(info, pin=""):
+    """끝 카드 보내기 권유 (내돈내산이면 같이 갈 사람, 체험단이면 정보가 필요한 사람)."""
     two = CARD_SHARE.get(area(info), ("필요한 친구에게 보내기",) * 2)
-    return two[0] if self_paid(info) else two[1]
+    p = town(pin) if area(info) in PLACES and two[0].startswith("같이 갈") else ""
+    return f"{p} {two[0]}".strip() if self_paid(info) else two[1]
 
 
 def card_cta(caption, info):
@@ -912,54 +940,96 @@ def card_cta(caption, info):
     return c + "\n" + ("같이 갈 사람에게 보내 두세요" if self_paid(info) and area(info) in PLACES else "나중에 꺼내 보게 저장해 두세요")
 
 
-def stretch(blocks, media):
-    """20초(REEL_MIN)가 안 되면 영상 컷을 먼저 재료 안에서(다음 컷·영상 끝 전까지, 컷당 4초까지) 늘리고, 그래도 모자라면 사진 장면을 3.5초까지 고르게 늘린다 (첫 장면 훅은 그대로).
-    4초짜리 정지 사진은 지루해 넘겨 버린다 (이치란 릴스 분석 2026-12-19): 사진이 적으면 20초보다 짧아도 빠른 쪽이 낫다 (짧다는 안내만)."""
-    short = REEL_MIN - sum(b["sec"] for b in blocks)
-    for k, b in enumerate(blocks):
+def slot(blocks, end):
+    """컷을 끼울 자리: '잠깐!' 장면이 있으면 그 앞 (예고와 답 사이를 벌리지 않게), 없으면 end."""
+    return next((k for k, b in enumerate(blocks) if k and b.get("stop")), end)
+
+
+def span(b, last=False):
+    """그 장면의 (가장 짧게, 가장 길게) 초. 자막 한 덩어리를 2초씩 세워 두면 늘어진다 (2026-12-30 릴스회의_V05: 주신 영상은 평균 1.3초, 우리는 2초였다)."""
+    t = b.get("text") or ""
+    n, w, hi = len(t.replace(" ", "")), t.split(), (b.get("hi") or "").split()
+    if b.get("stop"):
+        return 1.7, 1.8
+    if b.get("whole"):
+        return 1.8, 2.4
+    if n > 9:
+        return 1.6, 2.2
+    if last:
+        return 1.6, 1.8
+    return (1.6 if n > 7 and hi and any(x.startswith(hi[0]) for x in w[1:]) else 1.3), 1.6   # 8~9자는 색 낱말이 뒤에 있으면 둘로 나뉜다 (화면 beatsOf 와 같게)
+
+
+def stretch(blocks, media, card=0):
+    """첫 초안의 장면 길이 맞추기: ① 장면마다 span 안으로 ② 끝 카드까지 20초(REEL_MIN)가 안 되면 뒤 장면부터 한도까지 늘리고 ③ 영상의 안 쓴 구간을 새 컷으로 ④ 그래도 모자라면 2.5초(사진뿐이면 3초)까지.
+    예전엔 카드를 빼고 20초를 앞 장면부터 채워서, 장면을 짧게 써도 2초씩으로 되돌아갔다. 고치기·다시 검사에서는 부르지 않는다 (길이가 바뀌면 녹음한 목소리가 어긋난다)."""
+    end = len(blocks) - 1
+
+    def room(b):   # 영상 컷이 다음 컷이나 영상 끝에 닿기까지 더 늘릴 수 있는 초
         m = media[b["media"] - 1]
-        if short <= 0 or not k or m["kind"] != "영상" or not m.get("dur"):
-            continue
-        st = b.get("start", 0)
-        nxt = min([c.get("start", 0) - .5 for c in blocks if c is not b and c["media"] == b["media"] and c.get("start", 0) > st] + [m["dur"] - CUT_TAIL])
-        add = min(short, 4.0 - b["sec"], nxt - st - b["sec"])
-        if add > 0:
-            b["sec"] = round(b["sec"] + add, 1); short -= add
-    # 그래도 모자라면 영상의 아직 안 쓴 구간을 자막 없는 컷(3초)으로 마지막 장면 앞에 더한다 (영상당 CUT_MAX 컷까지, 사용자 2026-12-20 '기본 20초')
-    for n, m in enumerate(media, 1):
         if m["kind"] != "영상" or not m.get("dur"):
-            continue
-        while short > 0.5 and sum(c["media"] == n for c in blocks) < CUT_MAX:
-            used = sorted((c.get("start", 0), c.get("start", 0) + c["sec"]) for c in blocks if c["media"] == n)
-            at, gap = CUT_HEAD, None
-            for st, en in used + [(m["dur"] - CUT_TAIL, 0)]:
-                if st - at >= 2.1:   # 앞뒤 컷과 0.3초씩 띄운다 (덜 띄우면 고치기에서 겹친 컷으로 보고 빠졌다)
-                    gap = (round(at + .3, 1), round(min(3.0, st - at - .6, short), 1))
+            return 9
+        st = b.get("start", 0)
+        nxt = min([c.get("start", 0) - .3 for c in blocks if c is not b and not c.get("stop") and c["media"] == b["media"] and c.get("start", 0) > st] + [m["dur"] - CUT_TAIL])
+        return nxt - st - b["sec"]
+
+    for k, b in enumerate(blocks):
+        lo, hi = span(b, k == end)
+        if k:
+            b["sec"] = round(min(hi, b["sec"]) if b["sec"] >= lo else b["sec"] + max(0, min(lo - b["sec"], room(b))), 1)
+    short = REEL_MIN - card - sum(b["sec"] for b in blocks)
+
+    def grow(cap):   # 0.1초씩 뒤에서부터 돌아가며. 둘째·셋째 장면(가장 많이 넘기는 자리)은 맨 나중
+        nonlocal short
+        n = len(blocks)
+        for group in (range(n - 1, 2, -1), range(min(2, n - 1), 0, -1)):
+            while short > .05 and (ks := [k for k in group if blocks[k]["sec"] + .05 < cap(k) and room(blocks[k]) >= .1]):
+                for k in ks:
+                    if short > .05:
+                        blocks[k]["sec"] = round(blocks[k]["sec"] + .1, 1); short -= .1
+
+    grow(lambda k: span(blocks[k], k == len(blocks) - 1)[1])
+
+    def spot(n):   # 새 컷 자리: 번호 장면 사이·'잠깐!' 앞뒤는 피하고 장면이 5개 넘으면 첫 세 장면(훅·둘째로 센 구간)도 그대로, 자막 없는 컷은 둘까지만 잇는다. 없으면 None
+        def bare(k):   # k 자리에 넣으면 자막 없는 컷이 몇 개 이어지나
+            a = next((i for i in range(k - 1, -1, -1) if blocks[i]["text"]), -1)
+            z = next((i for i in range(k, len(blocks)) if blocks[i]["text"]), len(blocks))
+            return z - a
+        at = [k for k in range(3 if end > 3 else 2, len(blocks)) if not blocks[k].get("stop") and not blocks[k - 1].get("stop") and not (blocks[k - 1].get("step") and blocks[k].get("step"))]
+        at = [k for k in at or [slot(blocks, max(1, len(blocks) - 1))] if bare(k) <= 2]
+        return max(at, key=lambda k: (n not in [c["media"] for c in blocks[k - 1:k + 1]], -bare(k), k), default=None)
+    vids, go = [n for n, m in enumerate(media, 1) if m["kind"] == "영상" and m.get("dur") and not m.get("blind")], True
+    while go and short > .5 and len(blocks) < 16:   # 영상마다 한 컷씩 돌아가며 (한 영상만 연달아 붙지 않게)
+        go = False
+        for n in vids:
+            if short <= .5 or sum(c["media"] == n and not c.get("stop") for c in blocks) >= CUT_MAX:
+                continue
+            m, at = media[n - 1], CUT_HEAD
+            for st, en in sorted((c.get("start", 0), c.get("start", 0) + c["sec"]) for c in blocks if c["media"] == n) + [(m["dur"] - CUT_TAIL, 0)]:
+                if st - at >= 1.9:   # 앞뒤 컷과 0.3초씩 띄운다 (덜 띄우면 고치기에서 겹친 컷으로 보고 빠졌다)
+                    if (k := spot(n)) is None:
+                        break
+                    sec = round(min(1.6, st - at - .6), 1)
+                    blocks.insert(k, {"media": n, "start": round(at + .3, 1), "sec": sec, "text": ""})
+                    short -= sec; go = True
                     break
                 at = max(at, en)
-            if not gap or gap[1] < 1.5:
-                break
-            blocks.insert(max(1, len(blocks) - 1), {"media": n, "start": gap[0], "sec": gap[1], "text": ""})
-            short -= gap[1]
-    photo = [b for k, b in enumerate(blocks) if k and media[b["media"] - 1]["kind"] == "사진"]
-    for i, b in enumerate(sorted(photo, key=lambda b: b["sec"])):
-        add = min(3.5 - b["sec"], short / (len(photo) - i))   # 남은 모자람을 남은 사진에 고르게
-        if add > 0:
-            b["sec"] = round(b["sec"] + add, 1); short -= add
+    far = 2.5 if vids else 3.0
+    grow(lambda k: 0 if blocks[k].get("stop") else far)
 
 
 def vary(blocks, media):
     """같은 길이 사진 장면이 이어지면 짧게·길게 번갈아(합은 그대로) — 똑같은 박자는 지루하다 (평가 V02 3단계 장면 길이 변화). 첫 장면 훅·영상 컷은 그대로."""
     run = []
     for k, b in enumerate(blocks + [None]):
-        if b and k and media[b["media"] - 1]["kind"] == "사진" and (not run or run[-1]["sec"] == b["sec"]):
+        if b and k and not b.get("stop") and media[b["media"] - 1]["kind"] == "사진" and (not run or run[-1]["sec"] == b["sec"]):
             run.append(b)
             continue
-        for a, c in zip(run[0::2], run[1::2]):   # 둘씩 짝지어 -0.4 / +0.4
-            d = min(.4, a["sec"] - 1.5, 3.4 - c["sec"])
+        for a, c in zip(run[0::2], run[1::2]):   # 둘씩 짝지어 -0.2 / +0.2
+            d = min(.2, a["sec"] - span(a)[0], 3.0 - c["sec"])
             if d > 0:
                 a["sec"], c["sec"] = round(a["sec"] - d, 1), round(c["sec"] + d, 1)
-        run = [b] if b and k and media[b["media"] - 1]["kind"] == "사진" else []
+        run = [b] if b and k and not b.get("stop") and media[b["media"] - 1]["kind"] == "사진" else []
 
 
 CARD_PLAIN = {"좋음", "최대", "상태", "정말", "아주", "보통", "있음", "없음"}
@@ -970,6 +1040,8 @@ def said(row, subs):
     if not subs:
         return False
     name, val = row
+    if name in ("주의", "주차", "예약", "휴무", "시간", "문의") or re.search(r"\d\s?[만천]?\s?원", val):   # 가격은 자막에 나왔어도 끝에 한 장으로 모아 준다 (2026-12-30 서울닭갈비 릴스)
+        return False
     if name in subs:
         return True
     words = re.findall(r"[0-9][0-9.,]*[^\s()]*|[가-힣A-Za-z]{2,}", re.sub(r"\(.*?\)", " ", val))
@@ -1008,17 +1080,125 @@ def fill_rows(info, pin):
     return out
 
 
+nums = lambda t: set(re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d{3})", "", str(t or ""))))   # 숫자를 통째로: 글자로 찾으면 '11,000원' 안에 '1,000원'이 있다고 본다
+won = lambda t: re.sub(r"[^\d]", "", t)
+APART = re.compile(r"\s*[,/|;·]\s*(?!\s*\d{3}(?!\d))")   # 11,000 의 쉼표에서는 나누지 않는다
+
+
+def short_val(v):
+    """끝 표 값 26자까지. 그냥 자르면 '… 쫄면사리 각 3,000원'이 '… 쫄면사리 각 3'으로 나왔다 → 가격은 남기고 앞의 이름을 줄인다."""
+    v = str(v).strip()
+    if len(v) <= 26:
+        return v
+    items, tail = APART.split(v), re.search(r"\s*(?:각\s*)?\d[\d,]*\s?[만천]?\s?원\S*$", v)
+    if tail and len(re.findall(r"\d\s?[만천]?\s?원", v)) == 1:
+        names = APART.split(v[:tail.start()])
+        while len(names) > 1:
+            names.pop()
+            if len(t := f"{', '.join(names)} 등 {tail[0].strip()}") <= 26:
+                return t
+    while len(items) > 1:
+        items.pop()
+        if len(t := ", ".join(items)) <= 26:
+            return t
+    return v[:27].rsplit(" ", 1)[0] if " " in v[:27] else v[:26]
+
+
+MENU = re.compile(r"([가-힣A-Za-z][가-힣A-Za-z0-9 ]{0,13}?)\s*(\([^)]{1,8}\))?\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{4,6})\s?원")
+DRINK = re.compile(r"맥주|소주|음료|콜라|사이다|주류|막걸리|생수|하이볼|와인|사케")
+SIDE_DISH = re.compile(r"사리|공기밥|볶음밥|토핑|추가$|곱빼기")
+
+
+def menu_of(see):
+    """AI 가 메뉴판에서 옮겨 적은 줄 → {이름: 가격}. 또렷하지 않은 모양·같은 이름에 두 값이면 버린다 (짐작하지 않는다)."""
+    out = {}
+    for line in see if isinstance(see, list) else []:
+        m = re.match(r"\s*\d+\s*[:.)]\s*(?:메뉴판|요금표|가격표)\s*[:：|]?\s*(.+)", str(line), re.S)
+        for part in APART.split(m[1]) if m else []:
+            if (x := MENU.fullmatch(part.strip())) and len(x[1].replace(" ", "")) > 1 and 500 <= (n := int(won(x[3]))) <= 300000 and n % 100 == 0:
+                name = x[1].replace(" ", "")
+                out[name] = n if out.get(name, n) == n else None
+    return {k: n for k, n in out.items() if n}
+
+
+def menu_rows(rows, see, info, subs):
+    """끝 표가 5줄이 안 되면 메뉴판에 적힌 것으로 채운다 (릴스회의_V05): 작성자가 말했거나 자막에 나온 메뉴와 곁들이만, 음료는 빼고, 작성자가 적은 가격이 먼저. 돌려주는 값 = (줄, 더했는지)."""
+    said_ = re.sub(r"\s", "", f"{info.get('한줄평') or ''} {info.get('소개') or ''}")
+    mine = [(said_[:m.start()][-12:], int(won(m[1]))) for m in re.finditer(r"(\d[\d,]*)원", said_)]
+    use = {k: n for k, n in menu_of(see).items() if not any(k in near and v != n for near, v in mine)
+           and (k in said_ + subs.replace(" ", "") or SIDE_DISH.search(k)) and (area(info) == "카페·디저트" or not DRINK.search(k) or k in said_)}
+    rows, had, same = [list(r) for r in rows], [list(r) for r in rows], {}
+    for k, n in use.items():
+        if k.endswith("사리") and len(k) > 2:
+            same.setdefault(n, []).append(k)
+    for n, ks in same.items():   # 값이 같은 사리는 한 줄로
+        if len(ks) > 1 and not all(any(k[:-2] in r[1] for r in rows) for k in ks):
+            v = short_val(f"{', '.join(k[:-2] for k in ks)} 각 {n:,}원")
+            old = next((r for r in rows if nums(r[1]) == {str(n)} and any(k[:-2] in r[1] for k in ks)), None)   # 값이 하나뿐인 줄만 통째로
+            if old:
+                old[1] = v
+            elif len(rows) < 5:
+                rows.append(["사리", v])
+            for r in [r for r in rows if r[1] != v and "사리" in r[1]]:   # '추가: 사리 3,000원 / 볶음밥 2,000원'에서 방금 넣은 사리 값은 뺀다
+                r[1] = " / ".join(x for x in re.split(r"\s*/\s*", r[1]) if not ("사리" in x and str(n) in nums(x)))
+            rows = [r for r in rows if r[1]]
+            for k in ks:
+                use.pop(k)
+    for k, n in sorted(use.items(), key=lambda x: x[0] not in said_):
+        lines = sum(1 + .55 * (len(r[1].replace(" ", "")) > 14) for r in rows)   # 두 줄로 나뉘는 값이 많으면 글자가 너무 작아진다
+        if len(rows) < 5 and lines + 1 <= 6.5 and not any(k in "".join(r).replace(" ", "") or k[:-2] and k.endswith("사리") and k[:-2] in r[1] for r in rows):
+            rows.append([k, f"{n:,}원"] if len(k) <= 5 else ["메뉴", short_val(f"{k} {n:,}원")])
+    return rows, rows != had
+
+
 def card_rows(v, subs="", info=None, pin=""):
-    """정보 카드 줄: [이름, 값] 최대 5줄, 이름 5자·값 18자까지 (화면 한 줄에 들어가게). 자막에서 이미 한 말은 뺀다.
+    """정보 카드 줄: [이름, 값] 최대 6줄, 이름 5자·값 26자까지 (화면 두 줄에 들어가게). 자막에서 이미 한 말은 뺀다.
     맨 앞은 근거 있는 '이런 분께' 줄, 2줄보다 적으면 info 의 위치·이름으로 채운다 (2026-12-20: 카드가 빠져 권유 없이 끝나던 것 고침)."""
-    rows = [[str(r[0]).strip()[:5], str(r[1]).strip()[:18]] for r in (v if isinstance(v, list) else [])
+    v = list(v.items()) if isinstance(v, dict) else [next(iter(r.items())) if isinstance(r, dict) and len(r) == 1 else r for r in v] if isinstance(v, list) else []   # {이름: 값} 으로 답할 때도 있다
+    rows = [[str(r[0]).strip()[:5], short_val(r[1])] for r in v
             if isinstance(r, (list, tuple)) and len(r) == 2 and str(r[0]).strip() and str(r[1]).strip()]
     who = who_row(rows, info) if info is not None else None
+    if info is not None and rows and not any(re.search(r"브레이크|휴무|쉬는|쉼", r[1]) for r in rows) and (m := re.search(r"[^\n.,!]*(?:브레이크\s?타임|휴무)[^\n.,!]*", str(info.get("한줄평") or ""))):
+        rows.append(["주의", re.sub(r"^[^:：]{1,14}[:：]\s*", "", m.group().strip())[:26]])   # 헛걸음을 막는 정보는 빠지면 안 된다
     rows = [r for r in rows if r[0].replace(" ", "") not in ("이런분께", "추천", "추천대상") and not said(r, subs)]
     if info is not None and len(rows) < 2:
         names = {r[0] for r in rows}
         rows += [r for r in fill_rows(info, pin) if r[0] not in names][:2 - len(rows)]
-    return ([who] if who else []) + rows[:5 - bool(who)]
+    return ([who] if who else []) + rows[:6 - bool(who)]
+
+
+def card_more(rows, info, pin, read=False):
+    """끝 카드의 이름줄·바닥글·길이와, 셋째 장면에서 끝까지 보게 하는 예고 한 줄 (2026-12-30 서울닭갈비 릴스)."""
+    p, name = re.sub(r"\s*근처$", "", str(pin or "")).strip(), (info.get("대상") or "").strip()
+    name = "" if area(info) == "육아 일상" else name
+    p = p if len(p) <= 6 else p.split()[-1]   # '태백시 황지동' → '황지동'
+    core = re.sub(r"(?<=..)[역동시구군읍면]$", "", p.replace(" ", ""))   # 가게 이름에 동네가 있으면 두 번 적지 않는다 ('판교역 판교 OO파스타')
+    p = "" if core in name.replace(" ", "") or len(p) > 6 else p
+    prices = [r for r in rows if re.search(r"\d\s?[만천]?\s?원", r[1])]
+    known = amounts(" ".join(str(info.get(k) or "") for k in ("한줄평", "소개", "제공받은것")))
+    check = [r for r in prices if amounts(r[1]) - known] or (prices if read else [])   # 작성자가 적지 않은 가격 = 메뉴판 사진에서 읽은 것
+    long = len(rows) >= 3
+    return {"cardName": f"{p} {name}".strip()[:20], "cardFoot": " · ".join(filter(None, [when(info), insta_of(info)])),
+            "cardSec": card_sec(len(rows)),
+            **({"tease": "끝에 가격표 한 장 정리!" if len(prices) > 1 else "끝에 한 장 정리!"} if long else {}),
+            **({"cardRead": " · ".join(" ".join(r) for r in check)} if check else {})}   # 화면이 이 줄만 '사진과 같은지 봐 주세요'라고 알린다
+
+
+def amounts(t):
+    """글에 적힌 금액들: '1만1천원'·'1.1만원'·'9천원'·'11,000원' → 숫자. 1인분의 1 같은 작은 수는 금액이 아니다."""
+    t, out = re.sub(r"(?<=\d),(?=\d{3})", "", str(t or "")), set()
+    for m in re.finditer(r"(?:(\d+(?:\.\d+)?)\s?만)?\s?(?:(\d+(?:\.\d+)?)\s?천)?\s?(\d+)?\s?원", t):
+        if any(m.groups()):
+            out.add(round(float(m[1] or 0) * 10000 + float(m[2] or 0) * 1000 + int(m[3] or 0)))
+    return out | {int(x) for x in re.findall(r"\d+", t) if int(x) >= 1000}
+
+
+def badge_of(v, info):
+    """첫 장면 가격 스티커 [작은 글, 가격]. 작성자·가게 소개에 있는 숫자일 때만."""
+    if not (isinstance(v, list) and len(v) == 2 and all(isinstance(t, str) for t in v)):
+        return []
+    has = amounts(v[1])
+    return [v[0].strip()[:6], v[1].strip()[:9]] if has and "원" in v[1] and has <= amounts(" ".join(str(info.get(k) or "") for k in ("한줄평", "소개"))) else []
 
 
 def pair(ai, draft):
@@ -1083,31 +1263,47 @@ def apart(draft):
     return out
 
 
-def carry(ai, draft, req=None):
+def carry(ai, draft, req=None, info=None):
     """고치기 답에 위치 칩·정보 카드·훅 후보가 빠지면 고치기 전 초안 것을 그대로 둔다. 영상 장면의 시작 지점(start)도 같은 미디어면 이어 간다.
-    블로그는 사진 번호를 원래 글에서 가져온다 (pair)."""
+    블로그는 사진 번호를 원래 글에서 가져온다 (pair). info = 자동 고치기일 때만: 되살리는 장면의 자막에 잘못이 없으면 자막도 살린다."""
     if draft.get("kind") != "reels":
         ai = {k: v for k, v in pair(ai, draft).items() if k != "see"}   # 사진에 보이는 것은 처음 본 그대로
-    out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best") if k in draft}, **ai}
+    out = {**{k: draft[k] for k in ("pin", "card", "hooks", "best", "badge") if k in draft}, **ai}
     out["blocks"] = [dict(b) if isinstance(b, dict) else b for b in out.get("blocks", [])]
-    old = [b for b in draft.get("blocks", []) if b.get("start") or "x" in b]
+    old = draft.get("blocks", [])
+    keep = ("start", "x", "hi", "whole") + (() if re.search(r"흑백|번호|잠깐|순서|효과", req or "") else ("step", "stop"))   # 화면 꾸밈은 빼 달라고 할 때만 빠지게
     for b in out.get("blocks", []):   # 한 영상을 여러 컷 쓰므로 같은 미디어의 n번째 컷 ← 예전 n번째 컷 (릴스영상고도화_V01)
-        if isinstance(b, dict) and ("start" not in b or "x" not in b):
+        if isinstance(b, dict) and any(f not in b for f in keep):
             t = bool(b.get("text"))   # 20초 채우기로 더한 자막 없는 컷은 자막 없는 컷끼리 짝 (자막 컷 순서가 밀리지 않게)
             same = [c for c in old if c["media"] == b.get("media") and bool(c.get("text")) == t]
             k = sum(1 for c in out["blocks"][:out["blocks"].index(b)] if isinstance(c, dict) and c.get("media") == b.get("media") and bool(c.get("text")) == t)
             if k < len(same):
-                b.update({f: same[k][f] for f in ("start", "x") if f in same[k] and f not in b})
+                b.update({f: same[k][f] for f in keep if f in same[k] and f not in b})
+    if draft.get("kind") == "reels" and req and not re.search(r"(?<![가-힣])초\b|\d\s*초|길이|길게|짧게|빠르|느리|늘려|늘리|줄여|줄이|템포|속도", re.sub(r"(?:자막|캡션|해시태그|커버|제목|문구|훅)(?:\s?길이)?(?:(?!장면|영상|전체|길이|컷|릴스)[^,./])*(?:짧게|길게|줄여|줄이|늘려)", "", req.replace(NO_MADEUP, ""))):
+        cuts = {}   # 길이 이야기가 없는 고치기에서 AI 가 초를 바꿔 적으면 녹음한 목소리가 어긋난다
+        for c in old:
+            cuts.setdefault((c["media"], c.get("start", 0), bool(c.get("stop"))), []).append(c.get("sec", 2))   # 같은 컷을 두 번 쓰면(잠깐!·대표 사진) 차례로
+        for b in out["blocks"]:
+            if isinstance(b, dict) and (left := cuts.get((b.get("media"), b.get("start", 0), bool(b.get("stop"))))):
+                b["sec"] = left.pop(0)
     if draft.get("kind") == "reels" and req and not re.search(r"장면|사진|영상|컷|\d\s*초|짧게|길이", req.replace(NO_MADEUP, "")):
         # 말을 고쳐 달랬는데 AI 가 장면째 지운 것은 자막 없이 제자리에 되살린다 (2026-12-28 실제 AI: 5장면 16.5초 → 2장면 5초)
         have = {b.get("media") for b in out["blocks"] if isinstance(b, dict)}
+        now, see = [str(b.get("text") or "") for b in out["blocks"] if isinstance(b, dict)], voice_see(draft)
+        fine = lambda b, s: info is not None and b.get("text") and len(b["text"]) <= 15 and not untold_reel(b["text"], info, s) and not stale([{"text": t} for t in now] + [b])   # AI 가 잘못 없는 자막까지 장면째 지워 빈 장면이 2~3개씩 생겼다 (릴스회의_V05 4차)
         for k, b in enumerate(draft["blocks"]):
             if have and b["media"] not in have:
                 have.add(b["media"])
-                out["blocks"].insert(min(k, len(out["blocks"])), {**b, "text": ""})
+                out["blocks"].insert(min(k, len(out["blocks"])), {**b, "text": b["text"] if fine(b, see[k]) else ""})
+    if draft.get("where") and out.get("pin") == draft.get("pin"):
+        out["where"] = draft["where"]
     for k in ("outro", "see"):
         if k not in ai and draft.get(k):
             out[k] = draft[k]
+    new = out["blocks"][-1] if out["blocks"] and isinstance(out["blocks"][-1], dict) else {}
+    if req and draft.get("outro") and out.get("outro") == draft["outro"] and old and (new.get("media"), new.get("start", 0)) == (old[-1]["media"], old[-1].get("start", 0)) \
+            and str(new.get("text") or "").strip() != old[-1]["text"]:
+        out["outro"] = str(new.get("text") or "").strip()   # 마지막 자막만 고쳤으면 그것이 새 마무리 (예전 마무리가 다시 덮어 고치기가 헛돌았다)
     return out
 
 
@@ -1157,6 +1353,90 @@ def lead(blocks, opens, media):
         break
 
 
+DULL_STEP = {"특징", "재료", "꿀조합", "조합", "가격", "메뉴", "장점", "포인트", "추천"}   # 화면에 보이는 것의 이름이 아닌 번호 이름
+
+
+def dress(blocks, see=None, first=False):
+    """장면 꾸밈 정리: 색 낱말은 그 자막에 있는 것만, 순서 번호는 가운데 장면 2~4개일 때만, 흑백 '잠깐'은 가운데 한 장면만.
+    see = {미디어: (주인공, 보이는 것)}: 예고하는 것이 흑백 화면에 먼저 보이는지 본다. first = 첫 초안 (장면을 더하는 것은 이때만)."""
+    mid = blocks[2:-1]
+    for b in blocks:
+        if b.get("hi") and b["hi"] not in b["text"]:
+            del b["hi"]
+        if b not in mid:
+            b.pop("step", None), b.pop("stop", None)
+    stops = [b for b in mid if b.get("stop")]
+    shows = lambda m, w: w.replace(" ", "") in "".join((see or {}).get(m, ("", ""))).replace(" ", "")
+    for b in stops:
+        k = blocks.index(b)
+        if first and b is stops[-1] and b.get("hi") and b["hi"] not in blocks[k + 1]["text"]:   # 답이 뒤에 떨어져 있으면 예고를 그 바로 앞으로 옮긴다 (실제 초안: '잠깐! 볶음밥' 다섯 장면 뒤에 볶음밥)
+            if j := next((j for j in range(k + 2, len(blocks)) if b["hi"] in blocks[j]["text"]), 0):
+                blocks.insert(j - 1, blocks.pop(k)); k = j - 1
+        after = blocks[k + 1]
+        if b is not stops[-1] or not b.get("hi") or b["hi"] not in after["text"]:   # 예고한 것이 다음 장면에 없으면 흑백은 뜬금없다
+            b.pop("stop")
+        elif b["media"] == after["media"] or shows(b["media"], b["hi"]):   # 예고하는 것이 흑백 화면에 먼저 보이면 김이 샌다 → 앞에 나온 음식 장면으로
+            past = [o for o in blocks[:k] if o["media"] not in (b["media"], after["media"]) and not o.get("whole") and not shows(o["media"], b["hi"])]
+            old = next((o for o in past if o["media"] != blocks[k - 1]["media"]), past[-1] if past else None)   # 바로 앞 장면과 같은 그림이 이어지지 않게 첫 장면부터 고른다
+            if old:
+                was = {f: b[f] for f in ("media", "start", "x") if f in b}
+                for f in ("start", "x", "whole"):
+                    b.pop(f, None)
+                b.update({f: old[f] for f in ("media", "start", "x") if f in old})
+                if first and was["media"] != after["media"]:   # 원래 그림은 버리지 않고 답의 첫 컷으로 터뜨린다
+                    blocks.insert(k + 1, {**was, "sec": 1.3, "text": b["hi"], "hi": b["hi"]})
+            elif b["media"] == after["media"]:
+                b.pop("stop")
+    for b in mid:
+        if b.get("stop") or b.get("step") in DULL_STEP:
+            b.pop("step", None)
+    steps = [b for b in mid if b.get("step")]
+    if not 2 <= len(steps) <= 4:
+        for b in steps:
+            del b["step"]
+
+
+def sign_up(blocks, see):
+    """가게 간판·외관은 넷째 장면 안으로 (릴스회의_V05: 13초에 3초 동안 멈춘 간판이 나왔다). 번호 장면이 있으면 그 앞에, '잠깐!'의 답과 마지막 장면은 그대로."""
+    for k, b in enumerate(blocks[:-1]):
+        what = "".join(see.get(b["media"], ("", "")))
+        if k > 3 and b.get("whole") and re.search(r"외관|간판|입구", what) and not re.search(r"메뉴|요금|가격", what) and not blocks[k - 1].get("stop"):
+            blocks.insert(min(3, next((j for j, c in enumerate(blocks) if c.get("step")), 3)), blocks.pop(k))
+            break
+
+
+def pot_up(blocks, see):
+    """음식 전체가 보이는 장면은 셋째로 (가까이 → 어디 → 전체 → 하나씩). 가까이 찍은 비슷한 그림만 이어지다 10초에야 냄비 전체가 나왔다."""
+    pot = lambda b: re.search(r"(?:냄비|그릇|접시|철판|상)\s?전체|한 ?상(?![가-힣])", "".join(see.get(b["media"], ())))
+    k = next((k for k, b in enumerate(blocks[:-1]) if k > 2 and not (b.get("whole") or b.get("step") or b.get("stop") or blocks[k - 1].get("stop")) and pot(b)), 0)
+    if k and not any(pot(b) for b in blocks[:3]):
+        blocks.insert(2, blocks.pop(k))
+
+
+def stale(blocks):
+    """마지막 자막의 낱말이 모두 앞 자막에 이미 나왔나 (조사·어미는 떼고 본다). 끝까지 볼지 갈리는 자리라 새 말이 있어야 한다."""
+    ws, before = re.findall(r"[가-힣A-Za-z0-9,]{2,}", blocks[-1]["text"]) if len(blocks) > 1 else [], " ".join(b["text"] for b in blocks[:-1])
+    return bool(ws) and all(w[:max(2, len(w) - (2 if len(w) > 3 else 1))] in before for w in ws)
+
+
+def fresh(blocks, badge, see, info, outro):
+    """같은 말이 되풀이되는 자막 두 곳을 작성자가 적은 다른 가격으로 (릴스회의_V05 3차): ① 첫 장면 스티커와 같은 가격인 메뉴판 자막 ② 새 낱말이 하나도 없는 마무리 한마디.
+    맞는 가격이 없으면 그대로 둔다. 돌려주는 값 = 마무리 한마디."""
+    prices = [(n, f"{n} {'각 ' if each else ''}{w}", w) for n, each, w in re.findall(r"(?<![가-힣0-9])([가-힣]{2,8})\s*(각\s*)?(\d[\d,]*원)", str(info.get("한줄평") or ""))]
+    tell = {b.get("hi") for b in blocks if b.get("stop")}   # '잠깐!'이 예고할 것은 미리 말하지 않는다
+    for b in blocks[1:]:
+        seen = "".join(see.get(b["media"], ()))
+        if badge and b.get("whole") and "원" in b["text"] and nums(badge[1]) <= nums(b["text"]):
+            if new := next(((t, w) for n, t, w in prices if n not in tell and n in seen and nums(w) <= nums(seen) and not nums(w) & nums(badge[1])), None):
+                b.update(text=new[0], hi=new[1])
+    last, before = blocks[-1] if blocks else {}, " ".join(b["text"] for b in blocks[:-1])
+    if outro and last.get("text") == outro and stale(blocks):
+        if new := next(((t, w) for n, t, w in prices if n in outro and w not in before), None):
+            last.update(text=new[0], hi=new[1])
+            return new[0]
+    return outro
+
+
 def assemble_reels(ai, info, media, fill_missing):
     n = len(media)
     # 기기가 그림을 한 장도 못 읽은 영상·사진은 넣어도 까만 장면이 된다 (2026-12-28: AI 가 본 적 없는 영상을 지어내 첫 장면으로 세웠음). 모두 그러면 그대로 둔다
@@ -1166,7 +1446,8 @@ def assemble_reels(ai, info, media, fill_missing):
     blocks, used, cuts = [], set(), {}
     for b in ai.get("blocks", []):
         m = b.get("media") if isinstance(b, dict) else None
-        if not (isinstance(m, int) and 1 <= m <= n and m not in used):
+        free = isinstance(b, dict) and b.get("stop") is True and bool(blocks) and not any(c.get("stop") for c in blocks)   # 흑백 '잠깐!'은 앞에 나온 그림을 멈춰 보여 주는 장면이라 같은 컷을 또 써도 된다
+        if not (isinstance(m, int) and 1 <= m <= n and (free or m not in used)):
             continue   # 릴스 장면은 사진·영상이 꼭 있어야 한다
         try:
             sec = min(10.0, max(0.5, float(b.get("sec") or 2)))
@@ -1178,17 +1459,20 @@ def assemble_reels(ai, info, media, fill_missing):
             start = 0
         if media[m - 1]["kind"] == "영상":   # 한 영상에서 겹치지 않는 구간 최대 4컷 (릴스영상고도화_V01)
             start, sec = cut_fit(media[m - 1].get("dur"), start, sec)
-            if len(cuts.get(m, [])) >= CUT_MAX or any(start < e + .25 and s < start + sec - .01 for s, e in cuts.get(m, [])):
+            if not free and (len(cuts.get(m, [])) >= CUT_MAX or any(start < e + .25 and s < start + sec - .01 for s, e in cuts.get(m, []))):
                 continue
-            cuts.setdefault(m, []).append((start, start + sec))
-        elif blocks:
+            if not free:
+                cuts.setdefault(m, []).append((start, start + sec))
+        elif blocks and not free:
             used.add(m)   # 첫 장면(훅)은 대표 사진을 미리 보여 주는 장면이라 뒤에서 그 사진을 한 번 더 써도 된다
         try:   # 주인공 가로 위치 (AI 가 장면 모음에서 봄, 화면이 그 근처를 따라감)
             x = round(min(1.0, max(0.0, float(b["x"]))), 2) if b.get("x") is not None else None
         except (TypeError, ValueError):
             x = None
         blocks.append({"media": m, "sec": round(sec, 1), "text": str(b.get("text") or "").strip(), **({"start": start} if start else {}), **({"x": x} if x is not None else {}),
-                       **({"whole": True} if b.get("whole") is True else {})})
+                       **({"whole": True} if b.get("whole") is True and media[m - 1]["kind"] == "사진" else {}),
+                       **{k: v for k, n in (("hi", 10), ("step", 6)) if (v := str(b.get(k) or "").strip()) and len(v) <= n},
+                       **({"stop": True} if b.get("stop") is True else {})})
     if fill_missing:   # 첫 초안만. 고치기는 '첫 장면을 사진으로' 같은 요청을 따른다
         lead(blocks, ai.get("open"), media)
     best = ai.get("best")
@@ -1207,24 +1491,59 @@ def assemble_reels(ai, info, media, fill_missing):
     for b in blocks[1:]:   # 첫 장면을 바꾸면서 같은 사진이 뒤에 두 번 남으면 자막 없는 쪽을 뺀다 (남겨 두면 고치기에서 자막 있는 쪽이 빠질 수 있다)
         if not b["text"] and media[b["media"] - 1]["kind"] == "사진" and sum(c["media"] == b["media"] for c in blocks[1:]) > 1:
             blocks[:] = [c for c in blocks if c is not b]
-    if len(blocks) > 1 and (pin := re.sub(r"\s", "", str(ai.get("pin") or ""))) and pin in re.sub(r"\s", "", blocks[1]["text"]):
-        ai = {**ai, "pin": ""}   # 둘째 장면 자막에 같은 위치가 있으면 칩은 겹쳐서 뺀다
+    if fill_missing:   # 주소·소개·작성자 말에 없는 동네는 버린다 (실제 시험 2026-12-30: 판교 주소에 '백현동')
+        known = re.sub(r"\s", "", " ".join(str(info.get(k) or "") for k in ("지도", "소개", "한줄평", "대상")))
+        if any(re.sub(r"(?<=.)(?:역|동|점)$", "", w) not in known for w in str(ai.get("pin") or "").split() if w not in ("근처", "앞", "옆")):
+            ai = {**ai, "pin": ""}
+    where = str(ai.get("where") or ai.get("pin") or "").strip()[:40]   # 칩은 빠져도 끝 카드 이름줄·저장 권유에는 동네를 쓴다. 초안에 남겨 다시 검사해도 그대로
+    far = re.match(r"\s*(?:강원|충|전|경북|경남|경상|제주)\S*\s+(\S{2,}?)[시군](?=\s|$)", str(info.get("지도") or ""))   # 지방은 '황지동 갈 때'보다 '태백 갈 때'라야 다른 동네 사람이 알아듣는다
+    if where and far and far[1] not in where and re.search(r"[동읍면리]$", where.split()[0]):
+        where = f"{far[1]} {where}"[:40]
+    if len(blocks) > 1 and ai.get("pin"):   # 둘째 장면 자막에 이미 있는 동네는 칩에서 뺀다 ('태백 황지동' 칩 + '황지동 서울닭갈비' 자막 → '태백')
+        ai = {**ai, "pin": " ".join(w for w in str(ai["pin"]).split() if w not in blocks[1]["text"])}
+        if ai["pin"] in ("근처", "앞", "옆"):
+            ai["pin"] = ""
     outro = str(ai.get("outro") or "").strip()[:20]
     if fill_missing:
         seen = {b["media"] for b in blocks} | blind
         for m in range(1, n + 1):
             if m not in seen:
-                at = len(blocks) - 1 if outro and len(blocks) > 1 else len(blocks)   # 마무리 한마디가 있으면 그 장면 앞에
+                at = slot(blocks, len(blocks) - 1 if outro and len(blocks) > 1 else len(blocks))   # 마무리 한마디가 있으면 그 장면 앞에
                 if media[m - 1]["kind"] == "영상":   # AI 가 빠뜨린 영상은 흔들리기 쉬운 첫 부분 대신 가운데 구간 (릴스구도점검_V01)
                     dur = media[m - 1].get("dur")
-                    st, sec = cut_fit(dur, (dur - 3.0) / 2 if dur else 0, 3.0)
+                    st, sec = cut_fit(dur, (dur - 2.2) / 2 if dur else 0, 2.2)
                     blocks.insert(at, {"media": m, "sec": sec, "text": "", **({"start": st} if st else {})})
                 else:
                     blocks.insert(at, {"media": m, "sec": 2.5, "text": ""})
-    if outro and len(blocks) > 1:
+    ahead = blocks[-2].get("hi") if len(blocks) > 2 and blocks[-2].get("stop") else ""   # '잠깐! 볶음밥 남았어요' 다음에는 볶음밥 이야기가 나와야 한다
+    if outro and len(blocks) > 1 and not (ahead and ahead not in outro and ahead in blocks[-1]["text"]):
         blocks[-1]["text"] = outro   # 마무리 한마디는 마지막 장면 자막으로
-    stretch(blocks, media)
-    vary(blocks, media)
+    what = {int(m[1]): (m[2],) for x in (ai["see"] if isinstance(ai.get("see"), list) else []) if (m := re.match(r"\s*(\d+)\s*[:.)]\s*(.+)", str(x), re.S))}
+    if fill_missing:   # AI 가 whole 을 빠뜨려도 간판·메뉴판은 전체가 보이게 (다가가면 '서울닭갈비' 간판이 '서울닭'만 남았다). 첫 장면(훅)은 그대로 꽉 찬 화면
+        for b in blocks[1:]:
+            if media[b["media"] - 1]["kind"] == "사진" and re.search(r"외관|간판(?! ?메뉴)|입구|메뉴판|요금표|가격표|안내문", "".join(what.get(b["media"], ()))[:14]):   # 앞 14자만: '닭꼬치, 뒤에 간판'은 음식 사진
+                b["whole"] = True
+    dress(blocks, what, fill_missing)
+    kept = []   # '잠깐!'이 풀렸거나 답으로 옮긴 장면이 다른 컷과 겹치면 뺀다 (남겨 두면 다음 고치기에서 겹친 컷으로 보고 사라진다)
+    for k, b in enumerate(list(blocks)):
+        if b.get("stop"):
+            continue
+        twin = [c for c in kept if c["media"] == b["media"]]
+        if any(b.get("start", 0) < c.get("start", 0) + c["sec"] + .25 and c.get("start", 0) < b.get("start", 0) + b["sec"] - .01 for c in twin) if media[b["media"] - 1]["kind"] == "영상" else bool(twin):
+            blocks[:] = [c for c in blocks if c is not b]
+        elif k or media[b["media"] - 1]["kind"] == "영상":   # 첫 장면의 대표 사진은 뒤에 한 번 더 나와도 된다
+            kept.append(b)
+    subs = " ".join(str(b.get("text", "")) for b in blocks)
+    card, read = card_rows(ai.get("card"), subs if fill_missing else "", info, ai.get("pin")), False
+    if fill_missing:   # 첫 초안만: 고치기에서 채우면 지운 줄이 되살아나고, 길이를 다시 맞추면 녹음한 목소리가 어긋난다
+        sign_up(blocks, what)
+        pot_up(blocks, what)
+        card, read = menu_rows(card, ai.get("see"), info, subs)
+        stretch(blocks, media, card_sec(len(card)))
+        vary(blocks, media)
+    badge = badge_of(ai.get("badge"), info)
+    if fill_missing:   # 표를 만든 뒤에 (자막에 나온 말은 표에서 빠지므로)
+        outro = fresh(blocks, badge, what, info, outro)
     tags = hashtag_list(info.get("필수해시태그"), *(ai.get("hashtags") or []))
     notice = insta_notice(info)
     return {
@@ -1234,13 +1553,15 @@ def assemble_reels(ai, info, media, fill_missing):
         "ad": "광고" if notice else "",   # 영상 처음과 끝에 넣을 자막 (공정위: 동영상은 시작·끝에 표시)
         "blocks": blocks,
         "pin": str(ai.get("pin") or "").strip()[:16],
+        **({"where": where} if where else {}),
         **({"best": ai["best"]} if isinstance(ai.get("best"), int) else {}),
-        "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip()][:3] if isinstance(ai.get("hooks"), list) else [],
-        "card": card_rows(ai.get("card"), " ".join(str(b.get("text", "")) for b in blocks), info, ai.get("pin")),
+        "hooks": [str(x).strip()[:20] for x in (ai.get("hooks") or []) if str(x).strip() and not untold_reel(str(x), info)][:3] if isinstance(ai.get("hooks"), list) else [],
+        "card": card, **card_more(card, info, where, read),
+        **({"badge": badge} if badge else {}),
         **({"outro": outro} if outro else {}),
-        **({"see": [str(x)[:120] for x in ai["see"][:30]]} if isinstance(ai.get("see"), list) else {}),   # 고치기 때 AI 가 사진을 다시 못 보니 영상 구간 설명을 남겨 둔다
-        "cardHead": card_head(info, ai.get("pin")),
-        "cardShare": card_share(info),
+        **({"see": [str(x)[:400 if re.match(r"\s*\d+\s*[:.)]\s*(?:메뉴판|요금표|가격표)", str(x)) else 120] for x in ai["see"][:30]]} if isinstance(ai.get("see"), list) else {}),   # 고치기 때 AI 가 사진을 다시 못 보니 영상 구간 설명을 남겨 둔다
+        "cardHead": card_head(info, where, len(card)),
+        "cardShare": card_share(info, where),
         "caption": card_cta(ai.get("caption", ""), info),
         "account": (info.get("계정태그") or "").strip(),
         "link": info.get("쿠팡링크", "") if info.get("유형") == "쿠팡" else "",
@@ -1331,11 +1652,23 @@ AGAIN = r"재방문|또\s?(?:가|갈|올|오|와|방문|먹|들|생각)|다시"
 UNTOLD = {"웨이팅": WAIT, "재방문": AGAIN, "또 갈": AGAIN, "또 올": AGAIN, "다음번에": AGAIN + "|다음", "다시 들러": AGAIN, "다시 들르": AGAIN, "다시 방문": AGAIN, "다시 가고": AGAIN,
           "속이 풀": "속이|해장|풀리", "속이 확": "속이|해장|풀리", "입맛에": "입맛"}   # 지어낸 맛 평가 (내 말투를 넣으면 잘 생겨서 2026-12-19 추가)
 # 지어낸 감각(맛·냄새·식감)과 단정(주차·친절·가성비 등): 작성자 말에 그 낱말 줄기가 없으면 걸린다 (평가 V02 1단계, 실제 초안의 '고소한 냄새'·'주차 공간 넉넉' 등)
-UNTOLD.update({w: w for w in ("고소", "바삭", "쫄깃", "촉촉", "담백", "짭짤", "달달", "매콤", "얼큰", "꾸덕", "탱글", "육즙", "냄새",
+UNTOLD.update({w: w for w in ("고소", "바삭", "쫄깃", "촉촉", "담백", "짭짤", "달달", "매콤", "얼큰", "칼칼", "꾸덕", "탱글", "육즙", "냄새",
                               "주차", "넉넉", "친절", "깨끗", "가성비", "기대 이상", "평소보다",
-                              "아삭", "깊은 맛", "훌륭", "든든", "적당한 양", "챙겨주", "눈치", "개방감", "그립감", "서비스")})   # 둘째 줄: 평가 V04 (체험단 글에서 못 잡던 말)
+                              "아삭", "무조건", "부담 없", "일품", "싹 비", "꿀조합", "선택 아닌", "에만 있는", "찰떡", "깊은 맛", "훌륭", "든든", "적당한 양", "챙겨주", "눈치", "개방감", "그립감", "서비스")})   # 둘째 줄: 평가 V04 (체험단 글에서 못 잡던 말)
 UNTOLD.update({"신선": "신선|싱싱", "풍미": "풍미|향", "매콤": "매콤|맵|매운|매웠", "평일": "평일|[월화수목금]요일"})
 LABEL = re.compile(r"^\s*✔[^:：\n]{1,14}[:：]", re.M)   # '✔ 주차·웨이팅:' 줄 이름은 우리 틀이 쓰라고 한 말
+
+
+SPOKEN = {w: re.compile(p) for w, p in {"원조": r"(?<![가-힣0-9])원조(?!차|건|금)", "현지인": r"현지인(?!데|지)", "유명": r"(?<![가-힣])유명(?!산|무실)", "명물": "명물", "소문난": "소문난", "향긋": "향긋", "완벽": "완벽", "푸짐": "푸짐",
+                                               "별미": "별미", "대표하는": r"대표하는|대표\s?맛집", "최고": r"최고(?!\s?(?:기온|온도|수심|속도|기록|높이))", "제일": r"제일(?!\s?(?:먼저|처음|앞|뒤|위|아래|시장))", "1위": r"(?<!\d)1\s?위|(?<![가-힣])일\s?위(?![가-힣])", "인생 맛집": r"인생\s?(?:맛집|메뉴)", "정착": "정착(?!지)", "싸": r"(?<![가-힣])싸(?:죠|요|다|네|더라|게|고)|저렴"}.items()}   # 릴스 자막·음성에서만 보는 인기 단정 (블로그의 '지원조건·회원조회'가 걸려 따로 둔다)
+LOOKS = re.compile(r"산처럼|산더미|수북|가득|자박")   # 보이는 모습 과장: 그 장면 사진에 보인다고 적혔거나 작성자가 말했을 때만
+
+
+def untold_reel(text, info, see=""):
+    """릴스 자막·읽을 말에 든, 작성자가 말하지 않은 말. see = 그 장면의 미디어에 보이는 것 (겉모습 말에만 근거가 된다)."""
+    said = " ".join(str(info.get(k) or "") for k in ("한줄평", "소개", "대상", "제공받은것", "필수키워드", "제목키워드"))
+    more = [w for w, p in SPOKEN.items() if p.search(text) and not p.search(said) and (w == "싸" or w not in said)] + [w for w in dict.fromkeys(LOOKS.findall(text)) if not re.search("자박" if w == "자박" else "산처럼|산더미|수북|가득|듬뿍|쌓", said + str(see or ""))]
+    return "·".join(filter(None, [untold(text, info), *more]))
 
 
 def untold(text, info):
@@ -1367,6 +1700,173 @@ def head_of(text):
     return (f, rest.strip()) if EMOJI.match(f) and not f.startswith("✔") else ("", text)
 
 
+def soften(draft, info):
+    """'했답니다·있답니다'가 글마다 3~12번 나와 AI 티가 난다 → 앞의 두 번만 두고 '했어요·있어요'로. 작성자 말투가 '~답니다'면 그대로.
+    AI 말투를 줄이려고 2026-12-29 에 시험해 뺀 것: 지시문에 '쓰지 마라' 규칙(같은 모델 6쌍에서 48 → 54개로 줄지 않음), 어색한 문장을 집어 자동 고치기에 부탁
+    (표현은 더 줄지만 지어낸 말이 1 → 12개 남음). '~할 수 있었어요'를 '~했어요'로 바꾸는 것은 안 한 일을 한 것처럼 만들어 하지 않는다."""
+    if draft.get("kind") == "reels" or "답니다" in f"{info.get('내글말투') or ''}{info.get('말투') or ''}":
+        return draft
+    n = 0
+
+    def fix(m):
+        nonlocal n
+        n += 1
+        return m[0] if n <= 2 or (ord(m[1]) - 0xAC00) % 28 not in (18, 20) else m[1] + "어요"   # 받침 ㅆ·ㅄ 뒤만 (없답니다 → 없어요). '한답니다'는 바꾸면 틀릴 수 있어 둔다
+    for b in draft["blocks"]:
+        b["text"] = re.sub(r"([가-힣])답니다", fix, b["text"])
+    return draft
+
+
+# ---------- 릴스 음성 (릴스음성_조사_V02.md, 2026-12-29 사용자 결정) ----------
+def voice_scenes(draft):
+    """읽을 자리 [(길이 초, 화면에 보이는 글)]. 끝 카드가 있으면 마지막 하나 더 (화면 hasCard·CARD_SEC 와 같게)."""
+    out = []
+    for b in draft["blocks"][:40]:
+        try:
+            sec = min(60.0, max(.5, float(b.get("sec") or 2)))
+        except (TypeError, ValueError):
+            sec = 2.0
+        out.append((sec, str(b.get("text") or "")[:80]))
+    if draft.get("card") or draft.get("cardShare"):
+        try:
+            sec = min(8.0, max(1.0, float(draft.get("cardSec") or CARD_SEC)))
+        except (TypeError, ValueError):
+            sec = CARD_SEC
+        out.append((sec, str(draft.get("cardHead") or "가기 전에 저장해 두세요")[:40]))
+    return out
+
+
+def voice_max(sec):
+    """그 장면 안에 다 읽을 수 있는 글자 수 (띄어쓰기 빼고, server.lay_say 가 빠르게 읽은 소리로 1초에 8자쯤, 2026-12-30)."""
+    return max(5, int(sec * 7.8))
+
+
+def say_len(t):
+    """소리 내어 읽을 때의 글자 수. '11,000원'은 6자가 아니라 '만천원' 3자다 (글자로 세어서 가격이 든 장면마다 말이 비었다, 2026-12-30)."""
+    def read(m):
+        d = m[0].replace(",", "").lstrip("0") or "0"
+        n = len(d)
+        k = sum((c > "1" or i == n - 1) + ((n - 1 - i) % 4 > 0) for i, c in enumerate(d) if c > "0")
+        lone = n > 5 and d[:-4].endswith("1") and d[:-4] != "1"   # 11만: '십일만'의 '일'은 읽는다
+        return "가" * max(1, k + (n > 4) + lone)
+    return len(re.sub(r"\W", "", re.sub(r"\d[\d,]*", read, str(t or ""))))
+
+
+def says(ai):
+    """AI 답의 문장들. 목록이 아니거나 문장이 사전·숫자·None 으로 와도 견딘다."""
+    v = ai.get("say")
+    return [str((x.get("text") or x.get("say") or "") if isinstance(x, dict) else x or "") for x in v] if isinstance(v, list) else []
+
+
+def voice_see(draft):
+    """장면마다 그 미디어에 보이는 것 (끝 카드는 '')."""
+    what = {int(m[1]): m[2] for x in draft.get("see") or [] if (m := re.match(r"\s*(\d+)\s*[:.)]\s*(.+)", str(x), re.S))}
+    return [what.get(b.get("media"), "") for b in draft["blocks"][:40]] + [""]
+
+
+def build_voice_prompt(info, draft):
+    sc, see = voice_scenes(draft), voice_see(draft)
+    rng = lambda sec: f"{int(voice_max(sec) * .9)}~{int(voice_max(sec) * 1.1)}자"
+    lines = "\n".join(f"{i}. {sec:g}초 · {rng(sec)} · 자막: {t or '(없음)'}" + (f" · 화면: {v[:80]}" if v and not re.match(r"메뉴판|요금표|가격표", v) else "") for i, ((sec, t), v) in enumerate(zip(sc, see), 1))
+    known = amounts(" ".join(str(info.get(k) or "") for k in ("한줄평", "소개", "제공받은것")))
+    card = " / ".join(f"{r[0]} {r[1]}" for r in draft.get("card") or [] if isinstance(r, list) and len(r) == 2 and ("원" not in r[1] or amounts(r[1]) <= known))   # 메뉴판에서 읽은 가격은 확인 전이라 소리 내어 말하지 않는다
+    end = " / ".join(str(draft.get(k) or "") for k in ("cardHead", "cardShare") if draft.get(k))
+    half = max(2, len(sc) // 2)
+    return f"""아래 인스타 릴스에 입힐 내레이션을 쓴다. 맛집·여행 릴스 진행자가 텐션을 한껏 올려 쉬지 않고 몰아치듯, 처음부터 끝까지 한 호흡으로 이어지는 한국어 존댓말(~요)로.
+
+[장면] ({len(sc)}개)
+{lines}
+
+[작성자의 느낀 점·알고 있는 사실]
+{info.get("한줄평") or "(없음)"}
+[정보 카드] {card or "(없음)"}
+[끝 카드에 뜨는 말] {end or "(없음)"}
+[캡션] {str(draft.get("caption") or "")[:600]}
+
+[규칙]
+- 장면마다 한 토막, 순서대로 정확히 {len(sc)}개. 소리 내어 읽는 글자 수를 장면마다 적힌 범위에 맞춘다 (숫자는 읽는 대로: 11,000원 = 만천원 3자). 모자라면 말이 비어 늘어지고(가장 흔한 실수), 넘으면 잘린다. 자막이 짧거나 없어도 범위를 채운다 (화면에 보이는 것·정보 카드·캡션의 사실로).
+- 낱말은 짧고 세게. 짧게 치는 토막(느낌표·물음표로 끝남)과 길게 이어 가는 토막(~고, ~인데, ~까지)을 번갈아 둔다. 느낌표·물음표가 든 토막은 {half}개쯤, 같은 끝말을 두 번 잇지 않는다. 숫자는 토막의 맨 끝에 둬서 세게 찍는다. 힘 빠지는 말(있습니다, 되겠습니다, 다양해요, 한 편이에요, 아쉬우니까)은 쓰지 않는다.
+- 앞뒤 토막을 이어 읽었을 때 한 이야기가 되게 쓴다. '~고', '~는데', '~면'으로 끝낸 토막은 바로 다음 토막이 꼭 받아서 끝맺는다 (O: "콩나물을 듬뿍 올리고" → "수란까지 넣으면" → "국밥 한 그릇이 구천 원!" / X: "수란까지 넣으면" → "가게는 시장 안에 있어요"). 이어 가는 토막은 두 개까지만 잇는다. 토막 끝은 '~요·~죠', 이어 가는 말, 느낌표를 붙인 이름·숫자 셋 중 하나로 하고 반말('끓어')이나 덜 끝난 말('냄비 가득', '볶음밥까지 싹')로 두지 않는다. '~요'로 끝나는 토막은 전체의 절반을 넘지 않는다.
+- 같은 음식이 여러 장면에 이어지면 둘째부터는 아직 말하지 않은 사실(작성자가 적은 값·재료)이나 화면에 보이는 모습을 하나씩 새로 말한다.
+- 작성자의 말이나 메뉴판에 없는 재료는 겉모습만 보고 이름을 단정하지 않는다. '미나리·한우'처럼 짐작한 이름 대신 채소·고기·해산물처럼 넓은 말로 쓴다.
+- 가격은 무엇의 값인지 음식 이름과 붙여 말한다 (O: "닭갈비 일인분이 만천 원!" / X: "식당이 만천 원이에요"). 그 장면 자막에 가격이 없으면 가격을 말하지 않는다.
+- 자막을 그대로 따라 읽지 않는다. 자막의 핵심 낱말 하나만 넣고, 나머지는 자막에 없는 말(무엇을·어떻게·얼마)로 채워 더 길고 신나게 말한다.
+- 이런 느낌으로 (다른 가게 예시. 말투와 길이만 참고하고 내용은 베끼지 않는다):
+  1.5초 '국밥이 얼마라고?' → "국밥 한 그릇이 구천 원이라고요?!" / 1.6초 '전주 남부시장' → "전주 남부시장, 바로 여기예요!" / 1.6초 '콩나물 듬뿍' → "콩나물을 듬뿍 올려 끓이고" / 2.2초 '사이드도 있어요' → "수육은 만 원, 순대는 오천 원이면 추가!" / 1.8초 '잠깐!' → "잠깐! 여기서 끝이 아니에요!" / 2초 '볶음밥 마무리' → "남은 국물에 밥까지 볶아야 끝!" / 4초 끝 카드 → "이 표 저장하면 전주 갈 때 끝! 같이 갈 친구한테도 얼른 보내 주세요!"
+- 첫 토막은 첫 장면 자막처럼 궁금하게 묻거나 놀라운 사실로 바로 시작한다 (인사·소개 금지). '잠깐!' 장면은 '잠깐!'으로 치고 들어가 다음 장면으로 넘긴다.
+- 마지막 토막(끝 카드)은 [끝 카드에 뜨는 말]의 저장과 보내기를 이어서, 적힌 글자 수를 꽉 채워 신나게 (시간이 3초보다 짧으면 저장만). 맨 끝은 '보내 주세요'처럼 보내 달라는 말로 끝낸다 ('맛있게 드세요', '다녀오세요'로 끝내지 않는다).
+- 위에 적힌 사실만 말한다. 적혀 있지 않은 행동·놀람·감탄('한 입 먹자마자', '깜짝 놀랐어요', '인생 맛집', '깔끔하고', '부담 없는')과 맛·분위기·웨이팅·재방문을 지어내지 않는다. 원조·유명한·명물·제일·최고·1위 같은 말도 쓰지 않는다. 사실이 모자란 장면은 '화면'에 적힌 모습(끓는다, 쌓였다, 긁는다)을 신나게 말해 채운다.
+- 가격·숫자 앞의 이름에는 조사를 붙인다: '갈비정식 14,000원'(X) → '갈비정식이 14,000원이에요'(O).
+- 이모지·괄호·해시태그·따옴표를 쓰지 않는다. 읽을 수 있는 글자만.
+
+JSON 하나로만 답하라: {{"say": ["1번 장면 문장", "2번 장면 문장"]}}"""
+
+
+def unsafe(t, info):
+    """읽을 말에 든 광고·효능으로 문제 될 표현 (자막은 check_reels 가 보는데 음성에는 검사가 없었다)."""
+    flat = re.sub(r"\s", "", str(t or ""))
+    for name in str(info.get("대상") or "").split():   # 상품 이름('재생크림')에 든 글자는 효능 주장이 아니다
+        flat = flat.replace(name, "") if len(name) > 2 else flat
+    return "·".join(w for w in [w for w in BANNED if not (self_paid(info) and w in DENY)] + CAUTION.get(area(info), []) if w in flat)
+
+
+def say_bad(t, sec, sub, info, first=False, see=""):
+    """읽을 말 하나의 점수: 0 좋음 · 1 길이가 안 맞거나 자막 그대로 · 2~3 못 씀(비었음·지어낸 말·너무 김). 첫 토막은 훅이라 자막과 같아도 된다."""
+    m, n, bare = voice_max(sec), say_len(t), lambda x: re.sub(r"\W", "", str(x or ""))
+    return (2 if not bare(t) or untold_reel(t, info, see) or unsafe(t, info) or n > m * 1.35 else 0) + (0 if int(.85 * m) <= n <= 1.2 * m and (first or bare(t) != bare(sub)) else 1)
+
+
+def voice_thin(ai, draft, info, given=()):
+    """AI 가 쓴 내레이션을 한 번 더 써 달라는 말. 그대로 쓸 만하면 ''. 부르는 때: 비었거나 지어낸 말이 하나라도, 아쉬운 토막이 셋 이상, 다 합쳐서 짧을 때, 느낌표·물음표 든 토막이 둘이 안 될 때.
+    작성자가 직접 쓴 장면(given)은 보지 않는다."""
+    say, see, out, worst, asked, short, total, full = says(ai), voice_see(draft), [], 0, [], [], 0, 0
+    for i, (sec, sub) in enumerate(voice_scenes(draft)):
+        if i < len(given) and isinstance(given[i], str):
+            continue
+        t = say[i] if i < len(say) else ""
+        asked.append(t)
+        m, n = voice_max(sec), say_len(t)
+        total, full = total + n, full + m
+        if n < m * .95:
+            short.append(f"- {i + 1}번: 지금 {n}자 → {int(m * .95)}~{int(m * 1.1)}자로")
+        if bad := say_bad(t, sec, sub, info, i == 0, see[i] if i < len(see) else ""):
+            worst = max(worst, bad)
+            made = "·".join(filter(None, [untold_reel(t, info, see[i] if i < len(see) else ""), unsafe(t, info)]))
+            out.append(f"- {i + 1}번: 지금 {say_len(t)}자 → {int(voice_max(sec) * .9)}~{int(voice_max(sec) * 1.1)}자로" + (f", '{made}'은 쓸 수 없는 말이라 빼고" if made else ""))
+    flat = len(asked) > 3 and sum(bool(re.search(r"[!?]", t)) for t in asked) < 2
+    lean = total < full * .93   # 토막마다는 괜찮아도 다 합치면 짧은 대본 (빈틈의 진짜 원인, 릴스회의_V05 3차)
+    if not (worst > 1 or len(out) > 2 or flat or lean):
+        return ""
+    if lean:
+        out += [x for x in short if x.split(":")[0] not in {o.split(":")[0] for o in out}]
+    if flat:
+        out.append(f"- 전체: 느낌표·물음표로 끝나는 토막을 {len(asked) // 2}개로")
+    return "아래 토막은 길이가 안 맞거나 자막을 그대로 읽어서 말이 비고 처진다. 이 토막들을 자막에 없는 사실·보이는 모습을 더해 길고 신나게 다시 쓰고, 나머지는 그대로 둔 채 전체를 다시 답하라.\n" + "\n".join(out)
+
+
+def voice_pick(one, two, draft, info):
+    """두 번 쓴 답에서 장면마다 나은 쪽 (같으면 덜 모자란 쪽, 그것도 같으면 처음 것)."""
+    a, b, see = says(one), says(two), voice_see(draft)
+    at = lambda v, i: v[i] if i < len(v) else ""
+    return {"say": [min((at(a, i), at(b, i)), key=lambda t: (say_bad(t, sec, sub, info, i == 0, at(see, i)), max(0, int(voice_max(sec) * .95) - say_len(t)))) for i, (sec, sub) in enumerate(voice_scenes(draft))]}
+
+
+def voice_lines(ai, info, draft, given=()):
+    """읽을 문장을 장면 수에 맞춘다. given 에 이미 있는 문장(작성자가 고친 것)은 그대로. AI 문장이 지어냈거나 너무 길면 자막을 읽는다."""
+    say, see, out = says(ai), voice_see(draft), []
+    for i, (sec, sub) in enumerate(voice_scenes(draft)):
+        if i < len(given) and isinstance(given[i], str):
+            out.append(clean_say(given[i]))
+            continue
+        t = clean_say(say[i]) if i < len(say) else ""
+        out.append(clean_say(sub) if say_bad(t, sec, sub, info, i == 0, see[i] if i < len(see) else "") > 1 else t)
+    return out
+
+
+def clean_say(t):
+    return re.sub(r"\s+", " ", re.sub(r"[^0-9A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ.,!?~%·:&+\- ]", " ", str(t or ""))).strip()[:120]
+
+
 def head_off(blocks):
     """소제목에 있는 숫자 사실이 그 문단 본문에 없는 첫 문단 번호 (소제목·본문 불일치, W-01). 없으면 0."""
     for i, b in enumerate(blocks, 1):
@@ -1384,7 +1884,7 @@ def check_reels(d, info):
     photos = sum(m["kind"] == "사진" for m in media)
     if photos < need:
         warn.append(f"사진이 {photos}장이에요. 최소 {need}장 필요 — 사진을 더 넣어 주세요")
-    secs = round(sum(b.get("sec", 2) for b in d["blocks"]), 1)
+    secs = round(sum(sec for sec, _ in voice_scenes(d)), 1)   # 끝 카드까지 (만들어질 영상 길이)
     vid = sum(m.get("dur") or 0 for m in media if m["kind"] == "영상")
     if area(info) in FOOD and not any(m["kind"] == "영상" for m in d["media"]):   # 강제하지 않는 안내 (평가 V02 1단계)
         warn.append("영상이 없어요. 김이 오르는 모습·젓가락으로 드는 모습 같은 3초 영상 하나만 있어도 첫 장면이 살아나요")
@@ -1416,8 +1916,10 @@ def check_reels(d, info):
     long = [i for i, b in enumerate(d["blocks"], 1) if len(b["text"]) > 15]   # 규칙(15자)과 같게 (전문가 검수 2026-12-20: 실제 17~20자가 그냥 나갔음)
     if long:
         warn.append(f"장면 {long[0]} 자막이 길어요 (화면에서 읽기 어려움) — '자막을 모두 15자 안으로 줄여 줘'라고 요청")
+    if stale(d["blocks"]):
+        warn.append("마지막 장면 자막이 앞 자막에 나온 말뿐이에요 — '마지막 자막을 그때 보이는 동작이나 모습으로 바꿔 줘'라고 요청")   # 요청에 '장면'이 들면 carry 가 장면을 빼 달라는 말로 알아듣는다
     flat_all = d["title"] + subs + d.get("caption", "") + d.get("pin", "") + " ".join(v for _, v in d.get("card", []))
-    if w := untold(flat_all, info):
+    if w := untold_reel(flat_all, info, " ".join(str(x) for x in d.get("see") or [])):
         warn.append(f"'{w}' 은 작성자가 말하지 않은 내용이에요 — '{w} 이야기는 빼 줘'라고 요청")
     marks = flat_all.count("[확인 필요")
     if marks:

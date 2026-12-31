@@ -20,6 +20,7 @@ enum Backup {
             q.syncRev = nil   // 동기화 표시는 기기 전용 (웹 backupFile = syncData)
             q.syncDirty = nil
             q.syncSig = nil
+            q.voiceMade = nil   // 만든 소리는 이 기기 파일이라 뺀다 (문장은 voice 로 들어감)
             return q
         }
         let enc = JSONEncoder()
@@ -49,6 +50,7 @@ enum Backup {
             if let o = old, o.updated >= rec.updated { continue }   // 이 기기 것이 같거나 새것이면 그대로
             rec.media = old?.media ?? []                            // 이 기기에 있던 사진은 지키기
             rec.job = nil
+            rec.voiceMade = old?.voiceMade
             rec.syncRev = old?.syncRev ?? 0                         // 내 계정에도 다시 보낸다 (웹 restore)
             rec.syncDirty = true
             rec.syncSig = nil

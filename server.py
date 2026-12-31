@@ -11,9 +11,11 @@ import base64
 import glob
 import hashlib
 import hmac
+import io
 import os
 import re
 import json
+import math
 import secrets
 import subprocess
 import sys
@@ -25,6 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import wave
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import timedelta
 
@@ -70,6 +73,7 @@ MODELS += _names("mistral", ["mistral-medium-latest"]) + _names("openrouter", OR
 TEXT_MODELS += _names("groq", ["openai/gpt-oss-120b"]) + _names("mistral", ["mistral-small-latest", "mistral-medium-latest"]) + _names("openrouter", OR_FREE)
 BLOG = [m for m in MODELS if m not in LITE]   # 블로그는 글 잘 쓰는 모델만 (가벼운 모델은 짧게 써서, 평가 V02 1단계). 예비 AI 는 뒤에 그대로
 models_for = lambda kind: TEXT_MODELS if kind == "reels" else BLOG
+SAY_MODELS = sorted(TEXT_MODELS, key=lambda m: m != "gemini-3.8-flash")   # 음성 대본: 이 모델이 4초에 한 번에 통과했고 가벼운 모델은 지어낸 말·짧은 말이 많아 다시 써야 했다 (실측 2026-12-30). 블로그는 이 모델을 맨 뒤에 써서 한도가 안 겹친다
 SEES = [m for m in TEXT_MODELS if not m.startswith("groq:")]   # 사진을 보내는 릴스 초안: 사진 못 읽는 Groq 로는 사진을 보내지 않는다 (평가 V03 P0-7)
 parked = {}   # 모델 → 다시 써 볼 시각. 한도가 찬 모델은 풀릴 때까지 건너뛴다 (메모리라 서버가 깨면 초기화, 그래도 1초 만에 다시 걸러짐)
 MIN_APP = {"android": 20, "ios": 13}   # 서버 /api/* 모양을 바꿔 예전 앱이 깨질 때만 올린다 (4.5 = 안드로이드 20·아이폰 13: 예전 앱이 영상 사본 표시 vr 을 지움)
@@ -281,7 +285,7 @@ def do_draft(info, media):
     t0 = time.time()
     vids = reel and any(m.get("dur") for m in meta)   # 영상 장면 모음은 글 잘 쓰는 모델이 더 잘 읽는다 (릴스 회의 2026-12-20)
     ai = ask_ai(parts, MODELS if vids else SEES if reel else BLOG)
-    draft = bd.assemble(ai, info, meta)
+    draft = bd.soften(bd.assemble(ai, info, meta), info)
     warns = bd.check(draft, info)
     tag(draft, ai, warns)   # 예비 AI 알림을 먼저 붙여야 자동 고친 글에도 남는다 (평가 V03)
     took = time.time() - t0
@@ -320,7 +324,10 @@ def auto_fix(info, draft, warns, photos=()):
     print(f"고칠 것 {len(reqs)}건을 자동으로 고치는 중이에요")
     try:
         ai = ask_ai([{"text": bd.build_revise_prompt(info, draft, " / ".join(reqs), look=bool(photos))}, *photos], models_for(draft.get("kind")), budget=60)
-        new = tag(bd.assemble(bd.carry(ai, draft, " / ".join(reqs)), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), ai)
+        new = tag(bd.soften(bd.assemble(bd.carry(ai, draft, " / ".join(reqs), info), info, draft["media"], fill_missing=False, kind=draft.get("kind") or "blog"), info), ai)
+        if new.get("kind") == "reels" and new["blocks"]:   # 고친 마무리가 앞 자막의 되풀이면 작성자가 적은 가격으로
+            bd.pot_up(new["blocks"], bd.seen(new))   # 고치면서 장면을 되살리거나 옮겨도 음식 전체는 셋째 안에
+            new["outro"] = bd.fresh(new["blocks"], None, {}, info, new["blocks"][-1]["text"]) or new.get("outro", "")
         new_w = bd.check(new, info) + [w for w in warns if w.startswith(SPARE)]   # 예비 AI 가 쓴 글이라는 알림은 고친 뒤에도 남긴다
     except Exception as e:   # 고치기가 안 되거나 답 모양이 틀리면 첫 초안을 그대로 보여 준다 (예전엔 모양이 틀리면 첫 초안까지 잃었음)
         print(f"자동 고치기는 건너뛰었어요 ({e})")
@@ -598,7 +605,7 @@ def claims(token):
 # 회원 한 명이 하루에 부를 수 있는 AI 작업 수 (초안·고치기·가이드·말투 배우기, 자동 고치기는 초안에 포함).
 # 비밀번호로 들어온 주인은 제한 없음. 바꾸려면 Render 환경변수 AI_PER_MEMBER.
 AI_PER_DAY = int(os.environ.get("AI_PER_MEMBER") or 40)
-AI_PATHS = {"/api/draft", "/api/revise", "/api/guide", "/api/mystyle"}
+AI_PATHS = {"/api/draft", "/api/revise", "/api/guide", "/api/mystyle", "/api/voice"}
 used = {}   # (회원 id, 한국 날짜) → 횟수. ponytail: 메모리라 서버가 깨면 0부터 — 무료 서버 1대라 충분, 여러 대면 DB 로
 
 
@@ -850,6 +857,159 @@ def api_mystyle():
     except (RuntimeError, ValueError) as e:  # ask_ai 가 고르는 안내 문구(한도·붐빔)를 그대로 보여 준다 (start 와 같게)
         return jsonify(error=str(e)), 503
     return jsonify(style=style) if style else (jsonify(error="말투를 찾지 못했어요. 다른 글로 다시 해 주세요"), 502)
+
+
+# ---------- 릴스 음성 (릴스음성_조사_V02.md): 제미나이 음성 모델을 차례로. 모델마다 무료 하루 10번, 릴스 1편 = 1번 ----------
+TTS_MODELS = [m.strip() for m in os.environ.get("TTS_MODELS", "gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts,gemini-3.8-flash-lite-tts,gemini-3.1-flash-tts-preview").split(",") if m.strip()]
+VOICES = {"f": "Zephyr", "m": "Puck"}   # 여성·남성. 여성은 같은 문장으로 재면 Leda 242Hz·Zephyr 279Hz (참고 영상 308Hz, 2026-12-30)
+TTS_RATE = 24000
+
+
+def call_tts(m, lines, who):
+    """문장들을 한 번에 읽힌 소리(PCM 16비트 24kHz 한 줄). 문장 사이는 쉬게 해서 뒤에서 장면별로 나눈다."""
+    lines = [re.sub(r"요$", "요!", t) for t in lines]   # 부호 없는 '~요'는 말끝이 가라앉는다 (화면 문장은 그대로)
+    part = {"text": "\n\n".join(lines)}
+    if "3.8" in m:   # 3.8 은 글에 적은 말투 지시까지 소리 내어 읽어서 따로 적는 칸에 (예전엔 지시 없이 보내 차분하게 읽었다, 2026-12-30)
+        part["text"] = " <short pause>\n\n".join(lines)   # 이 표시가 없으면 신나서 문장을 붙여 읽어 장면별로 못 나눈다
+        part["speech_metadata"] = {"style": "Korean food-reel narrator grabbing a friend's arm to show something unbelievable. High, bright, grinning voice from the very first syllable. Rapid-fire and punchy, no audible breaths. In every line hit one key word (food name or price) clearly higher and louder. Middle lines stay as energetic as the first line. Unfinished lines (-고, -는데, -까지) end high and pull into the next line; never let a line sink. The last line is a warm, urgent call to action."}
+    else:
+        part["text"] = "친한 친구 팔을 붙잡고 믿기 힘든 걸 보여 주는 인스타 릴스 진행자처럼, 첫 글자부터 높고 밝게 웃는 목소리로 빠르게 몰아친다. 토막마다 이름이나 가격 하나를 확 높여 세게 찍는다. 가운데 토막도 첫 토막만큼 신나게 읽고, '~고, ~는데, ~까지'는 끝을 올려 다음 말로 잇는다. 숨소리를 내지 않는다. 줄이 바뀌는 곳만 0.3초쯤 쉰다.\n\n" + part["text"]
+    req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent", method="POST",
+                                 headers={"x-goog-api-key": KEY, "Content-Type": "application/json"},
+                                 data=json.dumps({"contents": [{"parts": [part]}], "generationConfig": {
+                                     "responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": VOICES[who]}}}}}).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=50) as r:
+            data = json.loads(r.read())
+        raw = base64.b64decode(data["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode(errors="replace")
+        d = re.search(r'"retryDelay":\s*"(\d+)', msg)
+        if e.code != 429:   # 한도가 아닌 거절 (한도라고 안내하면 헛기다림)
+            raise RuntimeError(f"HTTP {e.code}")
+        raise bd.Busy(f"음성 {e.code}", int(d.group(1)) if d else 21600 if "PerDay" in msg else 60)
+    except (KeyError, IndexError, TypeError, ValueError, OSError) as e:   # 답 모양이 다르거나 시간이 다 됨 → 다음 모델
+        raise RuntimeError(type(e).__name__)
+    if raw[:4] == b"RIFF":
+        with wave.open(io.BytesIO(raw)) as w:
+            raw = w.readframes(w.getnframes())
+    return raw
+
+
+def split_say(log, total, lines):
+    """silencedetect 기록에서 문장 사이로 볼 쉼 (문장 수 - 1)개를 골라 나눈 [(시작, 끝)]. 문장 길이와 너무 안 맞으면(두 문장을 붙여 읽음) None.
+    신나게 빨리 읽으면 문장 안의 쉼("잠깐!" 뒤)이 문장 사이보다 길어서, 쉼 길이와 글자 수에 맞는 자리인지를 함께 본다 (2026-12-30)."""
+    st = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", log)]
+    en = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)] + [total]
+    gaps = list(zip(st, en))
+    head = next((b for a, b in gaps if a < .05), 0)   # 첫 글자 뒤의 짧은 막힘(0.15초~)을 앞의 조용한 곳으로 알고 첫 글자를 버린 적이 있다 (2026-12-30)
+    tail = next((a for a, b in gaps if b > total - .05 and a > .2), total)
+    mid = sorted(g for g in gaps if g[0] >= head and g[1] <= tail and g[0] > .2)
+    n, size = len(lines), [bd.say_len(t) + 2 for t in lines]
+    if len(mid) < n - 1:
+        return None
+    pace = max(.02, (tail - head - sum(b - a for a, b in mid)) / sum(size))
+    cost = lambda k, a, b: math.log(max(.01, b - a) / (size[k] * pace)) ** 2
+    best = {j: (cost(0, head, g[0]) - min(.8, g[1] - g[0]), [j]) for j, g in enumerate(mid)}   # 지금 문장이 j 번째 쉼에서 끝날 때의 (점수, 고른 쉼들)
+    for k in range(1, n - 1):
+        best = {j: min((c + cost(k, mid[i][1], g[0]) - min(.8, g[1] - g[0]), p + [j]) for i, (c, p) in best.items() if i < j) for j, g in enumerate(mid) if any(i < j for i in best)}
+    pick = [mid[i] for i in min((c + cost(n - 1, mid[j][1], tail), p) for j, (c, p) in best.items())[1]] if n > 1 else []
+    seg = list(zip([head] + [b for _, b in pick], [a for a, _ in pick] + [tail]))
+    each = [(b - a) / z for (a, b), z in zip(seg, size)]
+    mean = sorted(each)[len(each) // 2]
+    return seg if all(mean / 1.7 < p < mean * 1.7 for p in each) and all(b - a > .095 for a, b in pick) else None   # 고른 쉼이 0.1초보다 짧으면 두 문장을 붙여 읽은 것
+
+
+def lay_say(raw, secs, say):
+    """읽은 소리를 장면 시작에 맞춰 놓은 영상 길이만큼의 m4a 와 (끝까지 못 읽고 잘렸는지). 보통 1.15배 빠르고 15% 높게(밝게) 읽고, 장면보다 길면 1.45배까지, 그래도 길면 다음 문장을 조금 민다. 앞 문장이 일찍 끝나면 다음 문장을 0.35초까지 당겨 말이 비지 않게 한다. 못 나누면 None."""
+    import imageio_ffmpeg
+    exe, idx = imageio_ffmpeg.get_ffmpeg_exe(), [i for i, t in enumerate(say) if t]
+    pcm = ["-f", "s16le", "-ar", str(TTS_RATE), "-ac", "1", "-i", "pipe:0"]
+    with FF_LOCK:
+        log = subprocess.run([exe, "-hide_banner", *pcm, "-af", "highpass=f=150,lowpass=f=700,lowpass=f=700,silencedetect=n=-34dB:d=0.06", "-f", "null", "-"], input=raw, capture_output=True, timeout=60).stderr.decode(errors="replace")
+    total, end = len(raw) / 2 / TTS_RATE, sum(secs)
+    seg = split_say(log, total, [say[i] for i in idx])
+    if not seg:
+        return None
+    at, fl = 0.0, []
+    for k, (i, (a, b)) in enumerate(zip(idx, seg)):
+        before, after = a - seg[k - 1][1] if k else a, (seg[k + 1][0] if k + 1 < len(seg) else total) - b
+        a, b = max(0, a - min(.10, max(0, before) / 2)), min(total, b + min(.05, max(0, after) / 2))   # 이웃한 쉼의 절반까지만 (옆 문장 소리가 묻어 오지 않게)
+        t = max(at + .02 if k else .05, sum(secs[:i]) - .35)   # 첫 장면 말을 비웠으면 둘째 말도 제자리에서
+        room = (sum(secs[:idx[k + 1]]) if k + 1 < len(idx) else end) - t - .05
+        sp = min(1.45, max(1.05, min(1.15, (b - a) / max(.1, room - .37)), (b - a) / max(.1, room)))   # 짧은 말은 빨리 읽고 비워 두기보다 1.05배까지 늦춰 틈을 메운다 (실측 2026-12-30: 틈 합 2.5초)
+        at = t + (b - a) / sp
+        fl.append(f"[s{k}]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,asetrate={TTS_RATE * 1.15:.0f},aresample={TTS_RATE},atempo={sp / 1.15:.3f},adelay={int(t * 1000)}:all=1[v{k}]")
+    n = len(idx)
+    fc = f"[0:a]asplit={n}" + "".join(f"[s{k}]" for k in range(n)) + ";" + ";".join(fl) + ";" + "".join(f"[v{k}]" for k in range(n)) \
+        + f"amix={n}:normalize=0,equalizer=f=2600:t=q:w=0.9:g=4,loudnorm=I=-18:TP=-2.5,aresample=24000,acompressor=threshold=-22dB:ratio=3:attack=5:release=80,treble=g=-5:f=6500,loudnorm=I=-15:TP=-2.5,aresample=48000,apad[o]"
+    fd, out = tempfile.mkstemp(suffix=".m4a")
+    os.close(fd)
+    try:
+        with FF_LOCK:
+            r = subprocess.run([exe, "-y", "-loglevel", "error", *pcm, "-filter_complex", fc, "-map", "[o]", "-t", f"{end:.2f}", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out],
+                               input=raw, capture_output=True, timeout=90)
+        if r.returncode:
+            print(r.stderr.decode(errors="replace")[-300:], file=sys.__stderr__)
+            return None
+        with open(out, "rb") as f:
+            return f.read(), at > end + .15
+    finally:
+        os.remove(out)
+
+
+def do_voice(info, draft, who, given):
+    """읽을 문장(없는 것만 AI 가 씀)과 영상 길이에 맞춘 음성. who 가 비면 문장만(내 목소리 녹음용). 음성 한도가 다 찼으면 limit."""
+    need_key()
+    scenes = bd.voice_scenes(draft)
+    ai = {}
+    if len(given) < len(scenes) or any(not isinstance(t, str) for t in given):
+        print("읽을 문장을 쓰는 중이에요")
+        ask = bd.build_voice_prompt(info, draft)
+        ai = ask_ai([{"text": ask}], SAY_MODELS, timeout=40, budget=60, hedge=12)
+        if thin := bd.voice_thin(ai, draft, info, given):   # 자막만 따라 읽거나 짧으면 말이 비어 처진다 → 한 번만 다시 (못 받으면 처음 것)
+            try:
+                again = ask_ai([{"text": ask + "\n\n[방금 쓴 답]\n" + json.dumps(bd.says(ai), ensure_ascii=False) + "\n" + thin}], SAY_MODELS, timeout=30, budget=30, hedge=10)   # 25초를 기다리면 다음 모델에 물어볼 시간이 남지 않는다
+                ai = bd.voice_pick(ai, again, draft, info)
+            except Exception as e:
+                print(f"읽을 문장 다시 쓰기 건너뜀: {type(e).__name__}", file=sys.__stderr__)
+    say = bd.voice_lines(ai, info, draft, given)
+    out = {"say": say}
+    if who not in VOICES:
+        return out
+    if not any(say):
+        raise ValueError("읽을 문장이 모두 비어 있어요 · 문장을 적거나 [없음]을 골라 주세요")
+    t0, broke = time.time(), False
+    for m in TTS_MODELS:
+        if parked.get(m, 0) > time.time():
+            continue
+        if time.time() - t0 > 80:   # 화면은 240초까지 기다린다 (문장 60초 + 다시 쓰기 30 + 음성 80 + 마지막 모델 50초)
+            broke = True
+            break
+        print("문장을 읽는 중이에요")
+        try:
+            audio = lay_say(call_tts(m, [t for t in say if t], who), [s for s, _ in scenes], say)
+        except bd.Busy as e:
+            parked[m] = time.time() + e.retry
+            continue
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            print(f"음성 모델 {m} 건너뜀: {e}", file=sys.__stderr__)
+            broke = True
+            continue
+        if audio:
+            return {**out, "audio": base64.b64encode(audio[0]).decode(), "who": who, **({"long": True} if audio[1] else {})}
+        broke = True
+        print(f"음성 모델 {m}: 문장을 장면별로 나누지 못해 다음 모델로", file=sys.__stderr__)
+    return {**out, "fail" if broke else "limit": True}   # limit = 모두 한도, fail = 응답 없음·오류 (잠시 뒤 다시)
+
+
+@app.post("/api/voice")
+def api_voice():
+    j = body("draft")
+    d, say, who = j["draft"], j.get("say") or [], j.get("who") or ""
+    if d.get("kind") != "reels" or not d["blocks"] or not isinstance(say, list) or not isinstance(who, str):
+        abort(400)
+    return start(do_voice, j.get("info") or {}, d, who, say[:41])
 
 
 @app.post("/api/check")

@@ -324,6 +324,7 @@ struct NoteCard: View {
     let icon: String
     let text: String
     let button: String
+    var other: (String, () -> Void)? = nil   // 둘째 버튼
     let action: () -> Void
 
     var body: some View {
@@ -332,7 +333,11 @@ struct NoteCard: View {
                 Image(systemName: icon).foregroundStyle(.secondary)
                 Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
-            Button(button, action: action).buttonStyle(.bordered).controlSize(.regular)
+            HStack(spacing: 8) {
+                Button(button, action: action)
+                if let o = other { Button(o.0, action: o.1) }
+            }
+            .buttonStyle(.bordered).controlSize(.regular)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

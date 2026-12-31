@@ -33,7 +33,7 @@ object Photo {
     }
 
     /**
-     * 대표 사진 위에 글씨(흰 굵은 글씨 + 검은 테두리, 릴스 자막과 같은 Reel.say)를 얹은 표지.
+     * 대표 사진 위에 글씨(릴스 자막과 같은 Reel.caption)를 얹은 표지.
      * 블로그 1080×1080, 릴스 1080×1920. Reel 좌표(가로 720)로 그리고 1.5배로 키운다.
      */
     suspend fun cover(ctx: Context, m: Media, text: String, reels: Boolean): ByteArray = withContext(Dispatchers.Default) {
@@ -49,7 +49,7 @@ object Photo {
             val dw = src.width * s
             val dh = src.height * s
             c.drawBitmap(src, null, RectF((vw - dw) / 2, (vh - dh) / 2, (vw + dw) / 2, (vh + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
-            if (text.isNotBlank()) Reel.say(c, text.trim(), vh * 0.5f, 1f)
+            if (text.isNotBlank()) Reel.caption(c, text.trim(), null, vh * 0.5f, 40)
             jpg(out, 92)
         } finally {
             src.recycle()

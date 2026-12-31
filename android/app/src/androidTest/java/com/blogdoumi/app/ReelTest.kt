@@ -43,25 +43,169 @@ class ReelTest {
         ),
     )
 
-    /** 끝 카드 (2026-12-20 저장·보내기 권유): 줄 0·2·5개 견본을 2초 프레임으로 그려 files/endcard.png 에 남긴다 (웹 reelCard 와 눈으로 비교) */
-    @Test fun endCardDrawsSaveAndShare() {
-        val ex = { h: String, s: String -> org.json.JSONObject().put("cardHead", h).put("cardShare", s).toString() }
-        val ds = listOf(
-            Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("위치", "세부"), listOf("이름", "세부 스노쿨링")), extra = ex("세부 가기 전에 저장", "같이 갈 버디에게 보내기")),
-            Draft(kind = "reels", ad = "[광고]", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("이런 분께", "데이트할 때"), listOf("메뉴", "생면 파스타"), listOf("가격", "1.8만원"), listOf("웨이팅", "20분"), listOf("주차", "건물 1시간")), extra = ex("주문할 때 꺼내 보게 저장", "맛집 찾는 친구에게 보내기")),
-            Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)), card = emptyList(), extra = ex("살 때 비교하게 저장", "고민하던 친구에게 보내기")),
-        )
-        assertTrue(com.blogdoumi.app.model.Rules.hasCard(ds[2]))
-        assertTrue(!com.blogdoumi.app.model.Rules.hasCard(Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)))))
-        val out = Bitmap.createBitmap(Reel.W * 3 + 40, Reel.H, Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(out)
-        c.drawColor(Color.WHITE)
-        ds.forEachIndexed { i, d ->
-            val b = Bitmap.createBitmap(Reel.W, Reel.H, Bitmap.Config.ARGB_8888)
-            Reel.frame(android.graphics.Canvas(b), d, d.blocks.size, null, 2.0f, com.blogdoumi.app.model.Rules.CARD_SEC.toFloat(), false)
-            c.drawBitmap(b, (i * (Reel.W + 20)).toFloat(), 0f, null)
+    // ---------- 화면 모양 V03 (2026-12-30): 화소로 확인 ----------
+    private val LIME = 0xFFC8FF3D.toInt()
+    private val RED = 0xFFE0392B.toInt()
+    private val INK = 0xFF0B0D12.toInt()
+
+    private fun shot(d: Draft, i: Int, src: Bitmap?, t: Float, sec: Float = 3f): Bitmap {
+        return Bitmap.createBitmap(Reel.W, Reel.H, Bitmap.Config.ARGB_8888).also { Reel.frame(android.graphics.Canvas(it), d, i, src, t, sec, false) }
+    }
+
+    /** 칸(u 단위) 안에서 그 색(±12)인 화소의 비율 % */
+    private fun share(b: Bitmap, c: Int, l: Int, t: Int, r: Int, bt: Int): Double {
+        var n = 0; var all = 0
+        for (y in t * 2 until bt * 2) for (x in l * 2 until r * 2) {
+            val v = b.getPixel(x, y); all++
+            if (maxOf(kotlin.math.abs(Color.red(v) - Color.red(c)), kotlin.math.abs(Color.green(v) - Color.green(c)), kotlin.math.abs(Color.blue(v) - Color.blue(c))) <= 12) n++
         }
+        return 100.0 * n / all
+    }
+
+    private fun solid(w: Int, h: Int, c: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(c) }
+
+    /** 끝 '한 장 정리': 흰 표·검은 머리·라임/빨강 이름표, 저장 권유(라임) → 보내기 권유(빨강), [광고]. 줄이 없으면 권유만. files/endcard.png 에도 남긴다 */
+    @Test fun endCardDrawsTableAndTwoAsks() {
+        val more = """{"cardHead":"주문할 때 꺼내 보게 저장","cardShare":"맛집 찾는 친구에게 보내기","cardName":"성수 파스타집","cardFoot":"2026년 12월 방문 기준","cardSec":4.5}"""
+        val d = Draft(kind = "reels", title = "제목", ad = "[광고]", blocks = listOf(Block(1, "a", 2.0)), extra = more,
+            card = listOf(listOf("메뉴", "파스타 1.8만원"), listOf("사리", "라면, 우동, 당면, 쫄면 각 3,000원"), listOf("주차", "건물 1시간"), listOf("주의", "월요일 쉬어요")))
+        val src = solid(720, 1280, Color.rgb(40, 90, 160))
+        val a = shot(d, 1, src, 1.5f); val b = shot(d, 1, src, 3.5f)
+        val none = shot(d.copy(card = emptyList()), 1, src, 1.5f)
+        val old = shot(Draft(kind = "reels", title = "예전 초안", blocks = listOf(Block(1, "a", 2.0)), card = listOf(listOf("가격", "9,000원"))), 1, null, 1.5f)
+        val out = Bitmap.createBitmap(Reel.W * 4, Reel.H, Bitmap.Config.ARGB_8888)
+        listOf(a, b, none, old).forEachIndexed { i, x -> android.graphics.Canvas(out).drawBitmap(x, (i * Reel.W).toFloat(), 0f, null) }
         File(ctx.filesDir, "endcard.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("검은 머리", share(a, INK, 30, 126, 60, 164) > 90)
+        assertTrue("흰 표", share(a, Color.WHITE, 26, 180, 326, 370) > 60)
+        assertTrue("라임 이름표", share(a, LIME, 40, 178, 84, 203) > 20)
+        assertTrue("가격은 빨강", share(a, RED, 96, 178, 310, 203) > 1)
+        assertTrue("대표 가격만 빨강", share(a, RED, 96, 212, 310, 262) == 0.0)
+        assertTrue("주의는 빨강 이름표", share(a, RED, 37, 317, 87, 345) > 20)
+        val ask = { x: Bitmap, c: Int -> share(x, c, 40, 383, 312, 413) }
+        assertTrue("먼저 저장 권유 ${ask(a, LIME)} ${ask(a, RED)}", ask(a, LIME) > 25 && ask(a, RED) < 1)
+        assertTrue("나중에 보내기 권유 ${ask(b, LIME)} ${ask(b, RED)}", ask(b, RED) > 25 && ask(b, LIME) < 1)
+        for (x in listOf(a, b, none)) assertTrue("[광고]", share(x, Color.WHITE, 15, 94, 57, 116) > 60)
+        assertTrue("줄이 없으면 표도 없음", share(none, Color.WHITE, 26, 180, 326, 200) < 1)
+        val early = shot(d, 1, src, 0.4f)   // 줄은 하나씩 들어온다: 첫 줄이 보일 때 넷째 줄은 아직
+        assertTrue("한 줄씩", share(early, LIME, 40, 178, 84, 203) > 20 && share(early, RED, 37, 317, 87, 345) == 0.0)
+        assertTrue("예전 초안", share(old, Color.WHITE, 26, 180, 326, 200) > 60 && share(old, LIME, 40, 215, 312, 260) > 10)
+        assertTrue(!com.blogdoumi.app.model.Rules.hasCard(Draft(kind = "reels", blocks = listOf(Block(1, "a", 2.0)))))
+    }
+
+    /** 색 낱말은 라임, 없으면 숫자만. 두 덩어리 자막은 뒷부분에서 바뀌고, 순서 번호·가격 스티커·위치 칩·예고가 제자리에 */
+    @Test fun hiWordStepBadgeAndChips() {
+        val src = solid(720, 1280, Color.rgb(90, 90, 90))
+        fun d(vararg b: Block) = Draft(kind = "reels", title = "", ad = "[광고]", pin = "태백 황지동", blocks = b.toList(), extra = """{"badge":["1인분","11,000원"],"tease":"끝에 한 장 정리!"}""")
+        val lime = { b: Bitmap -> share(b, LIME, 18, 360, 300, 408) }
+        val x = """{"hi":"물닭갈비","step":"채소"}"""
+        val all = d(Block(1, "국물이 있는 닭갈비", 3.0, extra = """{"hi":"국물"}"""), Block(1, "태백에만 있는 물닭갈비", 3.0, extra = x), Block(1, "그냥 자막", 3.0), Block(1, "듬뿍", 3.0, extra = x),
+            Block(1, "사장님이 직접 끓여 주세요", 3.0))
+        val first = shot(all, 0, src, 1f)
+        assertTrue("첫 자막은 위쪽 라임", share(first, LIME, 18, 160, 342, 205) > 2)
+        assertTrue("가격 스티커", share(first, RED, 240, 245, 335, 335) > 40)
+        val a = shot(all, 1, src, 0.8f); val b = shot(all, 1, src, 2f)
+        assertTrue("앞 덩어리엔 색 낱말이 없음 ${lime(a)}", lime(a) == 0.0)
+        assertTrue("뒷 덩어리 ${lime(b)}", lime(b) > 5)
+        assertTrue("위치 칩", share(b, INK, 130, 322, 230, 344) > 30)
+        assertTrue("순서 번호", share(b, LIME, 130, 104, 180, 132) > 15)
+        val c = shot(all, 2, src, 1f)
+        assertTrue("색 낱말·숫자가 없으면 흰색만", lime(c) == 0.0)
+        assertTrue("예고 칩", share(c, LIME, 100, 322, 260, 344) > 20)
+        val e = shot(all, 4, src, 2.5f)
+        assertTrue("뒤 덩어리에 색 낱말이 없으면 통째로 라임 ${lime(e)}", lime(e) > 5 && share(e, Color.WHITE, 18, 360, 300, 408) < 0.2)
+        assertTrue("앞 덩어리는 흰색", lime(shot(all, 4, src, 0.6f)) == 0.0)
+        assertTrue("스티커는 첫 장면만", share(c, RED, 240, 245, 335, 335) == 0.0)
+        // 두 줄 자막은 아랫변이 64% 안에 들게 올라가고, 위치 칩은 올라간 자막 바로 위에 (겹치지 않게)
+        val two = shot(d(Block(1, "", 3.0), Block(1, "아주아주기다란띄어쓰기없는자막입니다", 3.0)), 1, src, 1f)
+        fun rows(c: Int) = (300 * 2 until 440 * 2).filter { y -> (18 * 2 until 300 * 2).count { x -> two.getPixel(x, y) == c } > 40 }
+        assertTrue("자막 아랫변 ${rows(Color.WHITE).max() / 2}u", rows(Color.WHITE).max() / 2 <= 410)
+        val dark = rows(INK); val chip = dark.zipWithNext().first { (p, q) -> q - p > 1 }.first - dark.first()
+        assertTrue("칩(28u)과 자막이 떨어져 있음 ${chip / 2}u", chip / 2 in 24..30)
+        val hue = shot(d(Block(1, "", 3.0), Block(1, "맵기 3단계", 3.0, extra = """{"hi":"볶음밥"}""")), 1, src, 1f)
+        assertTrue("색 낱말이 이 자막에 없으면 숫자도 안 칠한다", lime(hue) == 0.0)
+        for (f in listOf(first, a, b, c, shot(all, 1, src, 0f))) assertTrue("[광고]", share(f, Color.WHITE, 15, 94, 57, 116) > 60)
+    }
+
+    /** '잠깐!' 장면은 흑백 + 어둡게, 자막은 빨강. 장면이 바뀌는 순간 두 칸은 밝게 번진다 */
+    @Test fun stopSceneIsGrayAndCutsRush() {
+        val src = solid(720, 1280, Color.rgb(200, 80, 40))
+        val d = Draft(kind = "reels", blocks = listOf(Block(1, "", 3.0), Block(1, "", 3.0, extra = """{"stop":true}"""), Block(1, "", 3.0), Block(1, "잠깐! 반만 먹은 거예요", 3.0, extra = """{"stop":true,"hi":"반만"}""")))
+        val g = shot(d, 1, src, 1f).getPixel(100, 900)
+        val n = shot(d, 2, src, 1f).getPixel(100, 900)
+        assertTrue("흑백 ${Integer.toHexString(g)}", maxOf(Color.red(g), Color.green(g), Color.blue(g)) - minOf(Color.red(g), Color.green(g), Color.blue(g)) <= 6)
+        assertTrue("어둡게", Color.red(g) in 45..75)   // 밝기 (.3·.59·.11) ≈ 111 의 절반
+        assertEquals("다른 장면은 색 그대로", Color.rgb(200, 80, 40), n)
+        val w = shot(d, 3, src, 0.9f)
+        assertTrue("가운데 큰 '잠깐!'", share(w, 0xFFFF5A45.toInt(), 90, 262, 270, 326) > 15)
+        val r = shot(d, 2, src, 0f).getPixel(100, 640)
+        assertTrue("바뀌는 순간은 밝다 ${Integer.toHexString(r)}", Color.blue(r) > Color.blue(n) + 10)
+        // 가로줄 무늬는 위아래로 번져 옅어진다
+        val bars = Bitmap.createBitmap(IntArray(720 * 1280) { k -> if (k / 720 / 20 % 2 == 0) Color.BLACK else Color.WHITE }, 720, 1280, Bitmap.Config.ARGB_8888)
+        fun span(t: Float): Int { val b = shot(d, 2, bars, t); val v = (500 until 700).map { Color.green(b.getPixel(360, it)) }; return v.max() - v.min() }
+        assertTrue("번짐 ${span(0f)} < ${span(1f)}", span(0f) < 160 && span(1f) > 240)
+    }
+
+    /** 액자: 가로로 긴 메뉴판의 왼쪽 끝·오른쪽 끝이 한 화면에 다 보이고, 흰 테두리, 뒤는 어두운 흐린 배경 */
+    @Test fun wholePhotoIsFramed() {
+        val w = 1600; val h = 900
+        val src = Bitmap.createBitmap(IntArray(w * h) { k -> if (k % w < 200) Color.RED else if (k % w >= 1400) Color.BLUE else Color.rgb(230, 230, 230) }, w, h, Bitmap.Config.ARGB_8888)
+        val d = Draft(kind = "reels", blocks = listOf(Block(1, "", 3.0), Block(1, "", 3.0, whole = true), Block(1, "", 3.0)))
+        val b = shot(d, 1, src, 1.5f)
+        assertTrue("왼쪽 끝", share(b, Color.RED, 14, 165, 60, 310) > 40)
+        assertTrue("오른쪽 끝", share(b, Color.BLUE, 300, 165, 346, 310) > 40)
+        assertTrue("흰 테두리", share(b, Color.WHITE, 0, 130, 360, 345) > 0.8)
+        val bg = b.getPixel(360, 1200)
+        assertTrue("어두운 배경 ${Integer.toHexString(bg)}", Color.green(bg) in 70..120)
+        // whole 이 아니면 액자 없이: 전체가 보이다가 다가가 양 끝은 화면 밖으로 (2026-12-30)
+        assertTrue("처음엔 끝까지 보임", share(shot(d, 2, src, .3f), Color.RED, 2, 240, 30, 300) > 90)
+        val near = shot(d, 2, src, 2.9f)
+        assertTrue("다가간 뒤", share(near, Color.RED, 0, 240, 30, 360) < 1 && share(near, Color.rgb(230, 230, 230), 100, 240, 260, 360) > 90)
+    }
+
+    /** 효과음: 첫 장면엔 없고, 장면이 바뀌는 자리마다 (끝 카드 포함) 소리가 난다 */
+    @Test fun effectsLandOnCuts() {
+        val r = com.blogdoumi.app.media.Sound.RATE
+        val d = Draft(kind = "reels", card = listOf(listOf("가격", "1원")), blocks = listOf(Block(1, sec = 1.0), Block(1, sec = 1.0), Block(1, sec = 1.0, extra = """{"step":"가"}"""), Block(1, sec = 1.0, extra = """{"stop":true}""")))
+        val out = ShortArray(r * 6)
+        com.blogdoumi.app.media.Sound.fx(ctx, d, List(4) { r }, out)
+        fun peak(a: Double, b: Double) = ((a * r).toInt() until (b * r).toInt()).maxOf { kotlin.math.abs(out[it].toInt()) }
+        val first = (1..4).map { k -> (k * r until out.size).first { kotlin.math.abs(out[it].toInt()) > 300 } * 1000.0 / r - k * 1000 }
+        Log.i("REELTEST", "fx peaks=${(1..4).map { peak(it.toDouble(), it + .9) }} firstMs=$first")
+        assertEquals("첫 장면은 조용", 0, peak(0.0, 1.0))
+        for (k in 1..4) assertTrue("장면 $k", peak(k.toDouble(), k + .5) > 1000)
+        assertTrue("장면이 바뀌고 0.12초 안에 $first", first.all { it < 120 })
+    }
+
+    /** 웹 견본과 눈으로 비교 (files/reelsrc/ref/ 에 웹 견본 재료와 draft.json 을 넣었을 때만): 웹 cmp.py 와 같은 장면·시각을 files/reelout/ref.png 로, 실제 영상을 ref.mp4 로 */
+    @Test fun webReferenceSheet() = runBlocking {
+        val dir = File(ctx.filesDir, "reelsrc/ref")
+        assumeTrue(File(dir, "draft.json").exists())
+        val names = listOf("a.mp4", "b.mp4", "shop.jpg", "b.mp4", "c.mp4", "d.mp4", "menu.jpg", "b.mp4", "e.mp4")
+        val media = names.mapIndexed { k, n -> Media("m$k", n, if (n.endsWith(".mp4")) "영상" else "사진", "", "reelsrc/ref/$n", null) }
+        fun draft(f: String) = com.blogdoumi.app.data.Json.draftFromJson(org.json.JSONObject(File(dir, f).readText())).let { x -> x.copy(media = media.map { DMedia(it.id, it.kind) }) }
+        val times = listOf(0 to .8f, 1 to .6f, 1 to 2f, 2 to .6f, 2 to 2f, 3 to 1.2f, 4 to .6f, 4 to 2f, 5 to 1.2f, 7 to .5f, 7 to 2f, 9 to 1.5f, 9 to 3.6f, 3 to .03f)
+        val short = listOf(0 to .8f, 1 to .6f, 1 to 2f, 2 to .6f, 2 to 2f, 3 to 1.2f, 4 to 1.2f, 6 to 2f, 7 to .5f, 7 to 2f, 8 to .6f, 8 to 2f, 9 to 1.5f, 9 to 3.4f)
+        val keep = File(ctx.filesDir, "reelout").apply { mkdirs() }
+        for ((name, list) in listOf("ref" to short, "ex" to times)) {   // 보통 견본(draft.json) · 극단 견본(ex.json: 광고·6줄 표·긴 자막)
+        val d = draft(if (name == "ref") "draft.json" else "ex.json")
+        val sheet = Bitmap.createBitmap(360 * 7, 640 * 2, Bitmap.Config.ARGB_8888)
+        list.forEachIndexed { k, (i, t) ->
+            val m = media.getOrElse(i) { media.last() }
+            val vid = m.kind == "영상"
+            suspend fun at(s: Float) = com.blogdoumi.app.media.Clip.decode(File(ctx.filesDir, m.file).path, 1, 0, (s * 1_000_000).toLong(), 1.0, 1280) {}
+            val src = if (vid) at(minOf(3.9f, t)) else Images.load(ctx, m.file, 1440)
+            val b = Bitmap.createBitmap(Reel.W, Reel.H, Bitmap.Config.ARGB_8888)
+            Reel.frame(android.graphics.Canvas(b), d, i, src, t, d.blocks.getOrNull(i)?.sec?.toFloat() ?: 4.5f, vid, Reel.aimSee(src), Reel.toneSee(if (vid) at(.3f) else src, vid))
+            android.graphics.Canvas(sheet).drawBitmap(b, null, android.graphics.Rect(k % 7 * 360, k / 7 * 640, k % 7 * 360 + 360, k / 7 * 640 + 640), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            File(keep, "${name}_%02d.png".format(k)).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        File(keep, "$name.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val out = Reel.makeMp4(ctx, Post(id = "ref", created = 0, updated = 0, media = media, draft = draft("draft.json"), music = "beat"), hd = true) {}
+        Log.i("REELTEST", "ref: ${Reel.made} stills=${Reel.stills} ${out.length() / 1024}KB")
+        out.copyTo(File(keep, "ref.mp4"), overwrite = true); out.delete()
+        assertEquals(0, Reel.stills)
     }
 
     /** t 초 프레임의 평균 밝기 (0~255) */
@@ -168,7 +312,7 @@ class ReelTest {
     }
 
     // 주인공 따라가기 (웹 s12 와 같은 견본 assets/diving.mp4 = 960×544 4초, 검은 사람이 왼쪽 25% → 오른쪽 75% 로 헤엄):
-    // 만든 릴스에서 사람의 화면 속 가로 위치가 늘 가운데(0.5±0.12)인지. 프레임은 files/reelout/aim_*.png 로 남김 (화면 확인용)
+    // 전체를 보여 줄 때도 다가간 뒤에도 사람이 화면 밖으로 안 나가고, 다가간 뒤에는 원본에서보다 가운데에 가까운지 (작은 영상이라 흐려지지 않게 1.16배까지만 다가감). 프레임은 files/reelout/aim_*.png 로 남김 (화면 확인용)
     @Test fun horizontalVideoFollowsSwimmer() = runBlocking {
         val dir = File(ctx.filesDir, "media").apply { mkdirs() }
         val f = File(dir, "reeltest_diving.mp4")
@@ -184,7 +328,7 @@ class ReelTest {
                 val b = r.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!
                 b.compress(Bitmap.CompressFormat.PNG, 90, File(keep, "aim_$ms.png").outputStream())
                 var sx = 0.0; var n = 0
-                for (y in (b.height * 0.41).toInt() until (b.height * 0.46).toInt() step 2) for (x in 0 until b.width step 2) {
+                for (y in (b.height * 0.3).toInt() until (b.height * 0.6).toInt() step 2) for (x in 0 until b.width step 2) {
                     val c = b.getPixel(x, y)
                     if (Color.red(c) + Color.green(c) + Color.blue(c) < 120) { sx += x; n++ }
                 }
@@ -193,7 +337,8 @@ class ReelTest {
                 Log.i("REELTEST", "aim t=${ms}ms 사람 가로 위치=%.3f (점 $n)".format(at))
             }
         } finally { r.release(); out.delete(); f.delete() }
-        assertTrue("사람의 화면 속 가로 위치 $xs", xs.all { kotlin.math.abs(it - 0.5) < 0.12 })
+        assertTrue("사람이 늘 화면 안 $xs", xs.all { it in 0.15..0.85 })
+        assertTrue("다가간 뒤(3.6초, 원본 70%)는 가운데 쪽으로 $xs", xs.last() < 0.695)
     }
 
     // 사용자 견본(작업함/견본/다이빙)을 files/reelsrc/diving/ 에 1_사진.jpg·2_영상.mp4·3_영상.mp4·draft.json(웹이 만든 초안) 으로 넣었을 때만 돈다.
@@ -227,7 +372,7 @@ class ReelTest {
 
     // 릴스화면개선안_V01 점검: 사진 4장(세로 3·가로 1)을 앱 폴더 files/reelsrc/p1~4.jpg 에 넣었을 때만 돈다 (사진은 저장소에 넣지 않음.
     // 넣기: adb exec-in run-as com.blogdoumi.app sh -c "cat > files/reelsrc/p1.jpg" < p1.jpg).
-    // 장면별 자막 자리(subAt)를 로그로 남기고, 만든 영상과 첫 장면·가로 사진 장면 프레임을 files/reelout/ 에 저장한다.
+    // 만든 영상과 첫 장면·가로 사진 장면 프레임을 files/reelout/ 에 저장한다.
     @Test fun samplePhotoReel() = runBlocking {
         val ext = ctx.filesDir
         val pics = (1..4).map { File(ext, "reelsrc/p$it.jpg") }
@@ -247,11 +392,6 @@ class ReelTest {
                 card = listOf(listOf("메뉴", "돈코츠라멘"), listOf("가격", "980엔"), listOf("맵기", "5단계"), listOf("웨이팅", "10분")),
             ),
         )
-        val d = p.draft!!
-        media.forEachIndexed { k, m ->
-            val b = Images.load(ctx, m.file, 1440)
-            Log.i("REELTEST", "pos scene=${k + 1} wide=${Reel.wide(b)} at=${Reel.subAt(d, k, b, false)}")
-        }
         val out = Reel.makeMp4(ctx, p) {}
         val keep = File(ext, "reelout").apply { mkdirs() }
         out.copyTo(File(keep, "reel_sample.mp4"), overwrite = true)
@@ -263,42 +403,21 @@ class ReelTest {
         assertTrue(brightness(File(keep, "reel_sample.mp4"), 0) > 10)
     }
 
-    /** us 프레임의 (빨강 평균 − 파랑 평균). 왼쪽(빨강)이 보이면 +, 오른쪽(파랑)이면 − */
-    private fun redMinusBlue(r: MediaMetadataRetriever, us: Long): Double {
-        val b = r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)!!
-        var sum = 0.0; var n = 0
-        for (y in b.height / 3 until b.height * 2 / 3 step 16) for (x in 0 until b.width step 16) { val c = b.getPixel(x, y); sum += Color.red(c) - Color.blue(c); n++ }
-        return sum / n
-    }
-
-    // 릴스첫게시_점검보고_V01 (웹 reelFrame): 가로 사진은 꽉 채워 끝에서 끝까지 훑는다. 같은 사진이 두 장면(둘째는 whole)에 나와도 되고,
-    // 장면마다 방향이 바뀐다 (1장면 왼→오, 2장면 오→왼). hd = true 면 인코더가 되는 한 1080×1920. 프레임은 files/reelout/pan_*.png 로 남긴다
-    @Test fun widePhotoPansBothWaysAndHd() = runBlocking {
-        val dir = File(ctx.filesDir, "media").apply { mkdirs() }
-        val f = File(dir, "reeltest_wide.jpg")
-        val w = 1600; val h = 900
-        Bitmap.createBitmap(IntArray(w * h) { k -> val x = k % w; Color.rgb(230 - 200 * x / w, 60, 30 + 200 * x / w) }, w, h, Bitmap.Config.ARGB_8888)
-            .compress(Bitmap.CompressFormat.JPEG, 90, f.outputStream())
-        val m = Media("w1", "wide.jpg", "사진", "2026:12:19 10:00:00", "media/reeltest_wide.jpg", null)
-        val p = Post(
-            id = "reeltest", created = 0, updated = 0, info = mapOf("대상" to "시험"), media = listOf(m),
-            draft = Draft(kind = "reels", title = "", blocks = listOf(Block(1, "메뉴판 1번째", 3.0, whole = true), Block(1, "메뉴판 2번째", 3.0, whole = true)),   // 2026-12-20: 주인공이 보이는 가로 사진은 훑지 않고 주인공을 가운데에 (horizontalVideoFollowsSwimmer). 메뉴판(whole)은 계속 훑음
-                media = listOf(DMedia("w1", "사진")), card = listOf(listOf("가격", "9,000원"))),
-        )
-        val out = Reel.makeMp4(ctx, p, hd = true) {}
-        val keep = File(ctx.filesDir, "reelout").apply { mkdirs() }
-        val r = MediaMetadataRetriever().apply { setDataSource(out.path) }
-        try {
-            val vw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
-            val s1 = redMinusBlue(r, 200_000); val e1 = redMinusBlue(r, 2_800_000)
-            val s2 = redMinusBlue(r, 3_200_000); val e2 = redMinusBlue(r, 5_800_000)
-            Log.i("REELTEST", "pan: width=$vw scene1 %.0f→%.0f scene2 %.0f→%.0f".format(s1, e1, s2, e2))
-            for ((name, us) in listOf("pan_1_start" to 200_000L, "pan_1_mid" to 1_500_000L, "pan_1_end" to 2_800_000L, "pan_2_start" to 3_200_000L))
-                r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)!!.compress(Bitmap.CompressFormat.PNG, 100, File(keep, "$name.png").outputStream())
-            assertTrue("1장면은 왼쪽(빨강)에서 시작해 오른쪽(파랑)으로 ($s1 → $e1)", s1 > 60 && e1 < -60)
-            assertTrue("2장면은 반대로 오른쪽에서 왼쪽으로 ($s2 → $e2)", s2 < -60 && e2 > 60)
-            assertTrue("크기가 이상해요 ($vw)", vw == 1080 || vw == 720)
-        } finally { r.release(); out.delete(); f.delete() }
+    // 사용자 2026-12-30 "큰 화면 보여줬다가 확대" (웹 reelPic, s12): 가로 장면은 왼쪽 끝·오른쪽 끝이 다 보이다가 주인공 쪽으로 다가간다. 세로는 1.12배만
+    @Test fun wideShowsAllThenZooms() {
+        fun at(b: Bitmap, x: Int): Int { val v = b.getPixel(x, 540); return Color.red(v) - Color.blue(v) }   // 왼쪽(빨강)이면 +, 오른쪽(파랑)이면 −
+        fun ramp(w: Int, h: Int) = Bitmap.createBitmap(IntArray(w * h) { k -> val x = k % w; Color.rgb(230 - 200 * x / w, 60, 30 + 200 * x / w) }, w, h, Bitmap.Config.ARGB_8888)
+        val d = Draft(kind = "reels", blocks = List(3) { Block(1, "", 3.0) })
+        fun draw(src: Bitmap, t: Float, cx: Float?) = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).also { Reel.frame(android.graphics.Canvas(it), d, 1, src, t, 3f, true, cx) }
+        val wide = ramp(1920, 1080)
+        val whole = draw(wide, .3f, .75f); val near = draw(wide, 2.8f, .75f)
+        val got = listOf(at(whole, 6), at(whole, 713), at(near, 6), at(near, 360), at(near, 713))
+        Log.i("REELTEST", "whole→near $got")
+        assertTrue("처음엔 양 끝이 다 보임 $got", got[0] > 180 && got[1] < -180)
+        assertTrue("그다음 주인공(75%)이 가운데 $got", got[3] in -120..-80 && got[2] < 60)
+        val tall = ramp(1080, 1920)
+        val g = listOf(at(draw(tall, .3f, null), 6), at(draw(tall, 2.8f, null), 6))
+        assertTrue("세로는 꽉 찬 화면에서 살짝만 $g", g[0] > 180 && g[1] in 140..185)
     }
 
     @Test fun photoReelHasBrightFirstFrameAndNoSound() = runBlocking {

@@ -3,6 +3,8 @@ package com.blogdoumi.app.media
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaMetadataRetriever
+import com.blogdoumi.app.model.Draft
+import com.blogdoumi.app.model.Rules
 import java.io.File
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -51,14 +53,8 @@ object Sound {
      */
     fun bed(ctx: Context, id: String, out: ShortArray, vol: Float): Boolean {
         if (id.isEmpty() || MUSIC.none { it.first == id }) return false   // 받은 글의 music 이 이상한 값이면 (파일 이름에 쓰므로 정해진 곡만)
-        val f = File(ctx.cacheDir, "music_$id.m4a")   // MediaExtractor 가 경로로 읽으므로 꺼내 둔다 (0.5MB, 앱이 곡을 바꿔도 맞게 매번)
-        ctx.assets.open("music/$id.m4a").use { i -> f.outputStream().use { i.copyTo(it) } }
-        val r = MediaMetadataRetriever()
-        val ms = try { r.setDataSource(f.path); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } finally { r.release() }
-        val len = (ms * RATE / 1000).toInt()
-        if (len <= 0) return false
-        val one = ShortArray(len)
-        if (!decodeInto(Part(f.path, 0, 0, len), one)) return false
+        val one = asset(ctx, "music/$id.m4a") ?: return false
+        val len = one.size
         val n = out.size
         val up = 0.2f * RATE
         val down = 1.2f * RATE
@@ -67,6 +63,28 @@ object Sound {
             out[i] = (out[i] + one[i % len] * g).toInt().coerceIn(-32768, 32767).toShort()
         }
         return true
+    }
+
+    /** 효과음 (웹 reelFx, tools/make_sfx.py 로 만든 소리 → assets/sfx): 장면이 바뀌는 순간에 절반 크기로. lens = 장면마다 샘플 수. 소리가 없어도 영상은 만든다 */
+    fun fx(ctx: Context, d: Draft, lens: List<Int>, out: ShortArray) {
+        val got = HashMap<String, ShortArray?>()
+        var at = 0
+        for (i in 0..d.blocks.size) {
+            if (i > 0) at += lens[i - 1]
+            val name = if (i == d.blocks.size && !Rules.hasCard(d)) "" else Rules.fxOf(d, i)
+            val one = (if (name.isEmpty()) null else got.getOrPut(name) { runCatching { asset(ctx, "sfx/$name.m4a") }.getOrNull() }) ?: continue
+            for (k in 0 until minOf(one.size, out.size - at)) out[at + k] = (out[at + k] + one[k] * 0.5f).toInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+
+    /** 앱에 든 소리 파일(assets) → 모노 PCM. 못 풀면 null */
+    private fun asset(ctx: Context, path: String): ShortArray? {
+        val f = File(ctx.cacheDir, path.replace('/', '_'))   // MediaExtractor 가 경로로 읽으므로 꺼내 둔다 (앱이 곡을 바꿔도 맞게 매번)
+        ctx.assets.open(path).use { i -> f.outputStream().use { i.copyTo(it) } }
+        val r = MediaMetadataRetriever()
+        val ms = try { r.setDataSource(f.path); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } finally { r.release() }
+        val one = ShortArray((ms * RATE / 1000).toInt())
+        return if (one.isNotEmpty() && decodeInto(Part(f.path, 0, 0, one.size), one)) one else null
     }
 
     /** 장면 하나를 풀어 out 에 깐다 (채널 평균 → 모노, 선형 보간으로 44.1kHz). 소리 트랙이 없으면 false */

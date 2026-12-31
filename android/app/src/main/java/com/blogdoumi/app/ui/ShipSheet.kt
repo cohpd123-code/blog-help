@@ -311,7 +311,7 @@ private fun Reels(store: Store, p: Post, d: Draft) {
     val ad = !d.ad.isNullOrEmpty()
     val paid = d.notice.isNotEmpty() && p.i("유형") != "쿠팡"
     Step(1, p.savedPhotos, "릴스 영상 만들기 (약 ${Rules.secs(d)}초)") {
-        Body("자막${if (ad) "과 [광고] 표시를" else "을"} 넣은 세로 영상을 저장해요. **영상 길이만큼 걸리니 화면을 켜 두세요.**")
+        Body("자막${if (ad) "과 [광고] 표시를" else "을"} 넣은 세로 영상을 저장해요. ${if (store.voice.who(p).isEmpty()) "" else "음성(${store.voice.name(p)})도 함께 들어가요. "}**영상 길이만큼 걸리니 화면을 켜 두세요.**")
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { ReelView(store, p, 132) }
         store.reelProgress?.let { v ->
             val pct = (v * 100).toInt().coerceIn(0, 100)

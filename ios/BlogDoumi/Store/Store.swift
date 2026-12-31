@@ -13,7 +13,14 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
 
 @MainActor final class Store: ObservableObject {
     @Published var posts: [Post] = []
-    @Published var curID: String? = nil
+    @Published var curID: String? = nil {
+        didSet {   // 어떤 길로든(누름·알림·동기화·지움) 글이 바뀌면 녹음 창을 닫고 들어 보던 음성도 끈다
+            guard curID != oldValue else { return }
+            voiceOpen = false
+            Music.say(nil)
+            Music.play("")
+        }
+    }
     // 목록 나눠 보기 (웹 lTab·lChan·lArea·lMonths). 앱을 새로 켜면 진행 중 + 전체
     @Published private(set) var listDone = false
     @Published private var chanSet = ""
@@ -60,6 +67,10 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     @Published var reelProgress: Double? = nil
     @Published var playKey = 0
     @Published var musicFocus = 0   // 바뀌면 릴스 초안이 '배경 음악' 카드로 스크롤 (촬영용)
+    @Published var stillKey = 0     // 바뀌면 릴스 미리보기가 멈추고 첫 장면으로 (녹음 창)
+    @Published var voiceFocus = 0   // 바뀌면 릴스 초안이 '음성' 카드로 스크롤 (촬영용)
+    @Published var voiceBusy: String? = nil   // 릴스 음성을 만드는 중인 글 (한 번에 하나)
+    @Published var voiceOpen = false          // 내 목소리 녹음 창
     @Published var hookFocus = 0    // 바뀌면 릴스 초안이 '훅 고르기' 카드로 스크롤 (촬영용)
     @Published var shipFocus = 0    // 바뀌면 올리기 창이 '필수 첨부' 단계로 스크롤 (촬영용)
     @Published var feelFocus = 0
@@ -96,6 +107,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
     var igFor: String? = nil       // igVideo 를 만든 글 id. 다른 글을 보고 있으면 확인 창을 열지도, 올리지도 않는다 (평가 V04 P0-1)
     var igFiles: [String] = []     // 그 영상에 넣은 사진·영상 파일 (얼굴 흐리게를 하면 파일이 바뀐다 → 흐리기 전 영상을 다시 쓰지 않게)
     var igMusic: String? = nil     // 그 영상에 넣은 배경 음악 파일 (다른 기기에서 곡을 바꿔도 옛 영상을 다시 쓰지 않게, 웹 reelKey)
+    var igVoice = ""               // 그 영상에 넣은 음성 파일 (다시 만들거나 녹음하면 이름이 바뀐다)
     var pendingOpen: String? = nil                     // twin 이 만든 글, 시트가 닫힌 뒤 openPending() 이 연다
     // 앱 업데이트·서명 만료·연결·알림 (Store+App.swift)
     @Published var update: AppUpdate? = nil            // 목록 맨 위 '새 버전' 카드 (SideStore 설치본만)
@@ -325,6 +337,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
             Disk.removePost(p.id)
         }
         Disk.removeMedia(gone.flatMap { $0.media }, keepingFor: posts + bin, loadFailed: loadFailed)
+        sweepVoice()
     }
 
     /// 2일 지난 휴지통 글 지우기 (boot·onActive)
@@ -343,6 +356,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         posts.removeAll { $0.id == id }
         Disk.removePost(id)
         Disk.removeMedia(gone, keepingFor: posts + bin, loadFailed: loadFailed)
+        sweepVoice()
         if curID == id { curID = nil; sel = nil; mSel = nil }
         scheduleDue()
     }
@@ -518,8 +532,10 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         playKey += 1
         if let p = cur, let d = p.draft {   // 고른 배경 음악을 미리보기 동안 반복 재생, 끝나면 끔 (웹 reelPlay → musicPlay)
             var total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-            if d.hasCard { total += Rules.CARD_SEC }
-            Music.play(Music.of(p), sec: total)
+            if d.hasCard { total += Rules.cardSec(d) }
+            let said = voiceURL(p)   // 음성이 있으면 음악은 작게 깔고 함께
+            Music.play(Music.of(p), sec: total, volume: said == nil ? 0.5 : 0.15)
+            Music.say(said)
         }
     }
 
@@ -718,6 +734,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         if blocked() { return }
         guard reelProgress == nil, let p = cur, let d = p.draft else { return }
         if reelMissing(p) { show(missingMsg(p), 8000); return }
+        if let gap = voiceGap(p) { failStep("reel", gap, 8000); return }
         let id = p.id
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }   // d.media 순서 (기기에 없는 사진은 썸네일로)
         let music: URL? = Music.url(Music.of(p))
@@ -767,14 +784,18 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         return changed ? out : nil
     }
 
+    /// 음성에서 난 오류는 그 문구 그대로 (웹 sayErr)
+    func reelMsg(_ e: Error) -> String { (e as? VoiceErr)?.text ?? (e as? API.Fail).map { failMsg($0) } ?? "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요" }
+
     private func makeReel(_ id: String, _ d: Draft, sources: [MediaItem?], music: URL?, name: String) async {
-        let url: URL
+        let url: URL, voice: URL?
         do {
-            url = try await Reel.makeMP4(d, sources: sources, music: music, name: name, progress: { v in
+            voice = try await reelVoice(id)   // 여성·남성인데 아직 없거나 문장이 바뀌었으면 먼저 만든다
+            url = try await Reel.makeMP4(d, sources: sources, music: music, voice: voice, name: name, progress: { v in
                 Task { @MainActor in self.reelProgress = v }
             })
         } catch {
-            let msg = "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+            let msg = reelMsg(error)
             if curID == id { failStep("reel", msg, 6000) } else { show(msg, 6000) }   // 다른 글 창에 표시하지 않게
             return
         }
@@ -784,6 +805,7 @@ struct DeadlineItem: Identifiable { let id = UUID(); let title: String; let day:
         igFor = id
         igFiles = sources.map { $0?.file ?? "" }
         igMusic = music?.path ?? ""
+        igVoice = voice?.path ?? ""
         guard await Saver.canSave() else {
             let msg = "사진 앱 저장이 꺼져 있어요. 설정 → 먹놀키 → 사진에서 '사진 추가만'을 켜 주세요"
             if curID == id { failStep("reel", msg) } else { show(msg, 6000) }

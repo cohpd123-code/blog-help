@@ -56,12 +56,13 @@ extension Store {
         }
     }
 
-    /// 만들어 둔 영상이 이 글의 지금 초안·사진(얼굴 흐리게 포함)·음악으로 만든 것인가. 아니면 다시 쓰지도, 올리지도 않는다 (평가 V04 P0-1)
+    /// 만들어 둔 영상이 이 글의 지금 초안·사진(얼굴 흐리게 포함)·음악·음성으로 만든 것인가. 아니면 다시 쓰지도, 올리지도 않는다 (평가 V04 P0-1)
     func igSame(_ p: Post) -> Bool {
         guard igVideo != nil, igFor == p.id, let d = p.draft, igDraft == d else { return false }
         let files: [String] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local?.file ?? "" }
         let song: String = Music.url(Music.of(p))?.path ?? ""
-        return igFiles == files && igMusic == song
+        let who = Rules.voiceWho(p)   // 음성을 골랐는데 지금 글에 맞는 것이 없으면 다시 만들어야 한다
+        return igFiles == files && igMusic == song && (who.isEmpty ? igVoice.isEmpty : igVoice == voiceURL(p)?.path)
     }
 
     /// [확인하고 바로 올리기]: 영상을 만들어(초안이 그대로면 만든 것 재사용) 확인 창을 연다
@@ -72,6 +73,7 @@ extension Store {
         let sources: [MediaItem?] = d.media.map { dm in p.media.first { $0.id == dm.file }?.local }
         let music: URL? = Music.url(Music.of(p))
         if let v = igVideo, igSame(p), FileManager.default.fileExists(atPath: v.path) { igReviewOpen = true; return }
+        if let gap = voiceGap(p) { failStep("ig", gap, 8000); return }
         show("올릴 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요", 60000)
         pauseVid()
         reelProgress = 0
@@ -81,7 +83,8 @@ extension Store {
         let id = p.id
         Task {
             do {
-                let url = try await Reel.makeMP4(d, sources: sources, music: music, name: Rules.reelFileName(Rules.titleOf(p)), progress: { v in
+                let voice = try await self.reelVoice(id)
+                let url = try await Reel.makeMP4(d, sources: sources, music: music, voice: voice, name: Rules.reelFileName(Rules.titleOf(p)), progress: { v in
                     Task { @MainActor in self.reelProgress = v }
                 })
                 self.igVideo = url
@@ -89,6 +92,7 @@ extension Store {
                 self.igFor = id
                 self.igFiles = sources.map { $0?.file ?? "" }
                 self.igMusic = music?.path ?? ""
+                self.igVoice = voice?.path ?? ""
                 if self.shipOpen, let q = self.cur, self.igSame(q) {   // 확인 창은 올리기 창 위에 뜬다
                     self.igReviewOpen = true
                     self.show("영상을 만들었어요 · 확인해 주세요")
@@ -96,7 +100,7 @@ extension Store {
                     self.show((self.cur.map { $0.id == id && !self.igSame($0) } == true ? "만드는 동안 글이 바뀌었어요" : "'\(self.nameOf(p))' 영상을 만들었어요") + " · 그 글의 올리기 창에서 다시 눌러 주세요", 8000)
                 }
             } catch {
-                let msg = "영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요"
+                let msg = self.reelMsg(error)
                 if self.curID == id { self.failStep("ig", msg, 6000) } else { self.show(msg, 6000) }
             }
             UIApplication.shared.isIdleTimerDisabled = false

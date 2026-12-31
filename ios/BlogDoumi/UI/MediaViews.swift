@@ -60,6 +60,7 @@ private struct ReelPreviewKey: Equatable {
     @State private var srcs: [CGImage?] = []
     @State private var vids: [Bool] = []
     @State private var tones: [[Double]?] = []   // 장면마다 명암 펴기 값 (Reel.toneSee)
+    @State private var fulls: [Double] = []      // 원본이 읽은 그림보다 몇 배 큰지 (Reel.fullOf)
     @State private var aims: [Double?] = []   // 장면마다 주인공 위치 (Reel.aimSee)
     @State private var still: UIImage? = nil
     @State private var start: Date? = nil
@@ -78,6 +79,10 @@ private struct ReelPreviewKey: Equatable {
             .task(id: ReelPreviewKey(draft: post.draft, media: Reel.sceneSources(post))) { await load() }
             .onChange(of: store.playKey) {
                 start = Date()
+                ended = false
+            }
+            .onChange(of: store.stillKey) {
+                start = nil
                 ended = false
             }
             .task(id: start) { await stopLater() }
@@ -99,6 +104,7 @@ private struct ReelPreviewKey: Equatable {
         guard let d = post.draft else { still = nil; return }
         var imgs: [CGImage?] = []
         var kinds: [Bool] = []
+        var bigs: [Double] = []
         for (j, m) in Reel.sceneSources(post).enumerated() {
             var cg: CGImage? = nil
             let video = m?.kind == "영상"
@@ -115,20 +121,22 @@ private struct ReelPreviewKey: Equatable {
             }
             imgs.append(cg)
             kinds.append(video)
+            bigs.append(await Reel.fullOf(m, cg))
         }
         srcs = imgs
         vids = kinds
+        fulls = bigs
         tones = imgs.indices.map { Reel.toneSee(imgs[$0], video: kinds[$0]) }
         aims = imgs.indices.map { Reel.aimSee(imgs[$0], near: $0 < d.blocks.count ? d.blocks[$0].x : nil) }
         let sec0: Double = d.blocks.first.map { Reel.secOf($0) } ?? 2
         let src0: CGImage? = imgs.isEmpty ? nil : imgs[0]
-        still = Reel.frameImage(d, scene: 0, src: src0, isVideo: kinds.first ?? false, t: 0, sec: sec0, width: width, cx: aims.first ?? nil, tone: tones.first ?? nil)
+        still = Reel.frameImage(d, scene: 0, src: src0, isVideo: kinds.first ?? false, t: 0, sec: sec0, width: width, cx: aims.first ?? nil, tone: tones.first ?? nil, big: bigs.first ?? 1)
     }
 
     private func stopLater() async {
         guard start != nil, let d = post.draft else { return }
         var total: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-        if d.hasCard { total += Rules.CARD_SEC }   // 마지막 정보 카드
+        if d.hasCard { total += Rules.cardSec(d) }   // 마지막 '한 장 정리'
         try? await Task.sleep(nanoseconds: UInt64(max(0, total) * 1_000_000_000))
         if !Task.isCancelled { ended = true }
     }
@@ -137,9 +145,9 @@ private struct ReelPreviewKey: Equatable {
     private func picture(_ e: Double) -> UIImage {
         guard let d = post.draft, !d.blocks.isEmpty else { return still ?? UIImage() }
         let all: Double = d.blocks.reduce(0.0) { (a: Double, b: Block) -> Double in a + Reel.secOf(b) }
-        if d.hasCard && e >= all {   // 마지막 정보 카드 2.2초 (마지막 장면 그림 위)
-            let last: CGImage? = srcs.last ?? nil
-            return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, Rules.CARD_SEC), sec: Rules.CARD_SEC, width: width, cx: aims.last ?? nil, tone: tones.last ?? nil)
+        if d.hasCard && e >= all {   // 마지막 '한 장 정리' (마지막 장면 그림을 흐리게 깔고)
+            let last: CGImage? = srcs.last ?? nil, sec: Double = Rules.cardSec(d)
+            return Reel.frameImage(d, scene: d.blocks.count, src: last, isVideo: false, t: min(e - all, sec), sec: sec, width: width)
         }
         var left: Double = max(0, e)
         var i = 0
@@ -150,6 +158,6 @@ private struct ReelPreviewKey: Equatable {
         let sec = Reel.secOf(d.blocks[i])
         let src: CGImage? = i < srcs.count ? srcs[i] : nil
         let video: Bool = i < vids.count ? vids[i] : false
-        return Reel.frameImage(d, scene: i, src: src, isVideo: video, t: min(left, sec), sec: sec, width: width, cx: i < aims.count ? aims[i] : nil, tone: i < tones.count ? tones[i] : nil)
+        return Reel.frameImage(d, scene: i, src: src, isVideo: video, t: min(left, sec), sec: sec, width: width, cx: i < aims.count ? aims[i] : nil, tone: i < tones.count ? tones[i] : nil, big: i < fulls.count ? fulls[i] : 1)
     }
 }

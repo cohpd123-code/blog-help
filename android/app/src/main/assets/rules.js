@@ -242,7 +242,7 @@ const pieceName = c => c.title ? '제목' : (c.photos.length ? `사진 ${pad(c.p
 
 // ---------- 기기 간 동기화 (동기화설계안_V01.md 4·5장) ----------
 // 기기 전용 칸: 서버로 보내지 않고, 이것만 바뀐 저장은 '고친 글'로 치지 않는다 (진행 중 표시가 남의 수정을 덮지 않게)
-const SYNC_SKIP = ['_t', '_reel', '_reelOf', '_igw', 'job', 'igJob', 'error', 'dirty', 'piece', 'openFields', 'syncRev', 'syncDirty', 'syncSig'];
+const SYNC_SKIP = ['_t', '_reel', '_reelOf', '_igw', '_voice', 'job', 'igJob', 'error', 'dirty', 'piece', 'openFields', 'syncRev', 'syncDirty', 'syncSig'];
 const MEDIA_KEEP = ['id', 'name', 'kind', 't', 'remote', 'th', 'w', 'h', 'vr', 'vo'];   // 사진은 정보만. remote = 줄인 사진, th = 썸네일을 보관함 <계정>/<사진id>(_t).jpg 에, vr = 영상 720p 사본 <영상id>.mp4 (vo = 원본에서 잘라 낸 앞부분 초, 영상공유설계안_V01)
 const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'   // 키 순서와 상관없이 같은 글이면 같은 글자 (서버 jsonb 는 키 순서를 바꾼다)
   : v && typeof v === 'object' ? '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
@@ -321,7 +321,7 @@ function toneOf(px, video) {
   for (let i = 0; i < n * 4; i += 4) { lo[(px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8]++; hi[Math.max(px[i], px[i + 1], px[i + 2])]++; }
   const at = (h, q) => { let s = 0; for (let v = 0; v < 256; v++) { s += h[v]; if (s >= q * n) return v; } return 255; };
   const b = Math.min(at(lo, .02), 46) * .7, w = 255 - (255 - Math.max(at(hi, .99), 185)) * .7, g = Math.min(video ? 1.25 : 1.35, 255 / (w - b));
-  return n && g >= 1.03 ? [b, g] : null;
+  return n && g >= 1.08 ? [b, g] : null;
 }
 
 // ---------- 앱용 입구: 두 앱은 rulesCall(이름, 인자 JSON 배열) 하나만 부른다 ----------

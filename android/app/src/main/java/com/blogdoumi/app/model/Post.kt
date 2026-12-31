@@ -24,7 +24,7 @@ data class Media(
 /** cap = 블로그 사진 설명 (사진 있는 블록만, 블로그디벨롭안_V01) */
 /** start = 영상 장면을 원본 몇 초부터 쓸지 (R-03, 없으면 0) */
 /** extra = 앱이 모르는 키들의 JSON 글자 (웹이 새로 더한 키를 백업 왕복에서 지우지 않게) */
-/** whole = 메뉴판처럼 끝까지 읽어야 하는 장면 → 릴스에서 꽉 채워 훑기 (서버가 줌, 없으면 null = 키 없음) */
+/** whole = 메뉴판처럼 전체가 보여야 하는 사진 → 릴스에서 액자로 (서버가 줌, 없으면 null = 키 없음) */
 data class Block(val media: Int?, val text: String = "", val sec: Double? = null, val cap: String? = null, val start: Double? = null, val extra: String? = null, val whole: Boolean? = null)
 
 /** 초안이 쓰는 사진. file = 초안 만들 때 보낸 사진 id. */
@@ -73,8 +73,12 @@ data class Post(
     val igPosted: String? = null,
     /** 배경 음악 id (웹 p.music, "" = 없음, null = 고른 적 없음 → 마지막에 고른 곡) */
     val music: String? = null,
+    /** 릴스 음성 (웹 p.voice). null = 고른 적 없음. 만든 소리는 기기의 voice/ 에만 */
+    val voice: PostVoice? = null,
     /** 이 초안이 본 질문 답·느낀 점 (웹 p.draftFeel). 지금 feeling 과 다르면 초안 위 [바뀐 내용 반영하기] */
     val draftFeel: String? = null,
+    /** [맞아요]를 누른 메뉴판 가격 줄 (웹 p.cardOk). 초안의 cardRead 와 같으면 안내를 숨긴다 */
+    val cardOk: String? = null,
     /** 인스타에 올리는 작업 (웹 p.igJob = {id, at}). 있는 동안 뒤에서 /api/job 확인, 끝나면 null */
     val igJob: IgJob? = null,
     /** 휴지통에 넣은 시각 (웹 p.trashed). 있으면 목록에서 빠지고 2일 뒤 앱을 열 때 지워진다 */
@@ -84,6 +88,9 @@ data class Post(
     /** 앱이 모르는 글 칸들의 JSON 글자 (웹이 새로 더한 칸을 저장·동기화 왕복에서 지우지 않게, Draft.extra 와 같음) */
     val extra: String? = null,
 ) { fun i(k: String): String = info[k] ?: "" }
+
+/** who: ""·f·m·me, say = 장면별 읽을 문장(null = 아직), of = 그 문장을 쓴 장면 표시 (media.Voice) */
+data class PostVoice(val who: String = "", val say: List<String?> = emptyList(), val of: List<String> = emptyList())
 
 /** 인스타 올리기 작업 id · 시작 ms (웹 p.igJob) */
 data class IgJob(val id: String, val at: Long)

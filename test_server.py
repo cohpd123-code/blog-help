@@ -575,3 +575,59 @@ _db = server.bd.assemble(_ab, _i7, _mb)
 assert {b["media"] for b in _db["blocks"]} == {1, 3} and any("2번은 이 기기에서 열리지" in w for w in server.bd.check(_db, _i7)), _db["blocks"]
 assert server.bd.assemble(_ab, _i7, [{**m, "blind": True} for m in _mb])["blocks"], "모두 못 읽어도 초안은 나온다"
 print("열리지 않는 영상 빼기 통과")
+
+# 릴스 음성 (2026-12-29): 문장 맞추기 · 쉼으로 나누기 · 한도 찬 모델 건너뛰기 · 엉뚱한 요청 400
+_vd = {"kind": "reels", "blocks": [{"media": 1, "sec": 2, "text": "국물이 맑아요"}, {"media": 2, "sec": 3, "text": "수육국밥 11,000원 😋"}, {"media": 1, "sec": 2, "text": ""}], "cardShare": "보내기", "media": []}
+_vi = {"한줄평": "국물이 맑고 깔끔"}
+_vs = server.bd.voice_scenes(_vd)
+assert [s for s, _ in _vs] == [2, 3, 2, server.bd.CARD_SEC], _vs
+_say = server.bd.voice_lines({"say": ["국물이 맑아요!", "웨이팅이 길어도 재방문 의사 있어요", "가" * 60]}, _vi, _vd, [None, None, None, "내가 쓴 말"])
+assert _say == ["국물이 맑아요!", "수육국밥 11,000원", "", "내가 쓴 말"], _say   # 지어낸 말·너무 긴 말은 자막으로, 작성자가 쓴 말은 그대로
+_log = "silence_start: 0\nsilence_end: 0.1\nsilence_start: 1.0\nsilence_end: 1.6\nsilence_start: 1.9\nsilence_end: 2.05\nsilence_start: 2.7\nsilence_end: 3.4\nsilence_start: 4.4\nsilence_end: 4.9"
+_sg = server.split_say(_log, 4.9, ["가나다라마", "바사아자차", "카타파하가"])
+assert _sg == [(0.1, 1.0), (1.6, 2.7), (3.4, 4.4)], _sg   # 짧은 쉼(0.15초)은 문장 안의 쉼
+assert server.split_say(_log, 4.9, ["가"] * 9) is None and server.split_say(_log, 4.9, ["가", "나", "가" * 80]) is None
+# 신나게 읽어 문장 사이 쉼(0.1초)이 문장 안 쉼(0.15초)보다 짧아도 글자 수로 제자리를 찾는다 (2026-12-30)
+_sg = server.split_say("silence_start: 1.0\nsilence_end: 1.1\nsilence_start: 2.5\nsilence_end: 2.65\nsilence_start: 4.1\nsilence_end: 4.2", 5.2, ["가" * 7, "나" * 21, "다" * 7])
+assert _sg and [round(a, 2) for a, _ in _sg] == [0, 1.1, 4.2], _sg
+# 짧거나 자막을 그대로 읽은 토막은 다시 써 달라고 한다, 알맞으면 그대로
+_v2 = {**_vd, "blocks": _vd["blocks"][:2]}
+_ok = ["뽀얀 국밥인데 국물이 이렇게 맑아요?", "만 천 원짜리 수육국밥인데 국물에 고기까지 올라와요!", "이 표는 지금 저장해 두고 같이 갈 분께도 보내 주세요!"]
+assert server.bd.voice_thin({"say": _ok}, _v2, _vi) == "", server.bd.voice_thin({"say": _ok}, _v2, _vi)
+assert "2번" in server.bd.voice_thin({"say": ["국물", "수육국밥 11,000원", "저장"]}, _v2, _vi), "자막 그대로"
+assert server.bd.voice_thin({"say": [_ok[0], "수육국밥 11,000원", _ok[2]]}, _v2, _vi).startswith("아래 토막"), "하나만 짧아도 다 합쳐 모자라면 다시 (릴스회의_V05 3차: 짧은 대본이 빈틈의 원인)"
+# 첫 글자 뒤의 짧은 막힘(0.15초)을 앞의 조용한 곳으로 알고 버리지 않는다 · 붙여 읽어 쉼이 0.1초도 안 되면 못 나눈 것 (V02 음성은 '닭'이 잘려 있었다)
+assert server.split_say("silence_start: 0.15\nsilence_end: 0.29\nsilence_start: 1.4\nsilence_end: 1.7", 3.1, ["가" * 7] * 2)[0][0] == 0
+assert server.split_say("silence_start: 1.4\nsilence_end: 1.47", 2.9, ["가" * 7] * 2) is None
+_tts, _n = server.call_tts, []
+def _fake(m, lines, who):
+    _n.append(m)
+    if len(_n) == 1:
+        raise server.bd.Busy("가득", 60)
+    if len(_n) == 2:
+        raise RuntimeError("모양")
+    return b"".join(((b"\x00\x20" * 60 + b"\x00\xe0" * 60) * 100) + b"\x00\x00" * 12000 for _ in lines)
+server.call_tts = _fake
+_out = server.do_voice(_vi, _vd, "f", ["하나 둘", "셋 넷", "", "다섯 여섯"])
+assert _out.get("audio") and _n == server.TTS_MODELS[:3] and server.parked[_n[0]] > time.time(), _out.keys()
+_n[:] = [0] * 9
+server.call_tts = lambda *a: (_ for _ in ()).throw(server.bd.Busy("가득", 60))
+assert server.do_voice(_vi, _vd, "m", ["하나"] * 4).get("limit") is True
+for _m in server.TTS_MODELS:
+    server.parked.pop(_m, None)
+# 한도가 아닌 실패는 fail (하루 기다리라고 하지 않게) · 모두 빈 문장은 까닭을 알림 · 너무 긴 문장은 long
+server.call_tts = lambda *a: (_ for _ in ()).throw(RuntimeError("시간"))
+_f = server.do_voice(_vi, _vd, "m", ["하나"] * 4)
+assert _f.get("fail") is True and "limit" not in _f, _f
+try:
+    server.do_voice(_vi, _vd, "m", [""] * 4)
+    assert False, "빈 문장"
+except ValueError as e:
+    assert "모두 비어" in str(e)
+server.call_tts = lambda m, lines, who: b"".join(((b"\x00\x20" * 60 + b"\x00\xe0" * 60) * 1000) + b"\x00\x00" * 12000 for _ in lines)
+assert server.do_voice(_vi, _vd, "f", ["하나 둘", "셋 넷", "", "다섯 여섯"]).get("long") is True
+server.call_tts = _tts
+assert _b.post("/api/voice", json={"info": {}, "draft": {"kind": "blog", "blocks": [{}], "media": []}}).status_code == 400
+assert _b.post("/api/voice", json={"info": {}, "draft": {"kind": "reels", "blocks": [], "media": []}}).status_code == 400
+assert "/api/voice" in server.AI_PATHS
+print("릴스 음성 점검 통과")

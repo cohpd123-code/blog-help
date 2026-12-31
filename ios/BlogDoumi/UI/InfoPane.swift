@@ -496,7 +496,7 @@ private struct MenuRow: View {
 
     var body: some View {
         let qs = Rules.questions(post)
-        FormSection("질문에 답하면 글이 길어져요", note: "\(Rules.answers(post).count)/\(qs.count) 답함") {
+        FormSection(Rules.isReels(post) ? "질문에 답하면 마지막 표가 채워져요" : "질문에 답하면 글이 길어져요", note: "\(Rules.answers(post).count)/\(qs.count) 답함") {
             Hint("아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.")
             let names: [String] = qs.map { $0.q }
             ForEach(Array(names.enumerated()), id: \.element) { i, q in

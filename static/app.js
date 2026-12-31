@@ -517,7 +517,7 @@ function infoPane(p) {
   </div></section>
 `;
   // 질문 카드 (넓은 화면 오른쪽 두 번째, 팀 회의 → 사용자 결정 2026-12-19): 사진 옆에서 메뉴·가격을 보며 답하게. 내 말투 상태는 이 카드 아래 한 줄
-  const qaSec = `<section class="sheet" id="qa"><h2>질문에 답하면 글이 길어져요 <small id="qaN">${answers(p).length}/${questions(p).length} 답함</small></h2><div class="in">
+  const qaSec = `<section class="sheet" id="qa"><h2>${isReels(p) ? '질문에 답하면 마지막 표가 채워져요' : '질문에 답하면 글이 길어져요'} <small id="qaN">${answers(p).length}/${questions(p).length} 답함</small></h2><div class="in">
     <p class="hint">아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.</p>
     ${questions(p).map(([q, ex], k) => `<div class="field"><label for="qa${k}">${h(q)}</label><input id="qa${k}" data-q="${h(q)}" value="${h((p.info.답 || {})[q])}" placeholder="${h(ex)}" enterkeyhint="next"></div>`).join('')}
     ${localStorage.myStyle && !isReels(p) ? `<p class="hint">내 예전 글에서 배운 말투로 써요. <button class="btn text" data-act="myStyle">보기·바꾸기</button></p>` : ''}
@@ -548,10 +548,12 @@ function draftPane(p) {
   const W = wide.matches;
   // 질문 답·느낀 점을 초안 뒤에 바꾸면 알려 준다 (사용자 2026-12-20: 고친 걸 잊고 그대로 올리기 쉬움). 사진도 바뀌었으면 다시 쓰기 안내 하나만
   const feelBox = !p.mediaChanged && p.draftFeel != null && feeling(p) !== p.draftFeel ? `<div class="notebox">질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.<button class="btn small" data-act="feelFix">바뀐 내용 반영하기</button></div>` : '';
-  // 끝 카드가 위치·이름뿐이면 (작성자가 말한 사실만 카드에 넣어서) 질문에 더 답하면 채워진다고 알린다 (사용자 2026-12-20 세부 스노쿨링 릴스)
-  const cardBox = reel && !feelBox && !p.mediaChanged && (d.card || []).every(([k]) => ['위치', '이름', '제품', '이런 분께'].includes(k)) && answers(p).length < questions(p).length
-    ? `<div class="notebox">끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.<button class="btn small" data-act="qa">질문에 답하러 가기</button></div>` : '';
-  if (reel) return swap + feelBox + cardBox + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
+  // 메뉴판에서 읽은 가격(작성자가 적지 않은 것)만 보여 주고, [맞아요]를 누르면 표가 바뀔 때까지 숨긴다
+  const readBox = reel && d.cardRead && p.cardOk !== d.cardRead ? `<div class="notebox">메뉴판 사진에서 읽은 가격이에요. 사진과 같은지 봐 주세요: ${h(d.cardRead)}<button class="btn small" data-act="cardOk">맞아요</button><button class="btn small" data-act="prefill" data-q="마지막 표 가격을 ">고치기</button></div>` : '';
+  // 끝 표가 4줄이 안 되면 (작성자가 말한 사실만 카드에 넣어서. 가격을 확인하라는 안내가 있으면 하나만 보이게 숨긴다) 질문에 더 답하면 채워진다고 알린다 (사용자 2026-12-20 세부 스노쿨링 릴스)
+  const cardBox = reel && !feelBox && !p.mediaChanged && !readBox && (d.card || []).length < 4 && answers(p).length < questions(p).length
+    ? `<div class="notebox">주차·쉬는 시간·가격을 질문에 적고 다시 만들면 마지막 표에 들어가요.<button class="btn small" data-act="qa">질문에 답하러 가기</button></div>` : '';
+  if (reel) return swap + feelBox + readBox + cardBox + (p.mediaChanged ? `<div class="notebox">사진이 바뀌었어요.<button class="btn small" data-act="redraft">바뀐 사진으로 다시 만들기</button></div>` : '') + (W ? '' : warnBox) + reelPaper(p, d, media, W ? warnBox : null);
   const body = d.blocks.map((b, i) => {
     const on = sel === i, m = b.media ? media[b.media - 1] : null, kind = b.media ? h(d.media[b.media - 1].kind) : '';
     const fig = b.media ? `<figure><span class="lbl">${kind} ${h(b.media)}</span>${!m ? `<div class="gone">이 사진은 보관함에서 지워졌어요</div>` : !m.blob ? goneBox(m) :
@@ -582,8 +584,7 @@ function draftPane(p) {
   </article>${W ? '</div>' : ''}`;
 }
 
-const CARD_SEC = 2.8;   // 마지막 정보 카드 (R-03 2.2초 → 릴스영상고도화_V01: 다 읽고 저장할 틈이 있게 2.8초)
-const SLOW = .7;   // 마지막 영상 컷은 0.7배로 느리게 (여운, 릴스영상고도화_V01)
+const cardSec = d => Math.min(8, Math.max(1, +d.cardSec || 2.8));   // 마지막 '한 장 정리' 길이: 서버가 줄 수에 맞춰 정한다 (3줄 4초 ~ 5줄 5초), 예전 초안은 2.8초
 // 배경 음악 (tools/make_music.py 로 직접 만든 곡 → 저작권 걱정 없음). 글마다 p.music, 새 글은 마지막에 고른 곡(localStorage.music)
 const MUSIC = [['', '없음'], ['lofi', '잔잔한 로파이'], ['acoustic', '경쾌한 기타'], ['beat', '신나는 비트'], ['piano', '따뜻한 피아노'], ['cafe', '카페 보사노바'], ['kids', '귀여운 우쿨렐레'], ['summer', '여름 트로피컬'], ['cinema', '감성 시네마틱']];   // 곡: tools/make_music.py (코드로 작곡, 저작권 없음)
 // 한 번도 곡을 고르지 않은 글은 분야 기본곡 (사용자 결정 2026-12-20 "음악 없으면 기본곡": 사진 장면이 무음이라). '없음'을 직접 고르면 그대로 — 두 앱 Sound.defaultFor·Music.defaultFor 와 같게
@@ -599,9 +600,169 @@ function musicPlay(id, sec) {   // 미리 듣기·미리보기 재생 (스피커
   if (sec) { const me = musicEl; setTimeout(() => me === musicEl && musicPlay(''), sec * 1000); }
 }
 const hasCard = d => !!(d.card?.length || d.cardShare);   // 끝 카드: 줄이 있거나 보내기 권유가 있으면 (2026-12-20 회의: 줄이 없어도 권유는 남게)
-const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0) + (hasCard(d) ? CARD_SEC : 0));
+const secs = d => Math.round(d.blocks.reduce((a, b) => a + (b.sec || 2), 0) + (hasCard(d) ? cardSec(d) : 0));
+
+// ---------- 릴스 음성 (릴스음성_조사_V02, 2026-12-29 사용자 요청): 글마다 고른다. 처음엔 없음 ----------
+// p.voice = { who, say:[장면별 읽을 문장], of:[그 문장을 쓴 장면 표시] } (기기 간 공유), p._voice = { f|m|me: { key, blob } } (이 기기에만)
+const VOICE = [['', '없음'], ['f', '여성'], ['m', '남성'], ['me', '내 목소리']];
+const voiceWho = p => p.voice?.who || '';
+const voiceName = p => VOICE.find(([id]) => id === voiceWho(p))?.[1] || '없음';
+const voiceSpots = d => [...d.blocks.map(b => ({ k: `${b.media}|${b.text || ''}`, sec: b.sec || 2, t: b.text || '' })),
+  ...(hasCard(d) ? [{ k: `card|${d.cardHead || ''}`, sec: cardSec(d), t: d.cardHead || '가기 전에 저장해 두세요' }] : [])];
+function sayOf(p) {   // 지금 장면에 맞는 읽을 문장. 초안을 고쳐 달라진 장면은 null (서버가 그 장면만 새로 쓴다)
+  const old = (p.voice?.of || []).map((k, i) => [k, p.voice.say?.[i] ?? null]);
+  return voiceSpots(p.draft).map(x => { const i = old.findIndex(([k]) => k === x.k); return i < 0 ? null : old.splice(i, 1)[0][1]; });
+}
+const voiceKey = (p, who = voiceWho(p)) => JSON.stringify([who, voiceSpots(p.draft).map(x => x.sec), who === 'me' ? p.draft.blocks.map(b => b.media) : sayOf(p)]);   // 녹음은 문장을 고쳐도 그대로, 장면 길이나 사진 순서가 바뀌면 다시
+const voiceBlob = p => { const v = p._voice?.[voiceWho(p)]; return v && v.key === voiceKey(p) ? v.blob : null; };
+const sayErr = msg => Object.assign(new Error(msg), { say: true });
+let voiceBusy = null, voiceText = false, voiceEl = null;   // 음성을 만드는 중인 글 (voiceText = 문장만), 들어 보는 중인 소리
+function voicePlay(blob, end) {
+  if (voiceEl) { const el = voiceEl; voiceEl = null; el.pause(); URL.revokeObjectURL(el.src); el.done?.(); }
+  if (blob) {
+    const el = voiceEl = new Audio(URL.createObjectURL(blob)); el.done = end;
+    el.onended = el.onerror = () => { if (voiceEl === el) voicePlay(null); };
+    el.play().catch(() => { if (voiceEl === el) voicePlay(null); });
+  }
+  const b = $('#vc [data-act=voicePlay]'); if (b) b.innerHTML = playLabel();   // 들려 주는 동안은 [멈추기]
+}
+const playLabel = () => voiceEl ? `${ic('x')}멈추기` : `${ic('play')}들어 보기`;
+async function voiceMake(p, who) {   // 읽을 문장(빈 것만 AI 가 씀) + 음성. who 가 ''이면 문장만
+  if (voiceBusy) throw sayErr('음성을 만드는 중이에요 · 끝난 뒤 눌러 주세요');
+  voiceBusy = p; voiceText = !who; if (cur === p) voiceDraw(p);
+  try {
+    const mark = () => JSON.stringify(voiceSpots(p.draft).map(x => [x.k, x.sec])), was = mark(), of = voiceSpots(p.draft).map(x => x.k), t0 = Date.now();
+    const { job } = await api('/api/voice', { info: infoFor(p), draft: p.draft, who, say: sayOf(p) });
+    let r;
+    for (;;) {
+      await sleep(1000);
+      try { r = await api('/api/job/' + job); } catch (e) { if (e.status || Date.now() - t0 > 240e3) throw e; continue; }   // 잠깐 끊긴 것은 기다린다
+      if (r.status === 'error') throw new Error(r.error);
+      if (r.status !== 'run') break;
+      if (Date.now() - t0 > 240e3) throw new Error('음성이 너무 늦어요. 잠시 뒤 다시 눌러 주세요');
+    }
+    if (![...posts, ...trash].includes(p)) throw new Error('글이 지워졌어요');   // 지운 글을 다시 저장하지 않는다
+    if (!p.draft || mark() !== was) throw new Error('그사이 장면이 바뀌었어요. 다시 눌러 주세요');
+    r = r.result;
+    p.voice = { ...p.voice, say: r.say, of };
+    if (r.audio) {
+      const blob = await (await fetch('data:audio/mp4;base64,' + r.audio)).blob();
+      p._voice = { ...p._voice, [who]: { key: voiceKey(p, who), blob } };
+    }
+    await save(p);
+    if (r.limit) throw new Error('오늘 무료 음성을 다 썼어요 (오후 5시쯤 다시 채워져요). 지금은 [내 목소리]로 녹음하거나 [없음]을 골라 주세요');
+    if (r.fail) throw new Error('AI 음성이 응답하지 않아요. 잠시 뒤 다시 눌러 주세요');
+    if (r.long) toast('문장이 길어 끝까지 못 읽어요 · 조금 줄여 주세요', 8000);
+  } catch (e) { throw e.say ? e : sayErr(e.message); }
+  finally { voiceBusy = null; if (cur === p) voiceDraw(p); }
+}
+const sayMax = sec => Math.max(5, Math.floor(sec * 7.8)) * 1.35;   // 이보다 길면 장면 안에 다 못 읽는다 (서버 voice_max 와 같게)
+function voiceActs(p) {
+  const who = voiceWho(p), say = sayOf(p), made = voiceBlob(p), busy = voiceBusy === p;
+  if (busy) return `<div class="flow"></div><p class="hint" role="status">${voiceText ? '읽을 문장을 쓰는 중이에요 · 보통 10초쯤' : '읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초, 길면 3분'}</p>`;
+  const play = made ? `<button class="btn small primary" data-act="voicePlay">${playLabel()}</button>` : '';
+  const none = who === 'me' && !made && say.some(t => t === null);   // 읽을 문장을 먼저 보고 고친 뒤 녹음하게
+  if (who === 'me') return `${play}${none ? '<button class="btn small primary" data-act="voiceMake">읽을 문장 만들기</button>' : ''}<button class="btn small ${made || none ? '' : 'primary'}" data-act="voiceRec">${p._voice?.me ? '다시 녹음' : '녹음하기'}</button>
+    ${p._voice?.me && !made ? '<p class="hint">장면이 바뀌어서 다시 녹음해야 해요.</p>' : ''}`;
+  return play || `<button class="btn small primary" data-act="voiceMake">${say.some(t => t !== null) ? '이 문장으로 음성 만들기' : '음성 만들기'}</button>
+    ${p._voice?.[who] ? '<p class="hint">문장이나 장면이 바뀌었어요. 다시 만들면 바뀐 대로 읽어요.</p>' : ''}`;
+}
+function voicePanel(p) {
+  const who = voiceWho(p), spots = voiceSpots(p.draft), say = sayOf(p), busy = voiceBusy === p;
+  return `<span class="lbl">음성 (넣고 싶을 때만 고르세요)</span>
+    <div class="vc-pick">${VOICE.map(([id, name]) => `<button class="btn small ${who === id ? 'primary' : ''}" aria-pressed="${who === id}" data-act="voice" data-v="${id}" ${busy ? 'disabled' : ''}>${name}</button>`).join('')}</div>
+    ${!who ? '' : `${say.some(t => t !== null) ? `<p class="hint">읽을 문장이에요. 고칠 수 있고, 비우면 그 장면은 읽지 않아요.</p>
+      <ol class="vc-say">${spots.map((x, i) => `<li><label for="say${i}">${x.k.startsWith('card|') ? '마지막 표' : `장면 ${i + 1}`} <span>${x.sec}초</span></label><div><textarea id="say${i}" rows="1" maxlength="120" data-say="${i}" ${busy ? 'disabled' : ''} placeholder="${say[i] === null ? '음성을 만들 때 새로 써 드려요' : '읽지 않음'}">${h(say[i] || '')}</textarea>${sayHint(say[i], x.sec)}</div></li>`).join('')}</ol>` :
+      `<p class="hint">${who === 'me' ? '읽을 문장을 써 드려요. 바로 녹음하면 자막을 읽으면 돼요.' : '장면마다 읽을 문장을 쓰고 바로 들려 드려요. 문장은 고칠 수 있어요. 자막을 다 고친 뒤 마지막에 만드세요.'}</p>`}
+    <div class="vc-acts" id="vcActs">${voiceActs(p)}</div>`}`;
+}
+const sayHint = (t, sec) => `<small>${(t || '').replace(/\s/g, '').length > sayMax(sec) ? `${sec}초 안에 읽기엔 길어요 · 조금 줄여 주세요` : ''}</small>`;
+const voiceDraw = p => { const el = $('#vc'); if (el && cur === p) el.innerHTML = voicePanel(p); };
+async function voicePick(p, who) {
+  voicePlay(null); musicPlay('');
+  p.voice = { ...p.voice, who }; await save(p); voiceDraw(p);
+}
+const voiceRun = (p, who) => voiceMake(p, who).then(() => cur === p && who && voicePlay(voiceBlob(p))).catch(e => toast(e.message, 8000));
+// 말하는 구간과 소리 크기: 말할 때만 음악·현장음을 줄이고, 작게 녹음된 목소리는 키운다
+function voiceTalk(buf) {
+  const x = buf.getChannelData(0), w = Math.round(buf.sampleRate / 20), r = [];
+  for (let i = 0; i + w <= x.length; i += w) { let e = 0; for (let j = i; j < i + w; j++) e += x[j] * x[j]; r.push(Math.sqrt(e / w)); }
+  const cut = Math.max(.004, r.reduce((a, b) => Math.max(a, b), 0) * .12), on = r.filter(v => v > cut), seg = [];
+  r.forEach((v, i) => { if (v <= cut) return; const t = i / 20, l = seg.at(-1); if (l && t - l[1] < .8) l[1] = t + .05; else seg.push([t, t + .05]); });
+  return { seg, gain: on.length ? Math.min(8, Math.max(.5, .18 / Math.sqrt(on.reduce((a, b) => a + b * b, 0) / on.length))) : 1 };
+}
+function voiceDuck(g, seg, t0) {   // 말하는 동안 0.22배
+  g.setValueAtTime(1, t0);
+  for (const [a, b] of seg) { const s = t0 + Math.max(.01, a - .15); g.setValueAtTime(1, s); g.linearRampToValueAtTime(.22, s + .15); g.setValueAtTime(.22, t0 + b + .1); g.linearRampToValueAtTime(1, t0 + b + .4); }
+}
+// 내 목소리 녹음: 영상을 소리 없이 틀어 놓고 문장을 보며 처음부터 끝까지 한 번에 읽는다 (그대로 영상과 맞는다)
+async function voiceRec(p) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('이 브라우저는 녹음을 못 해요. 크롬이나 사파리로 열어 주세요', 6000);
+  if (reelMissing(p)) return toast(NO_SRC, 8000);
+  voicePlay(null); musicPlay('');
+  const d = $('#voice'), spots = voiceSpots(p.draft), lines = sayOf(p).map((t, i) => t ?? spots[i].t), key = voiceKey(p, 'me');
+  let blob = null, run = 0, srcs = null, mic = null, rec = null, wake = null;
+  const quit = () => { run++; reelRun++; if (rec?.state === 'recording') { rec.onstop = null; rec.stop(); } mic?.getTracks().forEach(t => t.stop()); mic = rec = null; };
+  d.innerHTML = `<div class="band t-ig">내 목소리 녹음</div><div class="ig-body vc-rec">
+    <canvas class="reel-cv" width="360" height="640" aria-label="릴스 화면"></canvas>
+    <p class="vc-now"></p><p class="vc-next"></p><p class="hint" role="status"></p></div>
+    <div class="dlg-foot"><button type="button" class="btn ghost">닫기</button><button type="button" class="btn" hidden>들어 보기</button><button type="button" class="btn" hidden>다시 녹음</button><button type="button" class="btn primary" autofocus>녹음 시작</button></div>`;
+  const cv = $('canvas', d), now = $('.vc-now', d), next = $('.vc-next', d), msg = $('.hint', d), [shut, hear, again, go] = d.querySelectorAll('.dlg-foot button');
+  const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+  const show = i => { put(now, lines[i] || '(쉬어 가요)'); put(next, i < lines.length - 1 ? `다음  ${lines[i + 1] || '(쉬어 가요)'}` : '마지막 문장이에요'); };
+  const first = () => { show(0); if (srcs) reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, 1); };
+  const idle = text => { msg.className = 'hint'; msg.setAttribute('role', 'status'); first(); msg.textContent = text; go.textContent = '녹음 시작'; go.disabled = false; hear.hidden = again.hidden = true; blob = null; };
+  const stop = () => { quit(); idle('녹음을 멈췄어요. 다시 시작할 수 있어요.'); };
+  const leave = () => { if (rec) stop(); else if (!blob || confirm('이 녹음을 쓰지 않고 닫을까요?')) d.close(); };
+  idle(`3초를 센 뒤 녹음이 시작돼요. 영상 아래 큰 글씨를 읽고, 글씨가 바뀌면 이어서 읽으세요. 약 ${secs(p.draft)}초예요.`);
+  const start = async () => {
+    voicePlay(null); quit(); const me = run;
+    go.disabled = true; hear.hidden = again.hidden = true; blob = null; go.textContent = '준비하는 중'; msg.textContent = '마이크를 켜는 중이에요'; first();
+    try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { return idle(e.name === 'NotFoundError' ? '마이크를 찾지 못했어요. 마이크를 연결하고 다시 눌러 주세요.' : '마이크가 막혀 있어요. 주소창 왼쪽 아이콘 → 마이크 → 허용으로 바꾼 뒤 다시 눌러 주세요.'); }
+    if (me !== run) { mic.getTracks().forEach(t => t.stop()); return; }
+    srcs ||= await reelSources(p); first(); msg.textContent = '곧 시작해요. 큰 글씨를 읽을 준비를 하세요.';
+    for (let n = 3; n; n--) { if (me !== run) return; go.textContent = `${n}초 뒤 시작`; await sleep(1000); }
+    if (me !== run) return;
+    const parts = [], type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    const r = rec = new MediaRecorder(mic, type ? { mimeType: type, audioBitsPerSecond: 128e3 } : undefined);
+    r.ondataavailable = e => e.data.size && parts.push(e.data);
+    const began = new Promise(ok => { r.onstart = ok; }), stopped = new Promise(ok => { r.onstop = ok; });
+    r.start(); await timeout(began, 2000).catch(() => {});
+    if (me !== run) return;
+    msg.removeAttribute('role'); msg.className = 'hint vc-live'; go.textContent = '멈추기'; go.disabled = false;   // 화면 읽기 소리가 녹음에 섞이지 않게 알림 끔
+    const t0 = performance.now(), tick = setInterval(() => {
+      let t = (performance.now() - t0) / 1000, i = 0; while (i < spots.length - 1 && t >= spots[i].sec) t -= spots[i++].sec;
+      if (me !== run) return clearInterval(tick);
+      show(i); put(msg, `녹음 중 · 장면 ${i + 1}/${spots.length}`);
+    }, 100);
+    const ok = await runReel(p, cv, srcs, undefined, true); clearInterval(tick);
+    if (me !== run) return;
+    r.stop(); await timeout(stopped, 5000).catch(() => {});
+    const late = performance.now() - t0 > (voiceSpots(p.draft).reduce((a, x) => a + x.sec, 0) + 1.5) * 1000;   // 창이 가려져 영상이 멈췄으면 목소리와 어긋난다
+    quit(); msg.className = 'hint'; msg.setAttribute('role', 'status');
+    if (!ok || late || !parts.length) return idle('화면이 가려져서 멈췄어요. 이 창을 띄워 둔 채 다시 녹음해 주세요.');
+    const got = new Blob(parts, { type: (type || r.mimeType || 'audio/webm').split(';')[0] });
+    const quiet = await (async () => { const ac = reelAc ||= new AudioContext(); return !voiceTalk(await ac.decodeAudioData(await got.arrayBuffer())).seg.length; })().catch(() => true);
+    if (quiet) return idle('목소리가 들리지 않았어요. 마이크를 확인하고 다시 녹음해 주세요.');
+    blob = got; now.textContent = '녹음이 끝났어요'; next.textContent = ''; msg.textContent = '들어 보고 마음에 들면 [이 녹음 쓰기]를 누르세요.';
+    go.textContent = '이 녹음 쓰기'; go.disabled = hear.hidden = again.hidden = false;
+  };
+  d.onclose = () => { quit(); wake?.release?.(); wake = 0; voicePlay(null); d.innerHTML = ''; if (cur === p) voiceDraw(p); };
+  const hearing = () => { hear.textContent = voiceEl ? '멈추기' : '들어 보기'; };
+  d.oncancel = e => { e.preventDefault(); leave(); };
+  shut.onclick = leave; again.onclick = start; hear.onclick = () => { voicePlay(voiceEl ? null : blob, hearing); hearing(); };
+  go.onclick = async () => {
+    if (rec) return stop();
+    if (!blob) return start();
+    p._voice = { ...p._voice, me: { key, blob } }; await save(p); d.close(); toast('녹음을 넣었어요 · 영상을 만들면 함께 들어가요', 5000);
+  };
+  d.showModal();
+  navigator.wakeLock?.request('screen').then(w => { if (wake === 0) w.release(); else wake = w; }).catch(() => {});   // 읽는 동안 폰 화면이 꺼지지 않게
+  srcs = await reelSources(p).catch(() => null); if (srcs && d.open && !run) reelFrame(cv.getContext('2d'), p.draft, 0, srcs[0], 0, 1);
+}
 function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 오른쪽 칸에 둘 고칠 것 목록 (미리보기도 오른쪽으로)
-  queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
+  queueMicrotask(() => { const c = $('#reelCv'); c && reelSources(p, 1).then(src => reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1)); });
   const scenes = d.blocks.map((b, i) => {
     const on = sel === i, m = media[b.media - 1], kind = h(d.media[b.media - 1]?.kind || '');
     const fig = !m ? `<div class="gone">지워진 사진</div>` : !m.blob ? goneBox(m) : m.kind === '영상' ? `<video src="${urlOf(m)}" muted preload="metadata"></video>` : `<img src="${urlOf(m)}" alt="" loading="lazy">`;
@@ -613,7 +774,7 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
       <button class="btn small" data-act="prefill" data-q="장면 ${i + 1} ">직접 말하기</button>
       <button class="btn small" data-act="cut" data-k="media" data-i="${i}">${ic('x')}이 장면 빼기</button></div>` : '';
     return `<div class="blk ${on ? 'sel' : ''}" data-act="blk" data-i="${i}" ${on ? '' : 'role="button" tabindex="0"'} aria-label="장면 ${i + 1} 고치기">
-      <div class="scene"><figure>${fig}</figure><div><span class="lbl">장면 ${i + 1} · ${kind} ${h(b.media)} · ${h(b.sec || 2)}초${b.start ? ` · ${h(b.start)}초부터` : ''}</span><p class="sub">${h(b.text || '(자막 없음)').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p></div></div>${tools}</div>`;
+      <div class="scene"><figure>${fig}</figure><div><span class="lbl">장면 ${i + 1} · ${kind} ${h(b.media)} · ${h(b.sec || 2)}초${b.start ? ` · ${h(b.start)}초부터` : ''}${b.step ? ` · 번호 「${h(b.step)}」` : ''}${b.stop ? ' · 흑백 잠깐' : ''}${b.whole ? ' · 액자' : ''}</span><p class="sub">${h(b.text || '(자막 없음)').replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</p></div></div>${tools}</div>`;
   }).join('');
   const stage = `<div class="reel-stage"><canvas id="reelCv" class="reel-cv" width="720" height="1280" aria-label="릴스 미리보기"></canvas>
       <div><p class="meta" style="margin:0 0 8px">세로 릴스 · ${d.blocks.length}장면 · 약 ${secs(d)}초${d.ad ? '<br>영상 왼쪽 위에 [광고] 표시가 계속 보여요' : ''}</p>
@@ -623,11 +784,12 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
     <h1><small class="lbl">커버 문구</small>${h(d.title)}</h1>
     ${d.see?.length ? `<details class="caption" style="margin-bottom:14px"><summary class="lbl">AI 가 본 사진·영상 (자막이 사진과 어긋나면 여기를 보고 고쳐 달라고 하세요)</summary><ul style="margin:6px 0 0;padding-left:18px">${d.see.map(x => `<li>${h(x)}</li>`).join('')}</ul></details>` : ''}
     ${d.hooks?.length ? `<div class="caption" style="margin-bottom:14px"><span class="lbl">첫 장면 훅 고르기 (영상 첫 1~2초에 크게)</span><div style="display:flex;flex-wrap:wrap;gap:8px">${d.hooks.map(x => `<button class="btn small ${d.blocks[0]?.text === x ? 'primary' : ''}" data-act="hook" data-v="${h(x)}">${h(x)}</button>`).join('')}</div></div>` : ''}
+    <div class="caption vc" id="vc" style="margin-bottom:14px">${voicePanel(p)}</div>
     <div class="caption" style="margin-bottom:14px"><span class="lbl">배경 음악 · 누르면 5초 미리 듣기</span><div style="display:flex;flex-wrap:wrap;gap:8px">${MUSIC.map(([id, name]) => `<button class="btn small ${musicOf(p) === id ? 'primary' : ''}" data-act="music" data-v="${id}">${name}</button>`).join('')}</div></div>
     <p class="meta">${d.revision ? `${h(d.revision)}번 고친 릴스` : d.auto ? `첫 초안 · 고칠 것 ${h(d.auto)}건 자동으로 고침` : '첫 초안'} · 장면을 누르면 그 장면만 고칠 수 있어요</p>
     ${scenes}
     ${d.notice.length ? `<div class="notice" style="margin-top:18px"><span class="cap">캡션 첫 줄에 들어가는 문구 ('더 보기' 전에 보여야 해요)</span>${d.notice.map(t => `<p>${h(t)}</p>`).join('')}</div>` : ''}
-    ${d.pin || hasCard(d) ? `<div class="caption"><span class="lbl">영상에 들어가는 정보</span>${d.pin ? `📍 위치 칩 (둘째 장면): ${h(d.pin)}` : ''}${hasCard(d) ? `${d.pin ? '<br>' : ''}마지막 카드 (${CARD_SEC}초): 「${h(d.cardHead || '가기 전에 저장해 두세요')}」${(d.card || []).map(([k, v]) => ` · ${h(k)} ${h(v)}`).join('')}${d.cardShare ? ` · 「${h(d.cardShare)}」` : ''}` : ''}</div>` : ''}
+    ${d.pin || hasCard(d) ? `<div class="caption"><span class="lbl">영상에 들어가는 정보</span>${d.pin ? `📍 위치 칩 (둘째 장면): ${h(d.pin)}` : ''}${hasCard(d) ? `${d.pin ? '<br>' : ''}마지막 표 (${cardSec(d)}초): 「${h(d.cardHead || '가기 전에 저장해 두세요')}」${(d.card || []).map(([k, v]) => ` · ${h(k)} ${h(v)}`).join('')}${d.cardShare ? ` · 「${h(d.cardShare)}」` : ''}` : ''}${d.badge?.length ? `<br>가격 스티커 (첫 장면): ${h(d.badge.join(' '))}` : ''}${d.tease ? `<br>예고 (셋째 장면): ${h(d.tease)}` : ''}</div>` : ''}
     <div class="caption"><span class="lbl">캡션</span>${h(d.caption).replace(/\[확인 필요[^\]]*\]/g, x => `<mark>${x}</mark>`)}</div>
     ${d.account ? `<p class="extra">계정 태그: ${h(d.account)}</p>` : ''}
     ${d.link ? `<p class="extra">구매 링크: ${h(d.link)}</p>` : ''}
@@ -637,12 +799,13 @@ function reelPaper(p, d, media, side = null) {   // side: 넓은 화면이면 �
 }
 
 // ---------- 릴스 영상 (브라우저에서 그려서 녹화, 서버·비용 없음) ----------
-async function reelSources(p) {
-  const d = p.draft;
-  return Promise.all(d.blocks.map(async b => {
+async function reelSources(p, only = 99) {   // only = 앞에서 몇 장면만 (초안 화면은 첫 장면만 그린다)
+  const d = p.draft; let line = Promise.resolve();
+  await reelFont(d);
+  return Promise.all(d.blocks.slice(0, only).map(async b => {
     const m = p.media.find(x => x.id === d.media[b.media - 1]?.file);
     if (!m || (!m.blob && !m.thumb)) return null;
-    const pic = async blob => { const s = await bitmap(blob).catch(() => null); if (s) { s._aim = await aimFind(s, `${m.id}|${b.x}`, 0, b.x); s._tone = toneSee(s); } return s; };
+    const pic = blob => line = line.then(async () => { const s = await fitPic(await bitmap(blob).catch(() => null)); if (s) { s._aim = await aimFind(s, `${m.id}|${b.x}`, 0, b.x); s._tone = toneSee(s); } return s; });   // 사진은 한 장씩 푼다 (줄이기 전 원본이 한꺼번에 뜨면 폰 메모리가 모자란다)
     if (!m.blob) return pic(await (await fetch(m.thumb)).blob());   // 다른 기기에서만 있는 사진은 썸네일로
     if (m.kind === '사진') return pic(m.blob);
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = urlOf(m);
@@ -652,6 +815,13 @@ async function reelSources(p) {
     await seekTo(v, v._at); v._tone = toneSee(v, true);   // 녹화 전에 시작 지점에 미리 가 둔다 (장면이 바뀔 때 화면이 멈칫하지 않게)
     return v;
   }));
+}
+// 사진은 긴 변 2560 까지만 들고 있는다 (폰 사진 열 장을 원본으로 들면 메모리가 수백 MB). 원본이 몇 배였는지는 _full 에 남겨 다가가는 한도를 원본으로 잰다
+async function fitPic(s) {
+  const [w, h2] = dimOf(s), k = 2560 / Math.max(w, h2, 1); if (!s || k >= 1) return s;
+  const o = await createImageBitmap(s, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h2 * k), resizeQuality: 'high' }).catch(() => null);
+  if (!o) return s;
+  o._full = Math.max(w, h2) / Math.max(o.width, o.height); s.close?.(); return o;
 }
 // 주인공 따라가기 (릴스_reel 점검 2026-12-20): 계산은 rules.js 의 aimCols·aimAt·aimPath, 여기서는 화면을 64칸으로 줄여 픽셀만 넘긴다
 const AIM_DT = .2, aimMemo = new Map();
@@ -666,12 +836,12 @@ function aimPx(src) {
 }
 const aimSee = (src, frac, near) => aimAt(aimCols(...aimPx(src)), frac, near);
 const toneSee = (src, video) => { try { return toneOf(aimPx(src)[0], video); } catch { return null; } };   // 명암 펴기 값 (rules.js)
-function toneOn(ctx, src) {   // 그린 장면 위에 두 번 덧칠해 (x - b) × g 를 만든다: color-burn = 어두운 쪽, color-dodge = 밝은 쪽 (ctx.filter 는 사파리에 없음)
+function toneOn(ctx, src, x = 0, y = 0, w = ctx.canvas.width, h = ctx.canvas.height) {   // 그린 장면 위에 두 번 덧칠해 (x - b) × g 를 만든다: color-burn = 어두운 쪽, color-dodge = 밝은 쪽 (ctx.filter 는 사파리에 없음)
   if (!src?._tone) return;
   const [b, g] = src._tone, c = 1 - b / 255, v = x => { const n = Math.round(x * 255); return `rgb(${n},${n},${n})`; };
   ctx.save();
-  ctx.globalCompositeOperation = 'color-burn'; ctx.fillStyle = v(c); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.globalCompositeOperation = 'color-dodge'; ctx.fillStyle = v(Math.max(0, 1 - 1 / (g * c))); ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.globalCompositeOperation = 'color-burn'; ctx.fillStyle = v(c); ctx.fillRect(x, y, w, h);
+  ctx.globalCompositeOperation = 'color-dodge'; ctx.fillStyle = v(Math.max(0, 1 - 1 / (g * c))); ctx.fillRect(x, y, w, h);
   ctx.restore();
 }
 async function aimFind(src, key, sec, near) {   // 사진: 위치 하나, 영상: 0.2초마다 위치 목록 (같은 장면은 다시 계산 안 함). near = AI 가 본 주인공 가로 위치
@@ -685,212 +855,250 @@ async function aimFind(src, key, sec, near) {   // 사진: 위치 하나, 영상
 }
 const aimNow = v => { const xs = v._aim, f = Math.max(0, (v.currentTime - v._at) / AIM_DT), j = Math.min(xs.length - 1, Math.floor(f)); return xs[j] + ((xs[j + 1] ?? xs[j]) - xs[j]) * Math.min(1, f - j); };
 
+// 화면 모양 V03 (2026-12-30 사용자가 준 서울닭갈비 릴스 참고, 릴스고도화안_V03): 검은고딕 큰 자막 + 라임 강조, 두 덩어리 자막, 액자, 순서 번호, 흑백 '잠깐', 한 장 정리
+const LIME = '#C8FF3D', RED = '#E0392B', HOT = '#FF5A45', INK = '#0B0D12';
+const REEL_CAP = `"Black Han Sans",${'"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif'}`;
+const REEL_FONT = '"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';   // 광고 표시·바닥글
+// 글꼴은 글자 묶음별로 나눠 받는데 캔버스는 기다려 주지 않는다 → 이 릴스의 글자를 먼저 받아 둔다. 못 받으면 기기 글꼴로
+const reelFont = d => { const t = JSON.stringify(d) + '광고 가기 전에 저장해 두고 확인하세요 한 장 정리 0123456789'; return timeout(Promise.all([document.fonts.load(`400 30px ${REEL_CAP}`, t), document.fonts.load(`900 30px ${REEL_FONT}`, t)]), 5000).catch(() => {}); };
+const dimOf = src => [src?.videoWidth || src?.width || 0, src?.videoHeight || src?.height || 0];
+function wideOf(src) {   // 가로·정사각(세로 3:4 보다 넓으면)이면 true, 가로 2.2배 넘는 파노라마는 'pano' → 액자
+  const [sw, sh] = dimOf(src);
+  return !!(sw && sh) && (sw / sh > 2.2 ? 'pano' : sw / sh > .8);
+}
+const framed = (b, src) => !!src && (wideOf(src) === 'pano' || !!b?.whole && !src.videoWidth);   // 전체가 보여야 하는 장면(메뉴판·간판)은 액자에
+function blurBg(ctx, src, dark) {   // 흐린 배경: 아주 작게 줄였다 늘린다 (ctx.filter 는 사파리에 없음)
+  const W = ctx.canvas.width, H = ctx.canvas.height, [sw, sh] = dimOf(src), c = blurBg.a ||= document.createElement('canvas'), e = blurBg.b ||= document.createElement('canvas');
+  if (blurBg.of !== src) {   // 장면마다 한 번만: 영상 위아래 띠가 움직이면 눈이 그쪽으로 간다
+    blurBg.of = src; c.width = 18; c.height = 32; e.width = 72; e.height = 128;
+    const s = Math.max(18 / sw, 32 / sh) * 1.1, g = e.getContext('2d'); g.imageSmoothingQuality = 'high';
+    c.getContext('2d').drawImage(src, (18 - sw * s) / 2, (32 - sh * s) / 2, sw * s, sh * s);
+    [[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3], [-2, -2], [2, 2], [-2, 2], [2, -2]].forEach(([x, y], n) => { g.globalAlpha = 1 / (n + 1); g.drawImage(c, x - 4, y - 4, 80, 136); });   // 조금씩 밀어 겹쳐 네모 자국을 없앤다
+  }
+  ctx.drawImage(e, -W * .02, -H * .02, W * 1.04, H * 1.04);
+  ctx.fillStyle = `rgba(11,13,18,${dark})`; ctx.fillRect(0, 0, W, H);
+}
+// 전체를 먼저 보여 주고 다가간다 (사용자 2026-12-30 '너무 확대돼서 별로, 큰 화면 보여 줬다가 확대'). at = 다가가기 시작하는 때(둘째 덩어리 자막과 함께), 0.35초
+// 가로·정사각은 흐린 배경 위에 전체 → 화면을 채우는 쪽으로 (원본 화소를 1.3배 넘게 늘리지 않고, 처음의 2.2배까지만 = 흐려지지 않게). 세로는 꽉 찬 화면에서 12% 만
+// 화면의 85% 넘게 찰 만큼 다가갈 수 있으면 끝까지 채운다(4:3). 짧은 세로 장면은 내내 6% 만 느리게
+function reelPic(ctx, src, t, sec, at, short) {
+  const W = ctx.canvas.width, H = ctx.canvas.height, [sw, sh] = dimOf(src), cover = Math.max(W / sw, H / sh), fit = Math.min(W / sw, H / sh), wide = wideOf(src);
+  const lim = 1.3 * W / 1080 * (src._full || 1), cap = fit * 2.2 >= cover * .85 ? cover : fit * 2.2, calm = !wide && short;
+  const z = Math.min(cap, lim), from = wide ? fit : cover, to = wide ? Math.max(fit, z >= cover * .88 ? cover : z) : calm ? cover : cover * 1.12;
+  const e = 1 - (1 - Math.min(1, Math.max(0, (t - at) / .35))) ** 3, s = (from + (to - from) * e) * (1 + (calm ? .06 : .03) * t / sec), dw = sw * s, dh = sh * s;
+  const aim = src._aim == null ? .5 : typeof src._aim === 'number' ? src._aim : aimNow(src), cx = wide ? .5 + (aim - .5) * e : aim;   // 주인공(사람·음식) 쪽으로
+  if (dh < H - 1) blurBg(ctx, src, .45);
+  const x = Math.min(0, Math.max(W - dw, W / 2 - cx * dw)), y = dh < H ? Math.min(H * (.39 + .11 * e) - dh / 2, H - dh) : (H - dh) / 2;   // 전체를 보여 줄 때는 조금 위로 (아래 자막이 음식을 덜 가리게)
+  ctx.drawImage(src, x, y, dw, dh);
+  toneOn(ctx, src, x, y, dw, dh);   // 글자를 얹기 전에
+}
+function reelBox(ctx, src, i, t, sec) {   // 액자: 전체가 보이게 넣고 흰 테두리·살짝 기울임. 돌려주는 값 = 액자 아랫변
+  const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360, [sw, sh] = dimOf(src);
+  blurBg(ctx, src, .62);
+  const s = Math.min((W - 28 * u) / sw, H * .31 / sh), w = sw * s, h = sh * s, z = (.985 + .03 * t / sec) * (.94 + .06 * Math.min(1, t / .16));
+  ctx.save(); ctx.translate(W / 2, H * .385); ctx.rotate((i % 2 ? 1 : -1) * .022); ctx.scale(z, z);
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 14 * u; ctx.shadowOffsetY = 5 * u;
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(-w / 2 - 3 * u, -h / 2 - 3 * u, w + 6 * u, h + 6 * u, 9 * u); ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 7 * u); ctx.clip();
+  ctx.drawImage(src, -w / 2, -h / 2, w, h); ctx.restore();
+  return H * .385 + h / 2;
+}
 function reelFrame(ctx, d, i, src, t, sec) {
   const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360;
   ctx.imageSmoothingQuality = 'high';   // 기본값 low 는 큰 사진·4K 영상을 줄일 때 계단·반짝임 (2026-12-20 화질 회의)
   ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H);
-  if (i === d.blocks.length) return reelCard(ctx, d, src, t);   // 마지막 정보 카드
-  // 릴스화면개선안_V01 (이치란 릴스 분석, 2026-12-19): 1.8배 디테일 컷은 흐리고 그릇을 잘라 뺐다.
-  // 릴스첫게시_점검보고_V01 (2026-12-20): 가로 사진을 줄여 넣으니 화면 절반이 흐린 띠 → 화면을 꽉 채우고 끝에서 끝까지 천천히 훑는다(패닝).
-  // 메뉴판처럼 글씨를 끝까지 읽어야 하는 장면(whole)도 훑는다. 아주 긴 파노라마(가로 2.2배 넘게)만 예전처럼 전체 보기 + 흐린 배경.
-  const b0 = d.blocks[i], pano = wideOf(src) === 'pano', fit = pano, pan = !pano && (wideOf(src) || b0?.whole);
-  if (src) {
-    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = t / sec;
-    const punch = i ? 1 : 1 + .12 * (1 - Math.min(1, t / .4)) ** 2;   // 첫 장면은 0.4초 동안 살짝 다가오며 시작
-    const move = src.videoWidth || pan || !i ? 1 : i % 2 ? 1.06 - .06 * k : 1 + .06 * k;   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
-    const cx = src._aim == null || b0?.whole || pano ? null : typeof src._aim === 'number' ? src._aim : aimNow(src);
-    if (cx != null) {   // 주인공(사람·물고기)을 화면 가운데에: 영상은 주인공을 따라가고, 사진은 그 자리에서 아주 천천히(화면 폭 6%) 흐른다
-      const s = Math.max(W / sw, H / sh) * punch * move, dw = sw * s, dh = sh * s, drift = src.videoWidth ? 0 : (i % 2 ? -1 : 1) * (k - .5) * .06 * W;
-      ctx.drawImage(src, Math.min(0, Math.max(W - dw, W / 2 - cx * dw + drift)), (H - dh) / 2, dw, dh);
-    } else if (pan && !src.videoWidth) {   // 주인공이 없는 가로 사진(풍경)·메뉴판만 끝에서 끝까지 훑는다. 가로 영상은 이미 움직이니 가운데 고정
-      const s = Math.max(W / sw, H / sh) * punch, e = k * k * (3 - 2 * k), q = i % 2 ? 1 - e : e;   // 처음·끝은 천천히, 장면마다 방향을 번갈아
-      ctx.drawImage(src, -(sw * s - W) * q, -(sh * s - H) * q, sw * s, sh * s);
-    } else if (fit) {
-      const c = Math.max(W / sw, H / sh) * 1.1;
-      ctx.save(); ctx.filter = 'blur(18px) brightness(.55)';
-      ctx.drawImage(src, (W - sw * c) / 2, (H - sh * c) / 2, sw * c, sh * c);
-      ctx.restore(); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(0, 0, W, H);   // 흐림을 못 하는 브라우저도 어둡게
-      const s = W / sw * FIT_ZOOM * punch * move;
-      ctx.drawImage(src, (W - sw * s) / 2, H * FIT_Y - sh * s / 2, sw * s, sh * s);
-    } else {
-      const s = Math.max(W / sw, H / sh) * punch * move;
-      ctx.drawImage(src, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
-    }
-    toneOn(ctx, src);   // 글자를 얹기 전에
+  if (i === d.blocks.length) return reelCard(ctx, d, src, t);   // 마지막 '한 장 정리'
+  const b = d.blocks[i] || {}, box = framed(b, src);
+  // 자막은 두 덩어리로 차례로 뜬다. 앞 덩어리 시간은 글자 수만큼 (35~60%, 0.7초 이상)
+  const txt = b.text || (i ? '' : d.title || ''), parts = i ? beatsOf(txt, sec, b.hi) : [txt], long = z => z.replace(/ /g, '').length;
+  const cut = Math.max(.7, sec * Math.min(.6, Math.max(.35, long(parts[0]) / (long(txt) || 1)))), n = parts.length > 1 && t >= cut ? 1 : 0;
+  let low = 0;
+  if (src) { if (box) low = reelBox(ctx, src, i, t, sec); else reelPic(ctx, src, t, sec, parts.length > 1 ? cut : Math.max(.6, sec * .4), parts.length < 2 && sec <= 1.6); }
+  if (b.stop) {   // '잠깐!' 장면: 흑백 + 어둡게
+    ctx.save(); ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, W, H); ctx.restore();
+    ctx.fillStyle = 'rgba(11,13,18,.5)'; ctx.fillRect(0, 0, W, H);
   }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const box = (txt, y, size, bg, fg, a = 1) => {
-    ctx.globalAlpha = a;
-    ctx.font = `800 ${size * u}px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
-    const lines = wrapText(ctx, txt, W - 56 * u), lh = size * 1.35 * u;
-    lines.forEach((l, k) => {
-      const w = ctx.measureText(l).width + 20 * u, yy = y + (k - (lines.length - 1) / 2) * lh;
-      ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect((W - w) / 2, yy - lh / 2, w, lh, 6 * u); ctx.fill();
-      ctx.fillStyle = fg; ctx.fillText(l, W / 2, yy + u);
-    });
-    ctx.globalAlpha = 1;
-  };
-  // 인스타가 위 14%·아래 35%를 버튼·글로 가리므로 글자는 그 사이에 둔다 (커버 24%, 자막 26% 또는 60%, 광고 93u)
-  const b = d.blocks[i];
-  const cover = i === 0 && d.title && !b?.text;   // 첫 장면은 훅 하나만 크게 (R-01). 훅 자막이 없을 때만 커버 문구
-  if (cover) box(d.title, H * .24, 26, '#fff', '#111');
-  const a = i ? Math.min(1, t / .25) : 1;   // 둘째 장면부터 자막이 0.25초 동안 떠오른다 (첫 장면 = 커버라 바로 보이게)
-  const at = fit ? fitSub(src, W, H) : subY(src, !!cover);   // 전체 보기 사진은 사진 바로 위 흐린 띠에
-  const y = H * at + (1 - a) * 12 * u, tall = b?.text ? say(ctx, b.text, y, u, a, i === 0) : 0;   // 첫 장면 훅은 크게 (R-01)
-  if (i === 1 && d.pin) {   // 둘째 장면 위치 칩: 자막이 위면 자막 아래, 아래면 자막 위
-    const up = at > .5;
-    pill(ctx, '📍 ' + d.pin, y + (up ? -1 : 1) * (tall / 2 + 24 * u), u, a);
+  if (i && t < .1) {   // 장면이 바뀌는 순간 위아래로 휙 지나가는 느낌 (0.1초): 세로를 40줄로 줄였다 늘려 덮는다. 같은 그림을 밀어 겹치면 그물무늬가 남았다 (릴스회의_V05)
+    const k = 1 - t / .1, c = reelFrame.cv ||= document.createElement('canvas'), g = c.getContext('2d');
+    c.width = 270; c.height = 40; g.imageSmoothingQuality = 'high'; g.drawImage(ctx.canvas, 0, 0, 270, 40);
+    ctx.save(); ctx.globalAlpha = .8 * k; ctx.drawImage(c, 0, 0, W, H);
+    ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .6 * k; ctx.drawImage(c, 0, 0, W, H); ctx.restore();
   }
+  // 인스타가 위 14%·아래 35%를 버튼·글로 가리므로 글자는 그 사이에 둔다: 첫 장면 훅은 위(사진의 주인공을 안 가리게), 나머지는 아래 60%
+  const stop = b.stop && !n, y = stop ? H * .46 : i || box ? Math.min(H * .62, Math.max(H * .6, low ? low + 42 * u : 0)) : H * (d.ad ? .285 : .25);
+  const top = txt ? caption(ctx, parts[n], b.hi, y, stop && parts.length > 1 ? 76 : i ? 50 : 46, i ? (n ? t - cut : t) : 9,
+    b.stop ? [stop ? HOT : '#fff', HOT] : [n && !parts.some(z => hiParts(z, b.hi).some(x => x[1])) ? LIME : '#fff', LIME], box ? 30 : 38) : y;   // 뒤 덩어리는 답이라, 앞뒤 어디에도 색 낱말이 없으면 통째로 라임
+  if (!i && d.badge?.length === 2 && !box) priceTag(ctx, d.badge, u, d.ad);
+  if (b.step) stepChip(ctx, d.blocks.slice(0, i + 1).filter(x => x.step).length, b.step, u, t);
+  if (i === 1 && d.pin && !(box && b.step)) chip(ctx, d.pin, box ? H * .165 : top - 22 * u, u, INK, '#fff', Math.min(1, t / .2));
+  if (i === 2 && d.tease && !b.stop && !(box && b.step)) chip(ctx, d.tease, box ? H * .165 : top - 22 * u, u, LIME, INK, Math.min(1, Math.max(0, t - .3) / .2));
   adMark(ctx, d, u);
+}
+// 9자가 넘는 자막은 띄어쓰기에서 두 덩어리로 나눠 차례로 (말소리와 박자가 맞고, 글자를 크게 쓸 수 있다). 8~9자는 색 낱말이 뒤에 있을 때만 (답이 뒤에 있어야 나눌 맛이 난다). '잠깐!' 은 따로
+function beatsOf(txt, sec, hi) {   // 색 낱말이 뒤에 있으면 그 앞에서 끊는다: '태백에만 있는' → '물닭갈비'
+  const w = txt.split(' ').filter(Boolean), len = a => a.join('').length;
+  const at = hi ? w.findIndex(x => x.startsWith(hi.split(' ')[0])) : -1;
+  if (sec < 1.5 || w.length < 2 || w[0] !== '잠깐!' && len(w) <= (at > 0 ? 7 : 9)) return [txt];
+  let k = 1;
+  if (w[0] !== '잠깐!') { if (at > 0 && len(w.slice(0, at)) <= 9) k = at; else for (let j = 2; j < w.length; j++) if (Math.abs(len(w.slice(0, j)) - len(w.slice(j))) < Math.abs(len(w.slice(0, k)) - len(w.slice(k)))) k = j; }
+  if (k > 1 && w[k - 1] === '각') k--;   // '각 3,000원'은 붙여서
+  return [w.slice(0, k).join(' '), w.slice(k).join(' ')];
+}
+const hiParts = (l, hi) => { const at = hi ? l.indexOf(hi) : -1; return at < 0 ? (hi ? [[l, false]] : numParts(l)) : [[l.slice(0, at), false], [hi, true], [l.slice(at + hi.length), false]].filter(x => x[0]); };
+const SIDE = (ctx, y, u) => y > ctx.canvas.height * .45 ? 44 * u : 0;   // 오른쪽 버튼 줄 폭 (R-03)
+function caption(ctx, txt, hi, y, big, t, [base, mark], least = 38) {   // 자막: 검은 테두리를 두른 큰 글씨가 톡 튀어나온다. 한 줄에 안 들어가면 줄이고, 그래도 길면 두 줄. 돌려주는 값 = 실제로 놓인 자막의 윗변
+  const u = ctx.canvas.width / 360, max = ctx.canvas.width - SIDE(ctx, y, u) - 48 * u, wide = z => ctx.measureText(z).width;
+  ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  let size = big * u, lines = [txt];
+  const font = () => { ctx.font = `400 ${size}px ${REEL_CAP}`; }, floor = (big > 40 ? least : 31) * u;
+  font();
+  while (wide(txt) > max && size > floor) { size -= u; font(); }
+  if (wide(txt) > max) {
+    size = big * u; font();
+    const w = txt.split(' '), cut = w.slice(1).map((_, k) => [w.slice(0, k + 1).join(' '), w.slice(k + 1).join(' ')]).sort((a, b) => Math.max(...a.map(wide)) - Math.max(...b.map(wide)))[0];
+    if (cut) { while (Math.max(...cut.map(wide)) > max && size > 26 * u) { size -= u; font(); } lines = cut; }
+    if (Math.max(...lines.map(wide)) > max) { size = 28 * u; font(); lines = wrapText(ctx, txt, max); }
+  }
+  const W = Math.max(...lines.map(wide)) > 268 * u ? ctx.canvas.width - SIDE(ctx, y, u) : ctx.canvas.width;   // 오른쪽 버튼 줄에 닿을 만큼 길 때만 왼쪽으로
+  y = big > 45 && lines.length < 2 ? y : Math.min(y, ctx.canvas.height * .64 - lines.length * size * .61);   // 아래 35%는 인스타 글이 가린다
+  const lh = size * 1.22, k = Math.min(1, t / .16), z = .8 + .2 * k + .07 * Math.sin(Math.PI * k);
+  ctx.translate(W / 2, y); ctx.scale(z, z); ctx.globalAlpha = Math.min(1, .75 + k);
+  for (const pass of [0, 1]) lines.forEach((l, j) => {   // 테두리를 먼저 다 그려야 옆 글자를 덮지 않는다
+    const yy = (j - (lines.length - 1) / 2) * lh; let x = -wide(l) / 2;
+    if (!pass) { ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowOffsetY = 3 * u; ctx.shadowBlur = 3 * u; ctx.lineWidth = size * .24; ctx.strokeStyle = INK; ctx.strokeText(l, x, yy); ctx.shadowColor = 'transparent'; return; }
+    for (const [part, on] of hiParts(l, hi)) { ctx.fillStyle = on ? mark : base; ctx.fillText(part, x, yy); x += wide(part); }
+  });
+  ctx.restore();
+  return y - lines.length * lh / 2;
+}
+function chip(ctx, txt, y, u, bg, fg, a = 1, icon) {   // 알약 칩 한 줄. icon: save(책갈피)·send(종이비행기)
+  const W = ctx.canvas.width, ic = icon ? 24 * u : 0;
+  ctx.save(); ctx.globalAlpha = Math.min(1, a); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  let fs = icon ? 19 : 15; const font = () => { ctx.font = `400 ${fs * u}px ${REEL_CAP}`; return ctx.measureText(txt).width + ic; };
+  let tw = font(); while (tw > 262 * u && fs > 12) { fs--; tw = font(); }
+  const h = (icon ? 34 : 28) * u, w = tw + (icon ? 32 : 24) * u, z = .85 + .15 * Math.min(1, a) + .06 * Math.sin(Math.PI * Math.min(1, a));
+  ctx.translate(icon ? 176 * u : W / 2, y); ctx.scale(z, z);   // 끝 카드의 알약은 흰 표 한가운데 (표 26~326u)
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 6 * u; ctx.shadowOffsetY = 2 * u;
+  ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, h / 2); ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.fillStyle = fg; const x = -tw / 2;
+  if (icon) {
+    const p = icon === 'save' ? [[1, -9], [14, -9], [14, 9], [7.5, 3.5], [1, 9]] : [[0, -4], [17, -9], [10, 9], [6.5, 1.5]];
+    ctx.beginPath(); p.forEach(([a, b], j) => ctx[j ? 'lineTo' : 'moveTo'](x + a * u, b * u)); ctx.fill();
+  }
+  ctx.fillText(txt, x + ic, u); ctx.restore();
+}
+function stepChip(ctx, n, name, u, t) {   // 위 가운데 ① 채소
+  const y = ctx.canvas.height * .185, a = Math.min(1, t / .2);
+  ctx.save(); ctx.globalAlpha = a; ctx.textBaseline = 'middle'; ctx.font = `400 ${17 * u}px ${REEL_CAP}`;
+  const tw = ctx.measureText(name).width, w = tw + 52 * u, x = (ctx.canvas.width - w) / 2;
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(x, y - 16 * u, w, 32 * u, 16 * u); ctx.fill();
+  ctx.fillStyle = LIME; ctx.beginPath(); ctx.arc(x + 17 * u, y, 12 * u, 0, 7); ctx.fill();
+  ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.fillText(n, x + 17 * u, y + u);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(name, x + 36 * u, y + u); ctx.restore();
+}
+function priceTag(ctx, [small, big], u, ad) {   // 첫 장면 가격 스티커: 톱니 원
+  ctx.save(); ctx.translate(288 * u, (ad ? 300 : 288) * u); ctx.rotate(-.12);   // 광고 글은 훅이 아래로 내려와 있어 조금 더 아래에
+  ctx.fillStyle = RED; ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 8 * u; ctx.shadowOffsetY = 3 * u;
+  ctx.beginPath(); for (let k = 0; k < 40; k++) { const r = (k % 2 ? 47 : 53) * u, a = k * Math.PI / 20; ctx[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff'; ctx.font = `400 ${15 * u}px ${REEL_CAP}`; ctx.fillText(small, 0, -15 * u, 78 * u);
+  ctx.fillStyle = LIME; ctx.font = `400 ${24 * u}px ${REEL_CAP}`; ctx.font = `400 ${24 * u * Math.min(1, 76 * u / ctx.measureText(big).width)}px ${REEL_CAP}`; ctx.fillText(big, 0, 9 * u); ctx.restore();
 }
 function adMark(ctx, d, u) {
-  if (!d.ad) return;   // 공정위: 동영상은 처음과 끝, 중간에도 반복 표시 → 정보 카드까지 처음부터 끝까지 계속 보이게
+  if (!d.ad) return;   // 공정위: 동영상은 처음과 끝, 중간에도 반복 표시 → 마지막 카드까지 처음부터 끝까지 계속 보이게
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `800 ${13 * u}px sans-serif`; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(14 * u, 93 * u, 44 * u, 24 * u, 5 * u); ctx.fill();
+  ctx.font = `800 ${13 * u}px ${REEL_FONT}`; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(14 * u, 93 * u, 44 * u, 24 * u, 5 * u); ctx.fill();
   ctx.fillStyle = '#111'; ctx.fillText('광고', 36 * u, 105.5 * u);
 }
-const REEL_FONT = '"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
-function pill(ctx, txt, y, u, a = 1) {   // 흰 알약 칩 하나 (스티커는 하나만)
-  const W = ctx.canvas.width - SIDE(ctx, y, u);
-  ctx.save(); ctx.globalAlpha = a; ctx.font = `800 ${15 * u}px ${REEL_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const w = Math.min(W - 48 * u, ctx.measureText(txt).width + 26 * u);
-  ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 8 * u;
-  ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.roundRect((W - w) / 2, y - 16 * u, w, 32 * u, 16 * u); ctx.fill();
-  ctx.shadowBlur = 0; ctx.fillStyle = '#16181B'; ctx.fillText(txt, W / 2, y + u, W - 64 * u);
-  ctx.restore();
-}
-// 마지막 정보 카드 (1.5초): 마지막 장면 사진을 어둡게 깔고 '가기 전에 저장해 두세요' + [이름, 값] 줄. 인스타가 가리는 곳(위 14%·아래 35%) 밖
+// 마지막 '한 장 정리': 흰 표(검은 머리 + [이름표, 값] 줄 + 방문 기준·계정) 아래에 저장 권유 → 보내기 권유가 차례로. 줄이 없으면 권유만
 function reelCard(ctx, d, src, t) {
-  const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360, a = Math.min(1, t / .25);
-  if (src) {
-    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, s = Math.max(W / sw, H / sh) * 1.05;
-    const cx = src._aim == null ? .5 : typeof src._aim === 'number' ? src._aim : aimNow(src);   // 마지막 장면처럼 주인공을 가운데에
-    ctx.drawImage(src, Math.min(0, Math.max(W - sw * s, W / 2 - cx * sw * s)), (H - sh * s) / 2, sw * s, sh * s);
-    toneOn(ctx, src);
+  const W = ctx.canvas.width, H = ctx.canvas.height, u = W / 360, rows = (d.card || []).slice(0, 6), k = Math.min(1, t / .22), sec = cardSec(d);
+  if (src) blurBg(ctx, src, .42);
+  const head = d.cardHead || (d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요'), turn = d.cardShare ? sec * .55 : 99;
+  let bottom = H * .44;
+  if (!rows.length) caption(ctx, d.cardName || d.title || '', '', H * .34, 34, t, ['#fff', LIME]);
+  else {
+    const x = 26 * u, w = W - 60 * u, top = 122 * u, hh = 46 * u, foot = d.cardFoot ? 20 * u : 8 * u, vx = x + 70 * u, vw = w - 82 * u, big = (rows.length < 4 ? 21 : rows.length < 5 ? 19 : 17) * u;   // 줄이 적으면 크게
+    ctx.save(); ctx.textBaseline = 'middle';
+    const vals = rows.map(([, v]) => {   // 값은 두 줄까지. 가격(각 3,000원)은 갈라지지 않게 띄어쓰기에서 나눈다
+      ctx.font = `400 ${big}px ${REEL_CAP}`; if (ctx.measureText(v).width <= vw) return [v];
+      const q = v.split(' '); let j = q.length - 1; while (j > 1 && ctx.measureText(q.slice(0, j).join(' ')).width > vw) j--; if (j > 1 && q[j - 1] === '각') j--;
+      return q.length > 1 ? [q.slice(0, j).join(' '), q.slice(j).join(' ')] : [v];
+    });
+    const units = vals.reduce((a, v) => a + (v.length > 1 ? 1.55 : 1), 0), rh = Math.min(big * 2.18, (H * .585 - top - hh - foot - 8 * u) / units), fs = Math.min(big, rh * .5), h = hh + 8 * u + units * rh + foot;
+    bottom = top + h;
+    ctx.globalAlpha = k; ctx.translate(0, (1 - k) * 26 * u);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.roundRect(x + 4 * u, top + 5 * u, w, h, 16 * u); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(x, top, w, h, 16 * u); ctx.fill();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(x, top, w, hh, [16 * u, 16 * u, 0, 0]); ctx.fill();
+    ctx.textAlign = 'center'; const name = d.cardName || d.title || '';
+    ctx.fillStyle = '#fff'; ctx.font = `400 ${14 * u}px ${REEL_CAP}`; ctx.fillText(name, x + w / 2, top + 14 * u, w - 30 * u);
+    ctx.fillStyle = LIME; ctx.font = `400 ${21 * u}px ${REEL_CAP}`; ctx.fillText('한 장 정리', x + w / 2, top + 32 * u);
+    let y = top + hh + 4 * u;
+    rows.forEach(([n, v], j) => {
+      const h1 = rh * (vals[j].length > 1 ? 1.55 : 1), m = y + h1 / 2, care = /^(주의|휴무|브레이크)/.test(n), a = Math.min(1, Math.max(0, (t - .18 - .13 * j) / .18));   // 한 줄씩 왼쪽에서 (멈춘 그림처럼 보이지 않게)
+      ctx.save(); ctx.globalAlpha = k * a; ctx.translate(-10 * u * (1 - a) ** 2, 0);
+      ctx.fillStyle = care ? RED : LIME; ctx.beginPath(); ctx.roundRect(x + 11 * u, m - fs * .75, 50 * u, fs * 1.5, 6 * u); ctx.fill();
+      ctx.textAlign = 'center'; ctx.fillStyle = care ? '#fff' : INK; ctx.font = `400 ${fs * .82}px ${REEL_CAP}`; ctx.font = `400 ${fs * .82 * Math.min(1, 44 * u / ctx.measureText(n).width)}px ${REEL_CAP}`; ctx.fillText(n, x + 36 * u, m + u * .6);
+      ctx.textAlign = 'left'; ctx.font = `400 ${fs}px ${REEL_CAP}`; ctx.fillStyle = care || j === rows.findIndex(r => /\d\s?[만천]?\s?원/.test(r[1])) ? RED : INK   // 대표 가격 = 첫 가격 줄;
+      vals[j].forEach((l, q) => ctx.fillText(l, vx, m + (q - (vals[j].length - 1) / 2) * fs * 1.22 + u * .6, vw)); ctx.restore();
+      y += h1;
+      if (j < rows.length - 1) { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(x + 11 * u, y, w - 22 * u, Math.max(1, u * .7)); }
+    });
+    if (d.cardFoot) { ctx.textAlign = 'center'; ctx.fillStyle = '#666B73'; ctx.font = `600 ${10.5 * u}px ${REEL_FONT}`; ctx.fillText(d.cardFoot, x + w / 2, top + h - 11 * u, w - 24 * u); }
+    ctx.restore();
   }
-  ctx.fillStyle = `rgba(12,13,15,${.62 * a})`; ctx.fillRect(0, 0, W, H);
-  ctx.save(); ctx.globalAlpha = a; ctx.textBaseline = 'middle';
-  // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare, 0.6초 뒤 떠오르고 1.4초에 한 번 톡). 2026-12-20 11명 회의
-  const none = !(d.card || []).length, top = H * (none ? .34 : .21), head = d.cardHead || (d.ad ? '저장해 두고 확인하세요' : '가기 전에 저장해 두세요'), rise = (1 - a) * 12 * u;
-  ctx.textAlign = 'center';
-  let fs = 18;
-  for (; fs > 15; fs--) { ctx.font = `900 ${fs * u}px ${REEL_FONT}`; if (ctx.measureText(head).width + 28 * u <= W - 48 * u) break; }
-  ctx.font = `900 ${fs * u}px ${REEL_FONT}`;
-  const hw = Math.min(W - 48 * u, ctx.measureText(head).width + 28 * u);
-  ctx.fillStyle = '#FFE38A'; ctx.beginPath(); ctx.roundRect((W - hw) / 2, top - 17 * u + rise, hw, 34 * u, 3 * u); ctx.fill();
-  ctx.fillStyle = '#16181B'; ctx.fillText(head, W / 2, top + u + rise, hw - 20 * u);
-  const rows = (d.card || []).slice(0, 5), y0 = H * .30, gap = Math.min(40 * u, (H * .52 - y0) / Math.max(1, rows.length - 1));
-  ctx.font = `700 ${15 * u}px ${REEL_FONT}`;
-  const vx = Math.max(100 * u, 50 * u + Math.max(0, ...rows.map(([k]) => ctx.measureText(k).width)));   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
-  rows.forEach(([k, v], j) => {
-    const y = y0 + j * gap;
-    ctx.textAlign = 'left'; ctx.font = `700 ${15 * u}px ${REEL_FONT}`; ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.fillText(k, 36 * u, y);
-    ctx.font = `900 ${19 * u}px ${REEL_FONT}`;
-    let x = vx;
-    const R = W - 36 * u - SIDE(ctx, y, u);
-    for (const [part, hi] of numParts(v)) { ctx.fillStyle = hi ? '#FFE14D' : '#fff'; ctx.fillText(part, x, y, R - x); x += ctx.measureText(part).width; }
-    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(36 * u, y + Math.min(22 * u, gap / 2), R - 36 * u, Math.max(1, u / 2));
-  });
-  ctx.restore();
-  if (d.cardShare && t > .6) {
-    const k = Math.min(1, (t - .6) / .25), y = H * (none ? .44 : .60) + (1 - k) * 10 * u, pop = t > 1.4 && t < 1.8 ? 1 + .06 * Math.sin(Math.PI * (t - 1.4) / .4) : 1;
-    const cx = (W - SIDE(ctx, y, u)) / 2;   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
-    ctx.save(); ctx.translate(cx, y); ctx.scale(pop, pop); ctx.translate(-cx, -y); pill(ctx, d.cardShare, y, u, k); ctx.restore();
-  }
+  const y = Math.min(bottom + 24 * u, H * .62);
+  if (t >= turn) chip(ctx, d.cardShare, y, u, RED, '#fff', (t - turn) / .2, 'send');
+  else if (t > .3 + .13 * rows.length) chip(ctx, head, y, u, LIME, INK, (t - .3 - .13 * rows.length) / .2, 'save');
   adMark(ctx, d, u);
 }
-// 자막 자리 (릴스고도화안_V02): 음식은 보통 사진 가운데라 가운데는 피하고, 위(26%)·아래(60%) 띠 중 덜 복잡한 쪽.
-// 사진을 18x32 로 줄여 밝기 차이(가로·세로 이웃 칸)의 평균으로 복잡함을 잰다. 아래가 위보다 20% 이상 덜 복잡할 때만 아래. 커버가 있는 첫 장면은 아래.
-const calm = new WeakMap();
-const FIT_Y = .47, FIT_ZOOM = 1.15;   // 전체 보기 사진의 가운데 높이(인스타가 가리는 위 14%·아래 35% 사이), 양옆 7%만 잘라 조금 크게
-function wideOf(src) {   // 가로·정사각 사진·가로 영상 (세로 3:4 보다 넓으면) → 꽉 채워 훑기, 가로 2.2배 넘는 파노라마는 'pano' → 전체 보기.
-  // 폰 기본 세로 사진(3:4)은 꽉 채워도 양옆 12%만 잘리고, 작게 보이는 것보다 먹음직스러워 꽉 채운다 (전후 비교 회의). 메뉴판이면 whole 로 훑기
-  const sw = src?.videoWidth || src?.width, sh = src?.videoHeight || src?.height;
-  return !!(sw && sh) && (sw / sh > 2.2 ? 'pano' : sw / sh > .8);
-}
-function fitSub(src, W, H) {   // 사진 윗변 바로 위 흐린 띠. 단 [광고] 표시(93~117u, 화면 18%까지) 아래로: 24.5% 보다 위로는 안 올림
-  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, top = FIT_Y - sh * W * FIT_ZOOM / sw / H / 2;
-  return Math.max(.245, top - .05);
-}
-function subY(src, cover) {
-  if (cover) return .60;
-  if (!src) return .26;
-  if (!calm.has(src)) {
-    const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
-    if (!sw || !sh) return .26;
-    const c = document.createElement('canvas'); c.width = 18; c.height = 32;
-    const g = c.getContext('2d', { willReadFrequently: true }), k = Math.max(18 / sw, 32 / sh);
-    g.drawImage(src, (18 - sw * k) / 2, (32 - sh * k) / 2, sw * k, sh * k);
-    const px = g.getImageData(0, 0, 18, 32).data, L = j => .3 * px[j] + .59 * px[j + 1] + .11 * px[j + 2];
-    const busy = (y0, y1) => { let sum = 0, n = 0;
-      for (let y = y0; y < y1; y++) for (let x = 1; x < 18; x++) { const j = (y * 18 + x) * 4; sum += Math.abs(L(j) - L(j - 4)) + Math.abs(L(j) - L(j - 72)); n++; }
-      return sum / n; };
-    calm.set(src, busy(18, 22) < busy(6, 11) * .8 ? .60 : .26);   // 위 띠 = 줄 6~10, 아래 띠 = 줄 18~21
-  }
-  return calm.get(src);
-}
-// 자막 글씨: 검은 상자 대신 흰 굵은 글씨 + 검은 테두리·그림자 (사진을 덜 가림). 숫자가 든 낱말(5단계, 18,000원)은 노랑으로 강조
-const SIDE = (ctx, y, u) => y > ctx.canvas.height * .45 ? 44 * u : 0;   // 오른쪽 버튼 줄 폭 (R-03)
-function say(ctx, txt, y, u, a, big) {
-  const W = ctx.canvas.width - SIDE(ctx, y, u), max = W - 64 * u;
-  ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  let size = (big ? 33 : 25) * u;   // 첫 장면 훅은 33u. 한 줄에 안 들어가면 21u 까지 줄여 보고, 그래도 길면 띄어쓰기에서 두 줄로 (길이가 비슷하게)
-  const font = () => { ctx.font = `900 ${size}px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif`; };
-  font();
-  while (ctx.measureText(txt).width > max && size > 21 * u) { size -= u; font(); }
-  let lines = [txt];
-  if (ctx.measureText(txt).width > max) {
-    const w = txt.split(' '), cut = w.slice(1).map((_, k) => [w.slice(0, k + 1).join(' '), w.slice(k + 1).join(' ')])
-      .sort((x, y) => Math.max(...x.map(z => ctx.measureText(z).width)) - Math.max(...y.map(z => ctx.measureText(z).width)))[0];
-    lines = cut && Math.max(...cut.map(z => ctx.measureText(z).width)) <= max ? cut : wrapText(ctx, txt, max);
-  }
-  const lh = size * 1.28;
-  lines.forEach((l, k) => {
-    const yy = y + (k - (lines.length - 1) / 2) * lh;
-    let x = (W - ctx.measureText(l).width) / 2;
-    for (const [part, hi] of numParts(l)) {
-      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 10 * u;
-      ctx.lineWidth = 5 * u; ctx.strokeStyle = 'rgba(0,0,0,.88)'; ctx.strokeText(part, x, yy);
-      ctx.shadowBlur = 0; ctx.fillStyle = hi ? '#FFE14D' : '#fff'; ctx.fillText(part, x, yy);
-      x += ctx.measureText(part).width;
-    }
-  });
-  ctx.restore();
-  return lines.length * lh;   // 자막 높이 (위치 칩 자리 계산용)
+// 효과음 (tools/make_sfx.py 로 직접 만든 소리): 음악이나 음성을 고른 릴스에만, 장면이 바뀌는 순간에
+const fxOf = (d, i) => !i ? '' : i === d.blocks.length ? 'ding' : d.blocks[i].stop ? 'thud' : d.blocks[i].step ? 'pop' : 'whoosh';
+async function reelFx(ac, d, out) {
+  if (!ac) return () => {};
+  const names = [...new Set(d.blocks.concat(hasCard(d) ? [{}] : []).map((_, i) => fxOf(d, i)).filter(Boolean))], buf = {};
+  await Promise.all(names.map(async n => { try { buf[n] = await ac.decodeAudioData(await (await fetch(`/static/sfx/${n}.m4a`)).arrayBuffer()); } catch { /* 효과음이 없어도 영상은 만든다 */ } }));
+  const g = ac.createGain(); g.gain.value = .5; g.connect(out);
+  return i => { const b = buf[fxOf(d, i)]; if (b) { const s = ac.createBufferSource(); s.buffer = b; s.connect(g); s.start(); } };
 }
 
 let reelRun = 0;
 // 창이 가려지거나 다른 탭으로 가면 브라우저가 그리기를 멈춘다 (릴스_reel: 녹화만 계속돼 같은 화면이 38초 찍힘).
 // 미리보기는 멈춘 시간을 장면 시계에서 빼서 그 자리부터 이어 그린다. 녹화는 처음부터 다시 (recordReel 의 hide).
-const reelHold = { ms: 0, stalls: 0, off: false, hid: false };
-function reelScene(me, draw, sec) {
-  const t0 = performance.now(), base = reelHold.ms;
+const reelHold = { stalls: 0, off: false, hid: false };
+// 시계는 영상 전체에 하나(run): 장면마다 새로 재면 컷이 바뀔 때마다 한 프레임씩 밀려 열 번째 컷에서 말과 화면이 0.17초 어긋났다 (릴스회의_V05)
+function reelScene(me, draw, sec, run) {
   let last = 0;
   return new Promise(done => {
     const step = () => {
       if (me !== reelRun) return done();
       const now = performance.now();
-      if (last && now - last > 400) { if (!reelHold.off && now - last > 1000) reelHold.stalls++; reelHold.ms += now - last - 1000 / 30; }
+      if (last && now - last > 400) { if (!reelHold.off && now - last > 1000) reelHold.stalls++; if (!run.live) run.ms += now - last - 1000 / 30; }
       reelHold.off = false; last = now;
-      const t = (now - t0 - (reelHold.ms - base)) / 1000;
-      draw(Math.min(t, sec));
-      t < sec ? requestAnimationFrame(step) : done();
+      const t = (now - run.t0 - run.ms) / 1000 - run.at;
+      draw(Math.max(0, Math.min(t, sec)));
+      if (t < sec) requestAnimationFrame(step); else { run.at += sec; done(); }
     };
     step();
   });
 }
-async function runReel(p, cv, pre) {
-  const d = p.draft, ctx = cv.getContext('2d'), srcs = pre || await reelSources(p), me = ++reelRun;
+// hit(i) = 그 장면의 효과음. live = 녹화·녹음: 소리가 계속 가므로 멈칫해도 시계를 멈추지 않는다 (그 장면만 짧아지고 다음 컷부터 다시 맞는다)
+async function runReel(p, cv, pre, hit = () => {}, live = false) {
+  const d = p.draft, ctx = cv.getContext('2d'), srcs = pre || await reelSources(p), me = ++reelRun, run = { t0: performance.now(), ms: 0, at: 0, live };
   for (const [i, b] of d.blocks.entries()) {
     const src = srcs[i], sec = b.sec || 2, vid = src instanceof HTMLVideoElement;
-    if (vid) { await seekTo(src, src._at ?? clipStart(src, b, sec)); src.playbackRate = i === d.blocks.length - 1 ? SLOW : 1; await src.play().catch(() => { src.muted = true; return src.play(); }).catch(() => {}); }   // 소리 있는 재생을 막는 아이폰은 소리만 끄고 움직이게 · 장면마다 고른 시작 지점부터 (R-03), 마지막 컷은 느리게
-    await reelScene(me, t => reelFrame(ctx, d, i, src, t, sec), sec);
+    const was = performance.now();
+    if (vid) { await seekTo(src, src._at ?? clipStart(src, b, sec)); await src.play().catch(() => { src.muted = true; return src.play(); }).catch(() => {}); }   // 소리 있는 재생을 막는 아이폰은 소리만 끄고 움직이게 · 장면마다 고른 시작 지점부터 (R-03)
+    if (me !== reelRun) { if (vid) src.pause(); return false; }
+    const wait = performance.now() - was; if (wait > 400) { if (!live) run.ms += wait; if (wait > 1000) reelHold.stalls++; }   // 영상이 늦게 준비되면 그만큼 시계를 멈춘다 (안 그러면 다음 장면이 잘린다)
+    hit(i); await reelScene(me, t => reelFrame(ctx, d, i, src, t, sec), sec, run);
     if (vid) src.pause();
     if (me !== reelRun) return false;
   }
   if (hasCard(d)) {   // 마지막 정보 카드 (마지막 장면 사진 위)
     const src = srcs[srcs.length - 1];
-    await reelScene(me, t => reelFrame(ctx, d, d.blocks.length, src, t, CARD_SEC), CARD_SEC);
+    hit(d.blocks.length); await reelScene(me, t => reelFrame(ctx, d, d.blocks.length, src, t, cardSec(d)), cardSec(d), run);
     if (me !== reelRun) return false;
   }
   return true;
@@ -904,7 +1112,7 @@ function heal(p, all = [...posts, ...trash]) {   // 받은 글에 없는 원본�
   let n = 0; for (const m of p.media) if (!m.blob && have.has(m.id)) { const s = have.get(m.id); m.blob = s.blob; if (s.cp) { m.cp = true; m.cpo = s.cpo; } n++; }   // 받은 영상 사본(cp)이면 표시도 같이
   return n > 0;
 }
-const reelErr = (err, alt) => err.message === 'busy' ? '다른 릴스 영상을 만드는 중이에요 · 끝난 뒤 눌러 주세요' : err.message === 'nosrc' ? NO_SRC : err.message === 'fetching' ? '다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요' : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
+const reelErr = (err, alt) => err.say ? err.message : err.message === 'busy' ? '다른 릴스 영상을 만드는 중이에요 · 끝난 뒤 눌러 주세요' : err.message === 'nosrc' ? NO_SRC : err.message === 'fetching' ? '다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요' : err.message === 'nosupport' ? alt : '영상 만들기가 멈췄어요. 화면을 켜 둔 채 다시 눌러 주세요';
 let reelAc = null;   // 녹화용 소리 장치 하나를 계속 씀 (아이폰은 여러 개를 못 엶)
 async function recordReel(p, cv, tries = 0) {
   if (reelMissing(p)) throw new Error(p.media.some(m => !m.blob && m.vr && !m.gone) ? 'fetching' : 'nosrc');   // 다른 기기 영상 사본을 아직 받는 중
@@ -912,7 +1120,7 @@ async function recordReel(p, cv, tries = 0) {
   Object.assign(reelHold, { stalls: 0, hid: false });
   // 소리 장치는 버튼을 누른 순간 바로 켠다: 사진을 불러온 뒤에 켜면 아이폰이 막는다
   let ac = null;
-  if (window.AudioContext && (musicOf(p) || p.media.some(m => m.kind === '영상'))) { ac = reelAc ||= new AudioContext(); ac.resume().catch(() => {}); }
+  if (window.AudioContext && (musicOf(p) || voiceWho(p) || p.media.some(m => m.kind === '영상'))) { ac = reelAc ||= new AudioContext(); ac.resume().catch(() => {}); }
   // PC 는 인스타 권장 1080×1920. 폰은 넉넉한 폰(메모리 4GB·코어 6개 이상)만 첫 시도를 1080, 멈칫해서 다시 만들 땐 720 (2026-12-20 화질 회의, 예전 점검보고 5번)
   const phone = matchMedia('(pointer: coarse)').matches, strong = navigator.deviceMemory >= 4 && navigator.hardwareConcurrency >= 6;
   const hd = !phone || strong && tries === 0;
@@ -922,16 +1130,26 @@ async function recordReel(p, cv, tries = 0) {
   let bed = null;
   if (ac && ac.state !== 'running') await timeout(ac.resume(), 1500).catch(() => {});
   if (ac && ac.state !== 'running') ac = null;   // 소리가 막힌 채 녹화하면 빈 영상이 될 수 있어 소리 없이 만든다
-  if (ac) {   // 현장음 (R-02) + 배경 음악. 녹화 선으로만 보내 스피커로는 안 나감
-    const dst = ac.createMediaStreamDestination();
-    for (const v of vids) { v.muted = false; ac.createMediaElementSource(v).connect(dst); }
+  const said = voiceWho(p) ? voiceBlob(p) : null;
+  if (voiceWho(p) && !(ac && said)) throw sayErr('소리 장치가 막혀서 음성을 못 넣었어요 · 한 번 더 눌러 주세요');
+  let talk = null, bus = null, hit;
+  if (ac) {   // 현장음 (R-02) + 배경 음악 + 음성. 녹화 선으로만 보내 스피커로는 안 나감
+    const end = ac.createMediaStreamDestination(), dst = new DynamicsCompressorNode(ac, { threshold: -6, knee: 4, ratio: 20, attack: .002, release: .12 }), trim = new GainNode(ac, { gain: .72 }); dst.connect(trim).connect(end);   // 말+음악+효과음이 겹칠 때 소리가 찌그러지지 않게 누른다 (릴스회의_V05 4차)
+    bus = ac.createGain(); bus.connect(dst);   // bus = 음악·현장음 (말할 때 함께 작아짐)
+    for (const v of vids) { v.muted = false; ac.createMediaElementSource(v).connect(bus); }
+    if (music || said) hit = await reelFx(ac, p.draft, dst);
+    if (said) {
+      const buf = await ac.decodeAudioData(await said.arrayBuffer()).catch(() => { throw sayErr('음성 파일을 열지 못했어요 · 음성을 다시 만들어 주세요'); });
+      const t = voiceTalk(buf), g = ac.createGain(); g.gain.value = t.gain;
+      talk = ac.createBufferSource(); talk.buffer = buf; talk.seg = t.seg; talk.connect(g).connect(dst);
+    }
     if (music) try {
       const buf = await ac.decodeAudioData(await (await fetch(`/static/music/${music}.m4a`)).arrayBuffer());
       const g = ac.createGain(), len = secs(p.draft), vol = vids.length ? 0.25 : 0.8;   // 현장음이 있으면 그 아래로 작게
-      bed = ac.createBufferSource(); bed.buffer = buf; bed.loop = true; bed.connect(g).connect(dst);
+      bed = ac.createBufferSource(); bed.buffer = buf; bed.loop = true; bed.connect(g).connect(said && vids.length ? dst : bus);   // 영상+음성이면 음악은 작게(0.25) 끝까지 깔고 현장음만 줄인다 (함께 줄이면 음악이 안 들리고 말 사이가 비었다)
       g.gain.setValueAtTime(0, ac.currentTime); bed.g = g; bed.vol = vol; bed.len = len;
     } catch { bed = null; }   // 음악을 못 불러와도 영상은 만든다
-    dst.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    end.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   }
   const kinds = ac ? ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'] : ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   // avc1.640028 = H.264 High: 같은 용량에서 더 또렷함 (예전엔 크롬이 가장 단순한 Baseline 으로 녹화했음, 2026-12-28)
@@ -944,13 +1162,14 @@ async function recordReel(p, cv, tries = 0) {
   const poster = cv.toDataURL('image/jpeg', .7);   // 아이폰은 재생 전 미리보기가 검게 보여서 첫 장면 그림을 따로 둔다 (가상 아이폰 시험 2026-12-23)
   rec.start(250);
   if (bed) { const t = ac.currentTime, g = bed.g.gain; g.setValueAtTime(0, t); g.linearRampToValueAtTime(bed.vol, t + 0.2); g.setValueAtTime(bed.vol, t + Math.max(0.3, bed.len - 1.2)); g.linearRampToValueAtTime(0, t + bed.len); bed.start(); }
+  if (talk) { voiceDuck(bus.gain, talk.seg, ac.currentTime); talk.start(); }
   // 창이 가려지면 브라우저가 그리기를 멈추는데 녹화는 그 시간을 그대로 남긴다(쉬기를 눌러도 크롬은 빈 시간이 남음, 2026-12-20 시험).
   // 그래서 이번 녹화는 버리고, 창이 다시 보이면 처음부터 새로 만든다. 1초 넘게 멈칫한 적이 있어도 한 번 더.
   const hide = () => { if (document.hidden) { reelHold.off = reelHold.hid = true; reelRun++; } };
   document.addEventListener('visibilitychange', hide);
-  const ok = await runReel(p, cv, srcs).finally(() => document.removeEventListener('visibilitychange', hide));
-  rec.stop(); await timeout(stopped, 10000).catch(() => {});   // 끝났다는 신호가 안 오는 기기도 받은 만큼으로 만든다
-  bed?.stop();
+  const ok = await runReel(p, cv, srcs, hit, true).finally(() => document.removeEventListener('visibilitychange', hide));
+  rec.stop(); await timeout(stopped, 30000).catch(() => {});   // 끝났다는 신호가 안 오는 기기도 받은 만큼으로 만든다. 바쁜 PC 는 압축이 밀려 10초로는 뒷부분이 잘렸다 (2026-12-30)
+  bed?.stop(); talk?.stop();
   srcs.forEach(v => v instanceof HTMLVideoElement && v.pause());
   if (reelHold.hid || reelHold.stalls) {
     if (tries >= 2) { if (reelHold.hid) { ac?.suspend(); throw new Error('stopped'); } }   // 세 번째에도 멈칫하면(느린 PC) 그대로 쓴다
@@ -1103,7 +1322,7 @@ async function igFetch(list) {   // 성과를 20개씩 불러와 글에 적는�
 
 // 올리기·확인·저장 창은 '지금 보는 글'의 것. 글을 옮기면 닫아, 창에 보이는 글과 버튼이 하는 일이 갈리지 않게 (평가 V05 P0-1)
 let igReady = null;   // 올리기 전 확인 창이 보여 준 것 { p, video, form }. [인스타에 올리기]는 이것만 보낸다
-function closeDlgs() { igReady = null; for (const id of ['#save', '#ig', '#ship']) if ($(id).open) $(id).close(); }
+function closeDlgs() { igReady = null; voicePlay(null); for (const id of ['#voice', '#save', '#ig', '#ship']) if ($(id).open) $(id).close(); }
 const twinLabel = p => p.draft.kind === 'reels' ? '같은 사진으로 블로그 글도 만들기' : '같은 사진으로 인스타 릴스도 만들기';
 function twin(p) {   // 사진·정보를 그대로 가져와 다른 채널 글을 하나 더 만든다 (사진을 다시 고르지 않게)
   const r = newPost();
@@ -1123,7 +1342,7 @@ function shipReels(p) {
     ${rule ? `<p class="dlg-warn" style="color:var(--ink)">가이드 금지 사항: ${h(rule)}</p>` : ''}
     <ol class="ship">
       <li class="${p.savedPhotos ? 'did' : ''}"><b>릴스 영상 만들기 (약 ${secs(d)}초)</b>
-        <p>자막${d.ad ? '과 [광고] 표시를' : '을'} 넣은 세로 영상을 저장해요. <b>영상 길이만큼 걸리니 화면을 켜 두세요.</b></p>
+        <p>자막${d.ad ? '과 [광고] 표시를' : '을'} 넣은 세로 영상을 저장해요. ${voiceWho(p) ? `음성(${voiceName(p)})도 함께 들어가요. ` : ''}<b>영상 길이만큼 걸리니 화면을 켜 두세요.</b></p>
         <canvas id="reelRec" class="reel-cv small" width="720" height="1280" aria-label="릴스 만드는 화면"></canvas>
         <div class="acts"><button type="button" class="btn ${p.savedPhotos ? '' : 'primary'}" data-act="reelSave">${ic('down')}${reelReady(p) ? '영상 저장' : '영상 만들어 저장'}</button>
           ${reelReady(p) ? '<button type="button" class="btn" data-act="reelSave" data-v="new">다시 만들기</button>' : ''}
@@ -1157,7 +1376,7 @@ function shipReels(p) {
         ${statsBox(p)}</li>
     </ol>
     <div class="dlg-foot"><button type="button" class="btn" data-act="twin">${twinLabel(p)}</button><button class="btn ghost" value="close">닫기</button></div></form>`;
-  reelSources(p).then(src => { const c = $('#reelRec'); c && reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1); });
+  reelSources(p, 1).then(src => { const c = $('#reelRec'); c && reelFrame(c.getContext('2d'), d, 0, src[0], 0, 1); });
 }
 
 // ---------- 인스타 바로 올리기 (공식 API, 인스타자동등록안_V01.md) ----------
@@ -1338,14 +1557,21 @@ async function igSave(el) {
   } catch (e) { toast(e.message, 6000); el.disabled = false; }
 }
 // 만든 영상을 다시 써도 되는지: 초안·음악이 같아야 (음악을 바꾸고 올리면 예전 곡이 나가던 것, 평가 V02 1단계)
-const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.cover, p.draft.notice, p.draft.pin, p.draft.card, p.draft.outro, p.draft.cardHead, p.draft.cardShare, p.media.map(m => m.id), musicOf(p)]);
+const reelKey = p => JSON.stringify([p.draft.blocks, p.draft.notice, p.draft.pin, p.draft.card, p.draft.cardSec, p.draft.cardName, p.draft.cardFoot, p.draft.badge, p.draft.tease, p.draft.outro, p.draft.cardHead, p.draft.cardShare, p.draft.title, p.draft.ad, p.media.map(m => m.id), musicOf(p), voiceWho(p) && voiceKey(p), voiceWho(p) && p._voice?.[voiceWho(p)]?.blob.size]);
 const reelReady = p => !!p._reel && p._reelOf === reelKey(p);
 // 열쇠는 만들기 '전' 글로 적는다: 만드는 동안 글·음악을 바꾸면 이 영상은 예전 것이다
 let reelMaking = false;   // 한 번에 하나만: 둘을 겹쳐 만들면 앞의 것이 멈추고 뒤의 것은 소리가 빠진다
 async function makeReel(p) {
   if (reelMaking) throw new Error('busy');
-  const key = reelKey(p); p._reel = null; reelMaking = true;
-  try { p._reel = await recordReel(p, $('#reelRec')); p._reelOf = key; } finally { reelMaking = false; }
+  const who = voiceWho(p), cv = $('#reelRec'); p._reel = null; reelMaking = true;   // 음성을 기다리는 사이 다른 글의 창으로 바뀌어도 처음 창의 것을 쓴다
+  try {
+    if (who && !voiceBlob(p)) {   // 음성을 골랐는데 아직 없거나 문장이 바뀌었으면 먼저 만든다
+      if (who === 'me') throw sayErr('내 목소리를 아직 녹음하지 않았어요 · 초안의 [음성]에서 녹음하거나 [없음]을 골라 주세요');
+      if (window.AudioContext) (reelAc ||= new AudioContext()).resume().catch(() => {});   // 누른 순간에 켜 둔다 (아이폰)
+      await voiceMake(p, who); if (!p.draft) throw new Error('stopped');
+    }
+    const key = reelKey(p); p._reel = await recordReel(p, cv); p._reelOf = key;
+  } finally { reelMaking = false; }
 }
 const goneMade = p => `${p.info.대상 ? `'${p.info.대상}' ` : ''}릴스 영상을 만들어 뒀어요 · 그 글의 올리기 창에서 `;
 async function igReview(p, el) {
@@ -1369,7 +1595,7 @@ async function igReview(p, el) {
   const paid = d.notice.length && p.info.유형 !== '쿠팡';
   $('#ig').innerHTML = `<form method="dialog"><div class="band t-ig">올리기 전에 확인</div><div class="ig-body">
     <video src="${reelUrl(p._reel)}" poster="${p._reel.poster || ''}" controls playsinline></video>
-    <p class="meta" style="text-align:center"><b>@${h(localStorage.igUser)}</b> · 약 ${secs(d)}초 · 음악 ${h(MUSIC.find(([id]) => id === musicOf(p))?.[1] || '없음')} · 피드에도 보임</p>
+    <p class="meta" style="text-align:center"><b>@${h(localStorage.igUser)}</b> · 약 ${secs(d)}초${voiceWho(p) ? ` · 음성 ${voiceName(p)}` : ''} · 음악 ${h(MUSIC.find(([id]) => id === musicOf(p))?.[1] || '없음')} · 피드에도 보임</p>
     <div class="caption"><span class="lbl">캡션</span>${h(caption)}</div>
     ${paid ? `<p class="dlg-warn" style="margin:0">올린 뒤 인스타 앱에서 릴스 [⋯] → 수정 → <b>유료 파트너십 레이블 추가</b>를 켜 주세요. 이 표시는 자동으로 못 켜요.</p>` : ''}
     ${d.place || d.account ? `<p class="hint">${d.place ? '위치' : ''}${d.place && d.account ? '·' : ''}${d.account ? '사람 태그' : ''}는 올린 뒤 수정에서 넣어 주세요.</p>` : ''}
@@ -1592,7 +1818,7 @@ function finish(p, job, res) {
   p.prevDraft = res.first ? { ...res.first, made, revision: 0 } : p.draft; p.undone = false;
   p.draft = { ...res.draft, made, revision: job.kind === 'revise' ? (p.draft?.revision || 0) + 1 : 0, auto: res.auto || 0 };
   p.warns = res.warns; p.copied = p.copiedText = p.savedPhotos = p.titleCopied = false; p.dirty = false;
-  if (job.kind === 'draft') p.mediaChanged = false;
+  if (job.kind === 'draft') { p.mediaChanged = false; if (p.voice) p.voice = { who: p.voice.who, say: [], of: [] }; }   // 새 초안에 예전 문장(바뀌기 전 가격 등)을 읽지 않게
   if (job.feel != null) p.draftFeel = job.feel;   // 이 초안이 본 질문 답·느낀 점 (바뀌면 feelBox)
   sel = null;
   if (job.kind === 'draft' && cur === p) tab = 'draft';
@@ -1708,6 +1934,7 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'feel') { const f = $('#feel'); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.querySelector('input')?.focus({ preventScroll: true }); }
   else if (act === 'draft' || act === 'redraft') makeDraft(p);
+  else if (act === 'cardOk') { p.cardOk = p.draft.cardRead; save(p); renderMain(); }
   else if (act === 'feelFix') feelFix(p);   // 다시 쓰기 전 초안은 [되돌리기]로 살릴 수 있다
   else if (act === 'pasteGuide') {
     try { const t = await navigator.clipboard.readText(); $('[data-guide]').value = t; guide(p, t); }
@@ -1803,7 +2030,17 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'copyReport') toast(await copy(resultReport(p)) ? '결과 보고 문구를 복사했어요 · 업체 문자·카톡에 붙여넣어 보내세요' : '복사가 막혔어요', 5000);
   else if (act === 'igPost') await igPost(p, el);
-  else if (act === 'reelPlay') { reelRun++; await sleep(50); musicPlay(musicOf(p)); runReel(p, $('#reelCv')).then(() => musicPlay('')); }
+  else if (act === 'reelPlay') {
+    reelRun++; const me = reelRun, said = voiceWho(p) && voiceBlob(p), srcs = await reelSources(p); await sleep(50);   // 먼저 다 불러 둬야 소리와 장면이 맞는다
+    const cv = $('#reelCv'); if (me !== reelRun || cur !== p || !cv) return;
+    musicPlay(musicOf(p)); if (musicEl && said) musicEl.volume = .15;
+    voicePlay(said); const mine = musicEl, talk = voiceEl;   // 다시 누르면 새로 튼 소리는 끄지 않는다
+    runReel(p, cv, srcs).then(() => { if (musicEl === mine) musicPlay(''); if (voiceEl === talk) voicePlay(null); });
+  }
+  else if (act === 'voice') await voicePick(p, el.dataset.v);
+  else if (act === 'voiceMake') voiceRun(p, voiceWho(p));
+  else if (act === 'voicePlay') { musicPlay(''); voicePlay(voiceEl ? null : voiceBlob(p)); }
+  else if (act === 'voiceRec') await voiceRec(p);
   else if (act === 'music') { p.music = localStorage.music = el.dataset.v; save(p); renderMain(); musicPlay(p.music, 5); }
   else if (act === 'reelSave') {
     el.disabled = true; toast('릴스 영상을 만드는 중이에요 · 화면을 켜 둔 채 기다려 주세요', 60000);
@@ -1916,6 +2153,12 @@ document.addEventListener('input', e => {
     if (p.draft) p.dirty = true;
     const n = $('#qaN'); if (n) n.textContent = `${answers(p).length}/${questions(p).length} 답함`;
     return saveSoon(p), refreshDock();
+  }
+  if (cur?.draft && e.target.dataset.say) {   // 릴스 음성: 읽을 문장 고치기
+    const p = cur, i = +e.target.dataset.say, say = sayOf(p), spots = voiceSpots(p.draft); say[i] = e.target.value.replace(/\s+/g, ' ').trim();
+    p.voice = { ...p.voice, say, of: spots.map(x => x.k) }; voicePlay(null);
+    e.target.nextElementSibling.outerHTML = sayHint(say[i], spots[i].sec); $('#vcActs').innerHTML = voiceActs(p);
+    return saveSoon(p);
   }
   const p = cur, k = e.target.dataset.f;
   if (!p || !k) return;

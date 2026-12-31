@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -73,14 +74,18 @@ internal fun DraftPane(store: Store, p: Post) {
             "${if (Rules.isReels(p)) "릴스로" else "블로그 글로"} 다시 만들기",
         ) { store.redraft() }
     }
+    val read = if (reel) Rules.cardRead(d)?.takeIf { it != p.cardOk } else null
+    if (read != null) {   // 웹 readBox: 메뉴판에서 읽은 가격은 올리기 전에 눈으로. [맞아요]를 누르면 표가 바뀔 때까지 숨긴다
+        Notice("메뉴판 사진에서 읽은 가격이에요. 사진과 같은지 봐 주세요: $read", "맞아요", "고치기" to { store.prefill("마지막 표 가격을 ") }) { store.cardOk() }
+    }
     if (p.mediaChanged) {
         if (reel) Notice("사진이 바뀌었어요.", "바뀐 사진으로 다시 만들기") { store.redraft() }
         else Notice("사진이 바뀌었어요. 초안에는 아직 반영되지 않았어요.", "바뀐 사진으로 다시 쓰기") { store.redraft() }
     } else if (p.draftFeel != null && Rules.feeling(p) != p.draftFeel) {   // 웹 feelBox: 초안 뒤 질문 답·느낀 점을 바꾸면 (사진도 바뀌었으면 위 안내 하나만)
         Notice("질문 답·느낀 점이 바뀌었어요. 초안에는 아직 반영되지 않았어요.", "바뀐 내용 반영하기") { store.feelFix() }
-    } else if (reel && d.card.orEmpty().all { it.firstOrNull() in listOf("위치", "이름", "제품", "이런 분께") } && Rules.answers(p).size < Rules.questions(p).size) {
-        // 웹 cardBox: 끝 카드가 위치·이름뿐이면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스)
-        Notice("끝 카드에 위치·이름만 들어가요. 질문(비용·꿀팁 등)에 더 답하고 다시 만들면 카드가 채워져요.", "질문에 답하러 가기") { store.goQa() }
+    } else if (reel && read == null && d.card.orEmpty().size < 4 && Rules.answers(p).size < Rules.questions(p).size) {
+        // 웹 cardBox: 끝 표가 4줄이 안 되면 질문에 더 답하면 채워진다고 (사용자 2026-12-20 세부 스노쿨링 릴스). 가격 확인 안내가 있으면 그것만
+        Notice("주차·쉬는 시간·가격을 질문에 적고 다시 만들면 마지막 표에 들어가요.", "질문에 답하러 가기") { store.goQa() }
     }
     Checks(store, p, d)
     if (reel) ReelPaper(store, p, d) else BlogPaper(store, p, d)
@@ -88,10 +93,13 @@ internal fun DraftPane(store: Store, p: Post) {
 
 /** 안내 카드(노트 노랑) + 테두리 버튼 (웹 .notebox) */
 @Composable
-private fun Notice(text: String, btn: String, onClick: () -> Unit) {
+private fun Notice(text: String, btn: String, more: Pair<String, () -> Unit>? = null, onClick: () -> Unit) {
     NoteCard(Ic.info, C.noteBg, C.note) {
         Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.W600)
-        OutlinedButton(onClick, border = BorderStroke(1.dp, C.note)) { Text(btn, color = C.note) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick, border = BorderStroke(1.dp, C.note)) { Text(btn, color = C.note) }
+            more?.let { (t, go) -> OutlinedButton(go, border = BorderStroke(1.dp, C.note)) { Text(t, color = C.note) } }
+        }
     }
 }
 
@@ -142,10 +150,10 @@ private fun Checks(store: Store, p: Post, d: Draft) {
 }
 
 @Composable
-private fun Chip(label: String, icon: ImageVector? = null, danger: Boolean = false, on: Boolean = false, onClick: () -> Unit) {
+private fun Chip(label: String, icon: ImageVector? = null, danger: Boolean = false, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     AssistChip(
-        onClick, { Text(label) },
+        onClick, { Text(label) }, Modifier.semantics { if (on) selected = true }, enabled = enabled,
         leadingIcon = icon?.let { ic -> { Icon(ic, null, Modifier.size(18.dp)) } },
         colors = when {
             on -> AssistChipDefaults.assistChipColors(containerColor = cs.primary, labelColor = cs.onPrimary)   // 고른 것 (웹 btn primary)
@@ -207,7 +215,7 @@ private fun kindOf(d: Draft, b: Block): String = b.media?.let { d.media.getOrNul
 private fun mediaOf(p: Post, d: Draft, b: Block) = b.media?.let { n -> d.media.getOrNull(n - 1)?.file }?.let { f -> p.media.firstOrNull { it.id == f } }
 
 /** JS 숫자 글자처럼 (2.0 → "2") */
-private fun jsNum(v: Double): String = if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
+internal fun jsNum(v: Double): String = if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
 
 // ---------- 블로그 (네이버 본문처럼 17sp·줄간격 1.85) ----------
 @Composable
@@ -356,6 +364,9 @@ private fun ReelPaper(store: Store, p: Post, d: Draft) {
                 Tools { hooks.forEach { h -> Chip((if (d.blocks.firstOrNull()?.text == h) "✓ " else "") + h) { store.pickHook(h) } } }
             }
             Spacer(Modifier.height(8.dp))
+            Label("음성 (넣고 싶을 때만 고르세요)")
+            VoicePanel(store, p) { name, on, ok, f -> Chip(name, on = on, enabled = ok, onClick = f) }
+            Spacer(Modifier.height(12.dp))
             Label("배경 음악 · 누르면 5초 미리 듣기")
             val music = store.musicOf(p)
             Tools { Sound.MUSIC.forEach { (id, name) -> Chip(name, on = music == id) { store.pickMusic(id) } } }
@@ -374,7 +385,8 @@ private fun ReelPaper(store: Store, p: Post, d: Draft) {
                     if (m == null) Gone("지워진 사진", thumb)
                     else MediaImage(m.thumb ?: m.file, 360, thumb.background(MaterialTheme.colorScheme.surfaceVariant), crop = true)
                     Column(Modifier.weight(1f)) {
-                        Label("장면 ${i + 1} · $kind ${b.media ?: ""} · ${jsNum(b.sec?.takeIf { it != 0.0 } ?: 2.0)}초" + (b.start?.let { " · ${jsNum(it)}초부터" } ?: ""))
+                        Label("장면 ${i + 1} · $kind ${b.media ?: ""} · ${jsNum(b.sec?.takeIf { it != 0.0 } ?: 2.0)}초" + (b.start?.let { " · ${jsNum(it)}초부터" } ?: "") +
+                            (Rules.blockStr(b, "step")?.let { " · 번호 「$it」" } ?: "") + (if (Rules.stop(b)) " · 흑백 잠깐" else "") + (if (b.whole == true) " · 액자" else ""))
                         Text(markText(b.text.ifEmpty { "(자막 없음)" }), style = MaterialTheme.typography.titleMedium)
                     }
                 }
@@ -402,8 +414,10 @@ private fun ReelPaper(store: Store, p: Post, d: Draft) {
                 Text(
                     listOfNotNull(
                         d.pin?.takeIf { it.isNotEmpty() }?.let { "📍 위치 칩 (둘째 장면): $it" },
-                        if (!Rules.hasCard(d)) null else "마지막 카드 (${jsNum(Rules.CARD_SEC)}초): 「${Rules.draftStr(d, "cardHead") ?: "가기 전에 저장해 두세요"}」" +
+                        if (!Rules.hasCard(d)) null else "마지막 표 (${jsNum(Rules.cardSec(d))}초): 「${Rules.draftStr(d, "cardHead") ?: "가기 전에 저장해 두세요"}」" +
                             card.joinToString("") { " · ${it.getOrElse(0) { "" }} ${it.getOrElse(1) { "" }}" } + (Rules.draftStr(d, "cardShare")?.let { " · 「$it」" } ?: ""),
+                        Rules.badge(d)?.let { "가격 스티커 (첫 장면): ${it.joinToString(" ")}" },
+                        Rules.draftStr(d, "tease")?.let { "예고 (셋째 장면): $it" },
                     ).joinToString("\n"),
                     style = MaterialTheme.typography.bodyLarge, lineHeight = 26.sp,
                 )

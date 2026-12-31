@@ -271,7 +271,7 @@ private fun QaBlock(p: Post, store: Store) {
     }
     val firstEmpty = qs.indexOfFirst { (q, _) -> p.answers?.get(q).isNullOrEmpty() }.coerceAtLeast(0)
     Sect(Modifier.bringIntoViewRequester(bring)) {
-        SectionTitle("질문에 답하면 글이 길어져요", right = "${Rules.answers(p).size}/${qs.size} 답함")
+        SectionTitle(if (Rules.isReels(p)) "질문에 답하면 마지막 표가 채워져요" else "질문에 답하면 글이 길어져요", right = "${Rules.answers(p).size}/${qs.size} 답함")
         HintText("아는 것만 짧게 적으세요. 빈칸은 글에 안 들어가요. 키보드 마이크로 말해도 돼요.")
         qs.forEachIndexed { k, (q, ex) ->
             FieldInput(

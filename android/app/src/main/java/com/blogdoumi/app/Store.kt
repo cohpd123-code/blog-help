@@ -97,7 +97,7 @@ class Store(val app: Application) {
     private val prefs get() = repo.prefs
 
     // 앱이 사는 동안 (폴링·사진 줄이기·영상이 끊기지 않게). 뒤에서 도는 작업이 실패해도 앱을 끄지 않고 기록만 (2026-12-20 초안 튕김)
-    private val scope = MainScope() + CoroutineExceptionHandler { _, e ->
+    internal val scope = MainScope() + CoroutineExceptionHandler { _, e ->
         android.util.Log.e("Store", "뒤 작업 실패", e)
         Crash.note(app, e, "뒤 작업 실패(앱은 계속)")
         android.os.Handler(android.os.Looper.getMainLooper()).post {   // 상태는 메인 스레드에서
@@ -173,7 +173,7 @@ class Store(val app: Application) {
     var inSplit: () -> Boolean = { false }
     var launch: (Intent) -> Unit = { app.startActivity(it) }
     /** 앱이 화면 앞에 있나 (MainActivity onStart/onStop). 아니면 초안 완료를 폰 알림으로 */
-    var foreground: Boolean = false
+    var foreground: Boolean by mutableStateOf(false)
     var naverFill: Boolean by mutableStateOf(false)   // /api/me naver: 주소 칸이 비면 서버가 네이버에서 찾아 넣음   // 서버 연결 실패 → 목록 맨 위 안내 줄
     /** 바뀌면 Root 가 진동 (초안·고치기 끝) */
     var hapticKey: Int by mutableIntStateOf(0)
@@ -183,6 +183,10 @@ class Store(val app: Application) {
     // MainActivity 가 연결
     var onPick: () -> Unit = {}
     var onOpenBackup: () -> Unit = {}
+    val voice = VoiceDesk(this, app)                   // 릴스 음성 (고르기·만들기·녹음)
+    var onAskMic: (then: () -> Unit) -> Unit = {}
+    /** 음성 칸 바꾸기 (VoiceDesk 만 부름). soon = 타자 중 */
+    internal fun voiceEdit(id: String, soon: Boolean = false, f: (Post) -> Post): Post? = edit(id, write = !soon, f).also { if (soon) saveSoon(id) }
     var onAskStorage: (then: () -> Unit) -> Unit = {}   // 허용되면 then 을 이어서 실행
     var onAskNotify: () -> Unit = {}                      // 안드로이드 13+ 알림 권한 묻기 (처음 [초안 만들기] 때 한 번)
 
@@ -221,7 +225,7 @@ class Store(val app: Application) {
     // ---------- 글 바꾸기·저장 ----------
     private fun now() = System.currentTimeMillis()
     val TRASH_MS = 2 * 86_400_000L
-    private fun get(id: String): Post? = posts.find { it.id == id }
+    internal fun get(id: String): Post? = posts.find { it.id == id }
 
     /** posts 안의 같은 id 글을 바꾼다. write 면 updated = 지금 + 파일 쓰기. 지워진 글이면 null */
     private fun commit(p: Post, write: Boolean): Post? {
@@ -327,7 +331,7 @@ class Store(val app: Application) {
     private fun JSONArray?.strs(): List<String> =
         if (this == null) emptyList() else (0 until length()).mapNotNull { if (isNull(it)) null else opt(it) as? String }
 
-    private fun infoBody(p: Post): JSONObject = Json.infoFor(p, styleOf(p), myStyle, myInsta)
+    internal fun infoBody(p: Post): JSONObject = Json.infoFor(p, styleOf(p), myStyle, myInsta)
 
     // ---------- 토스트 ----------
     fun toast(msg: String, ms: Long = 2600, action: String? = null, onAction: (() -> Unit)? = null) {
@@ -353,6 +357,7 @@ class Store(val app: Application) {
         if (c != null && c.id != id && Rules.isEmpty(c) && c.job == null && c.id !in importing) removePost(c.id)   // 빈 글은 떠날 때 자동 삭제
         val p = id?.let { get(it) }
         if (curId != p?.id) {
+            voice.leave()
             igClose()   // 앞 글의 '올리기 전에 확인' 창이 이 글 위에 남지 않게 (평가 V04 P0-1)
             askText = TextFieldValue("")
             shipErr = emptyMap()
@@ -412,7 +417,7 @@ class Store(val app: Application) {
     private fun toBin(ids: List<String>) {
         val t = now()
         val list = posts.filter { it.id in ids }.map { it.copy(trashed = t, job = null) }.ifEmpty { return }
-        if (curId in ids) { curId = null; sel = null; mSel = null; shipOpen = false }
+        if (curId in ids) { voice.leave(); curId = null; sel = null; mSel = null; shipOpen = false }
         list.forEach { saveJobs.remove(it.id)?.cancel(); reqs.remove(it.id); saveNow(it); sync.mark(it) }   // 휴지통도 다른 기기에 (trashed)
         preparing = preparing - ids.toSet()
         posts = posts.filter { it.id !in ids }
@@ -744,6 +749,7 @@ class Store(val app: Application) {
                 info = info, prevDraft = first ?: p.draft, undone = false, draft = d, warns = res.arr("warns").strs(),
                 copied = false, copiedText = false, savedPhotos = false, titleCopied = false, dirty = false,
                 mediaChanged = if (job.kind == "draft") false else p.mediaChanged,
+                voice = if (revise) p.voice else p.voice?.copy(say = emptyList(), of = emptyList()),   // 새 초안에 예전 문장을 읽지 않게
                 draftFeel = job.feel ?: p.draftFeel,   // 이 초안이 본 질문 답·느낀 점 (바뀌면 초안 위 안내)
             ),
         )
@@ -1302,7 +1308,9 @@ class Store(val app: Application) {
         scope.launch {
             try {
                 sync.pauseVid()
-                val f = Reel.makeMp4(app, p.copy(music = musicOf(p))) { v ->
+                val q = voice.ready(p)   // 음성을 골랐는데 아직 없으면 먼저 만든다
+                val key = igKeyOf(q)     // 만들기 전의 열쇠: 만드는 중 다시 녹음하면 이 영상은 예전 것이 된다
+                val f = Reel.makeMp4(app, q.copy(music = musicOf(q)), voice = voice.file(q)) { v ->
                     val pct = (v * 100).toInt()
                     if (pct != lastPct) {   // 프레임마다 부르므로 1% 바뀔 때만 화면에 알림
                         lastPct = pct
@@ -1310,7 +1318,7 @@ class Store(val app: Application) {
                     }
                 }
                 Gallery.saveVideo(app, f, Rules.reelFileName(Rules.titleOf(p)))
-                igKeep(f, igKeyOf(p))   // 지우지 않고 남겨 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel)
+                igKeep(f, key)   // 지우지 않고 남겨 [확인하고 바로 올리기]가 다시 쓴다 (웹 p._reel)
                 if (blurredSince(p)) return@launch
                 edit(p.id) { it.copy(savedPhotos = true) }
                 toast("릴스 영상을 저장했어요" + Reel.note, 6000)
@@ -1374,6 +1382,9 @@ class Store(val app: Application) {
         val p = cur ?: return
         save(p.copy(attached = if (on) (p.attached + v).distinct() else p.attached - v))
     }
+
+    /** 메뉴판에서 읽은 가격이 맞다고 누름 (웹 cardOk) */
+    fun cardOk() { val p = cur ?: return; save(p.copy(cardOk = p.draft?.let { Rules.cardRead(it) })) }
 
     /** 게시 뒤 체크 (웹 after, label = 유료 파트너십 레이블) */
     /** 광고 릴스 유료 파트너십 레이블 체크 (웹 labelOk = 시각 / 0). 예전 판 after.label 도 같이 맞춤 */
@@ -1497,7 +1508,7 @@ class Store(val app: Application) {
     private var player: android.media.MediaPlayer? = null
     private var musicGen = 0
     /** 스피커로 반복 재생 (볼륨 0.5). sec 이 있으면 그만큼 뒤 끔. 돌려줌 = musicStop 에 줄 번호 */
-    fun musicPlay(id: String, sec: Int = 0): Int {
+    fun musicPlay(id: String, sec: Int = 0, vol: Float = .5f): Int {
         val g = ++musicGen
         player?.let { runCatching { it.release() } }
         player = null
@@ -1506,7 +1517,7 @@ class Store(val app: Application) {
             android.media.MediaPlayer().apply {
                 app.assets.openFd("music/$id.m4a").use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
                 isLooping = true
-                setVolume(0.5f, 0.5f)
+                setVolume(vol, vol)
                 prepare()
                 start()
             }
@@ -1808,6 +1819,7 @@ class Store(val app: Application) {
             val gone = stored.filter { it.trashed != null && t0 - it.trashed > TRASH_MS }
             bin = stored.filter { it.trashed != null && it !in gone }
             stored = stored.filter { it.trashed == null }
+            if (repo.loadFailed == 0) (stored + bin).map { it.id }.toSet().let { ids -> withContext(disk) { voice.sweep(ids) } }   // 지워진 글의 음성 파일
             if (gone.isNotEmpty()) drop(gone, stored + bin + posts)   // 아직 posts 에 안 넣은 글의 사진은 남게
             stored = stored.map { q -> heal(q, stored + bin).also { if (it !== q) saveNow(it) } }   // 원본 없이 받은 글이 같은 사진·영상을 가진 글의 파일을 쓰게 (예전에 받은 글 고치기)
             // 3.5 한 번만: 예전 앱이 늘 저장하던 openFields=false 는 사용자가 고른 값이 아니므로 '기본(펼침)'으로 (사용자 결정)
@@ -1862,7 +1874,7 @@ class Store(val app: Application) {
     /** 아직 파일로 안 쓴 타자(0.4초 저장 대기)가 있는 글 — 받은 글로 덮지 않는다 */
     internal fun typing(id: String): Boolean = saveJobs[id]?.isActive == true
 
-    private fun closeIfCur(id: String) { if (curId == id) { curId = null; sel = null; mSel = null; shipOpen = false; pieceOpen = false } }
+    private fun closeIfCur(id: String) { if (curId == id) { voice.leave(); curId = null; sel = null; mSel = null; shipOpen = false; pieceOpen = false } }
 
     /** 받은 글·충돌 결과 넣기 (같은 id 는 바꾸고, trashed 면 휴지통 쪽). 그 글에서 빠진 사진 파일은 지운다 */
     /**
@@ -1929,7 +1941,7 @@ class Store(val app: Application) {
         saveJobs.clear()
         reqs.clear()
         preparing = emptyMap()
-        curId = null; sel = null; mSel = null; shipOpen = false; pieceOpen = false
+        voice.leave(); curId = null; sel = null; mSel = null; shipOpen = false; pieceOpen = false
         posts = emptyList()
         bin = emptyList()
         syncDue()
@@ -2136,7 +2148,7 @@ class Store(val app: Application) {
     /** 확인 창은 같은 글이면 그린다 (초안·사진만 바뀌었으면 [올리기] 때 igMine 이 막고 이유를 알림) */
     fun igHere(p: Post) = igVideoKey.startsWith("${p.id}:")
     internal fun igShow(f: File, key: String) { igVideoKey = key; igVideo = f }
-    private fun igKeyOf(p: Post) = "${p.id}:${p.draft.hashCode()}:${p.media.map { it.id to it.file }.hashCode()}:${musicOf(p)}"   // 사진을 바꿔 끼우거나 얼굴을 흐리게 해도 새로 만들게 (사본 올림 표시 vr 같은 것은 빼고)
+    private fun igKeyOf(p: Post) = "${p.id}:${p.draft.hashCode()}:${p.media.map { it.id to it.file }.hashCode()}:${musicOf(p)}:${voice.file(p)?.let { it.name + it.lastModified() } ?: voice.who(p)}"   // 사진을 바꿔 끼우거나 얼굴을 흐리게 해도 새로 만들게 (사본 올림 표시 vr 같은 것은 빼고)
     private fun igKeep(f: File, key: String) {
         igCache?.takeIf { it != f && it != igVideo }?.let { runCatching { it.delete() } }
         igCache = f
@@ -2214,7 +2226,9 @@ class Store(val app: Application) {
         scope.launch {
             try {
                 sync.pauseVid()
-                val f = Reel.makeMp4(app, p.copy(music = musicOf(p))) { v ->
+                val q = voice.ready(p)   // 음성을 골랐는데 아직 없으면 먼저 만든다
+                val key = igKeyOf(q)     // 만들기 전의 열쇠: 만드는 중 다시 녹음하면 이 영상은 예전 것이 된다
+                val f = Reel.makeMp4(app, q.copy(music = musicOf(q)), voice = voice.file(q)) { v ->
                     val pct = (v * 100).toInt()
                     if (pct != lastPct) {
                         lastPct = pct

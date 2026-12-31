@@ -33,10 +33,10 @@ import kotlin.math.min
 
 /**
  * 릴스 미리보기 (9:16, 모서리 16). 정지 = 장면 0, t=0. store.playKey 가 바뀌면 처음부터 재생:
- * 사진 장면은 다가가기 움직임, 영상 장면은 그 영상의 첫 장면 정지 그림 (미리 뽑기 없음). 정보 카드가 있으면 끝에 1.5초.
+ * 사진 장면은 다가가기 움직임, 영상 장면은 그 영상의 첫 장면 정지 그림 (미리 뽑기 없음). 끝 카드가 있으면 Rules.cardSec 초.
  */
 @Composable
-fun ReelView(store: Store, p: Post, widthDp: Int) {
+fun ReelView(store: Store, p: Post, widthDp: Int, rec: Int = -1, onScene: (Int) -> Unit = {}) {   // rec ≥ 0 = 녹음 창: 소리 없이, 홀수 = 재생, 짝수 = 첫 장면에서 멈춤. onScene(장면 번호, 끝나면 장면 수+카드)
     val d = p.draft ?: return
     val ctx = LocalContext.current
     var scene by remember { mutableIntStateOf(0) }
@@ -45,7 +45,8 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
     var isVideo by remember { mutableStateOf(false) }
     var cx by remember { mutableStateOf<Float?>(null) }
     var tone by remember { mutableStateOf<DoubleArray?>(null) }
-    val key = store.playKey
+    var full by remember { mutableFloatStateOf(1f) }
+    val key = if (rec >= 0) rec else store.playKey
     val startKey = remember(p.id, d, p.media) { key }                        // 처음 그릴 때·초안이 바뀔 때는 재생하지 않음
 
     LaunchedEffect(p.id, d, p.media, key) {
@@ -55,33 +56,40 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
             val bmp = (if (m?.kind == "영상" && m.file.isNotEmpty() && b != null && (b.start ?: 0.0) > 0.0)   // 영상은 고른 시작 지점 그림
                 withContext(Dispatchers.IO) { Reel.startFrame(java.io.File(ctx.filesDir, m.file).path, b, m.off) } else null)
                 ?: m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, 1440) }   // 다른 기기 사진은 썸네일로
-            scene = i; t = 0f; src = bmp; cx = Reel.aimSee(bmp, Reel.aimX(d.blocks.getOrNull(i))); isVideo = m?.kind == "영상" && m.file.isNotEmpty(); tone = Reel.toneSee(bmp, isVideo)
+            val big = withContext(Dispatchers.IO) { Reel.fullOf(ctx, m, bmp) }
+            scene = i; t = 0f; src = bmp; full = big; cx = Reel.aimSee(bmp, Reel.aimX(d.blocks.getOrNull(i))); isVideo = m?.kind == "영상" && m.file.isNotEmpty(); tone = Reel.toneSee(bmp, isVideo)
         }
         show(0)
-        if (key == startKey) return@LaunchedEffect
-        val g = store.musicPlay(store.musicOf(p))                            // 재생하는 동안 고른 배경 음악을 스피커로, 끝나거나 멈추면 끔
+        if (key == startKey || (rec >= 0 && rec % 2 == 0)) return@LaunchedEffect
+        val said = if (rec >= 0) null else store.voice.file(p)
+        said?.let { store.voice.play(it) }
+        val g = if (rec >= 0) -1 else store.musicPlay(store.musicOf(p), vol = if (said != null) .15f else .5f)   // 재생하는 동안 고른 배경 음악을 스피커로, 끝나거나 멈추면 끔
+        onScene(0)
         try {
+            var t0 = withFrameNanos { it }   // 장면 시계는 하나로 잇는다: 그림을 불러오느라 늦어도 음성·녹음과 어긋나지 않게
             for (i in d.blocks.indices) {
-                if (i > 0) show(i)
+                if (i > 0) { onScene(i); show(i) }
                 val sec = Reel.secOf(d.blocks[i])
-                val t0 = withFrameNanos { it }
                 while (true) {
                     val e = (withFrameNanos { it } - t0) / 1e9f
                     t = min(e, sec)
                     if (e >= sec) break
                 }
+                t0 += (sec * 1e9).toLong()
             }
-            if (Rules.hasCard(d)) {                                       // 마지막 정보 카드 1.5초 (마지막 장면 그림 위)
+            if (Rules.hasCard(d)) {                                       // 끝 카드 (마지막 장면 그림 위)
                 scene = d.blocks.size; t = 0f
-                val t0 = withFrameNanos { it }
+                onScene(scene)
                 while (true) {
                     val e = (withFrameNanos { it } - t0) / 1e9f
-                    t = min(e, Rules.CARD_SEC.toFloat())
-                    if (e >= Rules.CARD_SEC) break
+                    t = min(e, Rules.cardSec(d).toFloat())
+                    if (e >= Rules.cardSec(d)) break
                 }
             }
+            onScene(com.blogdoumi.app.media.Voice.spots(d).size)
         } finally {
-            store.musicStop(g)
+            if (said != null) store.voice.stop()
+            if (g >= 0) store.musicStop(g)
         }
     }
 
@@ -95,7 +103,7 @@ fun ReelView(store: Store, p: Post, widthDp: Int) {
             val nc = c.nativeCanvas
             nc.save()
             nc.scale(k, k)
-            Reel.frame(nc, d, scene, src, t, sec, isVideo, cx, tone)
+            Reel.frame(nc, d, scene, src, t, sec, isVideo, cx, tone, full)
             nc.restore()
         }
     }

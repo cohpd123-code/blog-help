@@ -330,11 +330,11 @@ private struct ShipWarnLines: View {
         let ad = !(draft.ad ?? "").isEmpty
         let making = store.reelProgress != nil
         ShipStep(1, done: post.savedPhotos, title: "릴스 영상 만들기 (약 \(Rules.secs(draft))초)") {
-            ShipNote(text: "자막\(ad ? "과 [광고] 표시를" : "을") 넣은 세로 영상을 저장해요. **만드는 동안 화면을 켜 두세요.**")
+            ShipNote(text: "자막\(ad ? "과 [광고] 표시를" : "을") 넣은 세로 영상을 저장해요. \(Rules.voiceWho(post).isEmpty ? "" : "음성(\(Rules.voiceName(post)))도 함께 들어가요. ")**만드는 동안 화면을 켜 두세요.**")
             if let v = store.reelProgress {
                 let f: Double = min(max(v, 0), 1)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: "영상 만드는 중 \(Int((f * 100).rounded(.down)))%")
+                    Text(verbatim: store.voiceBusy != nil ? "읽을 문장과 음성을 만드는 중이에요 · 보통 10~30초, 길면 3분" : "영상 만드는 중 \(Int((f * 100).rounded(.down)))%")
                         .font(.subheadline.weight(.bold)).monospacedDigit()
                     ProgressView(value: f)
                 }

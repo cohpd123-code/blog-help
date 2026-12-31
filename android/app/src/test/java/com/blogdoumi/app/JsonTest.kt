@@ -68,7 +68,7 @@ class JsonTest {
         assertTrue(r.reels)
         assertEquals("광고", r.ad)
         assertEquals("", r.account)
-        assertEquals(listOf(2.5, 3.5, 3.0, 3.5), r.blocks.map { it.sec })   // 서버 stretch: 사진 장면은 최소 길이까지 늘어남 (릴스 20초 이상: 3.5초)
+        assertEquals(listOf(2.5, 3.0, 3.0, 3.0), r.blocks.map { it.sec })   // 서버 stretch: 사진뿐이면 3초까지
         assertEquals(1, r.blocks[0].media)
         assertTrue(byId("mk3i8j9k0l").dirty)
     }
@@ -162,6 +162,21 @@ class JsonTest {
         assertTrue(o.getJSONObject(1).getBoolean("whole"))
         assertEquals(2, o.getJSONObject(1).getInt("zoom"))
         assertEquals(d, Json.draftFromJson(Json.draftToJson(d)))
+    }
+
+    // 릴스 화면 모양 V03 의 새 칸: 앱이 따로 두지 않아도 저장·동기화 왕복에서 그대로이고, 바뀌면 영상을 다시 만들게 초안 해시가 달라진다 (Store.igKeyOf)
+    @Test fun draftKeepsReelLook() {
+        val raw = JSONObject("""{"kind":"reels","title":"t","notice":[],"blocks":[{"media":1,"text":"태백 물닭갈비","sec":3,"hi":"물닭갈비","step":"채소","stop":true}],"hashtags":[],"media":[],
+            "cardName":"이름","cardFoot":"방문 기준","cardSec":4.5,"tease":"예고","badge":["1인분","11,000원"],"cardRead":"공기밥 1,000원"}""")
+        val d = Json.draftFromJson(raw)
+        val o = Json.draftToJson(Json.draftFromJson(Json.draftToJson(d)))
+        for (k in listOf("cardName", "cardFoot", "cardSec", "tease", "badge", "cardRead")) assertEquals(k, raw.get(k).toString(), o.get(k).toString())
+        for (k in listOf("hi", "step", "stop")) assertEquals(k, raw.getJSONArray("blocks").getJSONObject(0).get(k), o.getJSONArray("blocks").getJSONObject(0).get(k))
+        assertEquals("물닭갈비", com.blogdoumi.app.model.Rules.blockStr(d.blocks[0], "hi"))
+        assertEquals(listOf("1인분", "11,000원"), com.blogdoumi.app.model.Rules.badge(d))
+        assertTrue(com.blogdoumi.app.model.Rules.cardRead(d) == "공기밥 1,000원" && com.blogdoumi.app.model.Rules.stop(d.blocks[0]))
+        for ((k, v) in listOf("cardSec" to 6, "badge" to org.json.JSONArray(listOf("2인분", "9원")), "tease" to "다른 예고"))
+            assertTrue(k, Json.draftFromJson(JSONObject(raw.toString()).put(k, v)).hashCode() != d.hashCode())
     }
 
     // 인스타 올리기 작업 p.igJob = {id, at}: 웹 백업처럼 왕복에서 그대로, 없으면 키 없음. 진행 글자는 '인스타에 올리는 중…'

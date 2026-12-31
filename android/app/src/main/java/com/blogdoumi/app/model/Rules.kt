@@ -97,8 +97,9 @@ object Rules {
     /** 초안에 실제로 들어간 사진 (글 순서) */
     fun usedMedia(d: Draft): List<DMedia> = d.blocks.mapNotNull { b -> b.media?.takeIf { it != 0 }?.let { d.media.getOrNull(it - 1) } }
 
-    /** 마지막 정보 카드 초 (웹 CARD_SEC, R-03: 1.5초는 다 읽기 전에 지나가서 2.2초) */
-    const val CARD_SEC = 2.8   // 릴스영상고도화_V01: 다 읽고 저장할 틈 (2.2 → 2.8)
+    /** 끝 '한 장 정리' 초 (웹 cardSec): 서버가 줄 수에 맞춰 정한다, 예전 초안은 2.8 */
+    fun cardSec(d: Draft): Double = (more(d.extra)?.optDouble("cardSec") ?: 0.0).let { if (it.isNaN() || it == 0.0) 2.8 else it.coerceIn(1.0, 8.0) }
+
     /** 영상 사본 최대 길이 초 (웹 VID_MAX, 영상공유설계안_V01) */
     const val VID_MAX = 60.0
 
@@ -109,15 +110,64 @@ object Rules {
         return if (st.isEmpty()) 0.0 else maxOf(0.0, st.min() - 1)
     }
 
-    /** 마지막 영상 컷 재생 빠르기 (웹 SLOW, 여운) */
-    const val SLOW = 0.7
 
-    /** 릴스 전체 초 (JS Math.round). 정보 카드가 있으면 +1.5 */
+    /** 릴스 전체 초 (JS Math.round). 끝 카드 포함 */
     fun secs(d: Draft): Int =
-        floor(d.blocks.sumOf { b -> b.sec?.takeIf { it != 0.0 } ?: 2.0 } + (if (hasCard(d)) CARD_SEC else 0.0) + 0.5).toInt()
+        floor(d.blocks.sumOf { b -> b.sec?.takeIf { it != 0.0 } ?: 2.0 } + (if (hasCard(d)) cardSec(d) else 0.0) + 0.5).toInt()
 
     /** 초안의 서버 칸 (cardHead·cardShare 등, Draft.extra 에 들어 있음). 없으면 null */
-    fun draftStr(d: Draft, key: String): String? = d.extra?.let { runCatching { org.json.JSONObject(it).optString(key) }.getOrNull() }?.takeIf { it.isNotBlank() }
+    fun draftStr(d: Draft, key: String): String? = str(d.extra, key)
+
+    /** 장면의 서버 칸 (hi = 색 낱말, step = 순서 이름) */
+    fun blockStr(b: Block, key: String): String? = str(b.extra, key)
+
+    /** 흑백 '잠깐' 장면 */
+    fun stop(b: Block): Boolean = more(b.extra)?.opt("stop") == true
+
+    /** 첫 장면 가격 스티커 [작은 글, 가격] */
+    fun badge(d: Draft): List<String>? = more(d.extra)?.optJSONArray("badge")?.takeIf { it.length() == 2 }?.let { listOf(it.optString(0), it.optString(1)) }
+
+    /** 메뉴판 사진에서 읽어 확인이 필요한 가격 줄 ('공기밥 1,000원') */
+    fun cardRead(d: Draft): String? = str(d.extra, "cardRead")
+
+    private fun str(extra: String?, key: String): String? = (more(extra)?.opt(key) as? String)?.takeIf { it.isNotBlank() }
+
+    /** extra 글자 → JSON. 릴스가 프레임마다 여러 번 물어서 푼 것을 기억해 둔다 (읽기만 할 것) */
+    private fun more(extra: String?): org.json.JSONObject? = extra?.let { x ->
+        synchronized(parsed) { parsed.getOrPut(x) { runCatching { org.json.JSONObject(x) }.getOrDefault(org.json.JSONObject()) } }
+    }
+    private val parsed = object : LinkedHashMap<String, org.json.JSONObject>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, org.json.JSONObject>) = size > 64
+    }
+
+    /** 9자가 넘는 자막은 띄어쓰기에서 두 덩어리로 나눠 차례로, 8~9자는 색 낱말이 뒤에 있을 때만 (웹 beatsOf). 색 낱말이 뒤에 있으면 그 앞에서, '잠깐!' 은 따로 */
+    fun beatsOf(txt: String, sec: Float, hi: String?): List<String> {
+        val w = txt.split(" ").filter { it.isNotEmpty() }
+        fun len(a: List<String>) = a.sumOf { it.length }
+        fun gap(j: Int) = kotlin.math.abs(len(w.take(j)) - len(w.drop(j)))
+        val wait = w.firstOrNull() == "잠깐!"
+        val at = if (hi.isNullOrEmpty()) -1 else w.indexOfFirst { it.startsWith(hi.substringBefore(' ')) }
+        if (sec < 1.5f || w.size < 2 || !wait && len(w) <= (if (at > 0) 7 else 9)) return listOf(txt)
+        var k = 1
+        if (!wait) { if (at > 0 && len(w.take(at)) <= 9) k = at else for (j in 2 until w.size) if (gap(j) < gap(k)) k = j }
+        if (k > 1 && w[k - 1] == "각") k--   // '각 3,000원'은 붙여서
+        return listOf(w.take(k).joinToString(" "), w.drop(k).joinToString(" "))
+    }
+
+    /** 자막 한 줄 → (조각, 강조?). 색 낱말(hi)이 그 줄에 있으면 그것만, 없으면 숫자 (웹 hiParts) */
+    fun hiParts(l: String, hi: String?): List<Pair<String, Boolean>> {
+        val at = if (hi.isNullOrEmpty()) -1 else l.indexOf(hi)
+        return if (at < 0) (if (hi.isNullOrEmpty()) numParts(l) else listOf(l to false)) else listOf(l.substring(0, at) to false, hi!! to true, l.substring(at + hi.length) to false).filter { it.first.isNotEmpty() }
+    }
+
+    /** 장면 i 가 시작될 때의 효과음 (웹 fxOf). i = 장면 수면 끝 카드 */
+    fun fxOf(d: Draft, i: Int): String = when {
+        i == 0 -> ""
+        i == d.blocks.size -> "ding"
+        stop(d.blocks[i]) -> "thud"
+        blockStr(d.blocks[i], "step") != null -> "pop"
+        else -> "whoosh"
+    }
 
     /** 끝 카드를 그릴지 (웹 hasCard, 2026-12-20 회의): 줄이 있거나 보내기 권유(cardShare)가 있으면 */
     fun hasCard(d: Draft): Boolean = !d.card.isNullOrEmpty() || draftStr(d, "cardShare") != null

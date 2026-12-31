@@ -4,9 +4,15 @@ import kotlinx.coroutines.sync.withLock
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.MediaCodec
@@ -15,6 +21,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.os.Build
+import android.os.Looper
 import android.view.Surface
 import com.blogdoumi.app.model.Block
 import com.blogdoumi.app.model.Draft
@@ -28,10 +35,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import android.util.Log
 import java.io.File
+import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class ReelError(message: String) : Exception(message)
 
@@ -48,10 +58,19 @@ object Reel {
     /** 다른 기기에서 올린 영상 사본(vr)을 아직 받는 중 (웹 reelErr 'fetching') */
     const val FETCHING = "다른 기기에서 올린 영상을 받는 중이에요. 잠시 뒤 다시 눌러 주세요"
     const val NO_SRC = "이 릴스의 영상·사진 원본이 이 폰에 없어요 (다른 기기에서 고른 것). 원본이 있는 기기에서 만들거나, 정보 탭에서 이 폰의 사진·영상으로 다시 골라 주세요"
-    private const val INK = 0xFF111111.toInt()
+    private const val BG = 0xFF111111.toInt()
+    private const val INK = 0xFF0B0D12.toInt()
+    private const val LIME = 0xFFC8FF3D.toInt()
+    private const val RED = 0xFFE0392B.toInt()
+    private const val HOT = 0xFFFF5A45.toInt()        // '잠깐!' 글씨 (어두운 흑백 위에서 RED 보다 잘 보임)
+    private const val DARK_HALF = 0x800B0D12.toInt()   // rgba(11,13,18,.5)
 
     private val heavy: Typeface =
         if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 800, false) else Typeface.DEFAULT_BOLD
+    private val black: Typeface =
+        if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 900, false) else Typeface.DEFAULT_BOLD
+    private val semi: Typeface =
+        if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false) else Typeface.DEFAULT
 
     /** 장면 초 (없거나 0 이면 2, 웹 b.sec || 2) */
     fun secOf(b: Block): Float = (b.sec?.takeIf { it != 0.0 } ?: 2.0).toFloat()
@@ -63,127 +82,185 @@ object Reel {
         return p.media.find { it.id == mm.file }
     }
 
-    /** 장면 i, 장면 시작 후 t초 한 프레임 (720×1280 좌표). 순서: 배경 → 사진/영상 → 커버 → 자막 → [광고] 배지(맨 위) */
-    fun frame(c: Canvas, d: Draft, i: Int, src: Bitmap?, t: Float, sec: Float, isVideo: Boolean, cx: Float? = null, tone: DoubleArray? = null) {
-        c.drawColor(INK)
-        val pic = picPaint(tone)
-        if (i == d.blocks.size) return card(c, d, src, t, cx ?: 0.5f, pic)                         // 마지막 정보 카드 (i = 장면 수)
-        // 릴스화면개선안_V01: 1.8배 디테일 컷은 뺐다. 릴스첫게시_점검보고_V01 (2026-12-20, 웹 reelFrame): 가로·정사각 사진과 메뉴판처럼
-        // 끝까지 읽어야 하는 장면(whole)은 화면을 꽉 채우고 끝에서 끝까지 천천히 훑는다(pan). 가로 2.2배 넘는 파노라마만 전체 보기 + 흐린 배경(fit)
-        val fit = pano(src)
-        val pan = !fit && (wide(src) || d.blocks.getOrNull(i)?.whole == true)
-        if (ok(src)) {
-            val sw = src!!.width.toFloat()
-            val sh = src.height.toFloat()
-            val k = if (sec > 0f) t / sec else 0f
-            val punch = if (i != 0) 1f else 1f + 0.12f * (1f - (t / 0.4f).coerceAtMost(1f)).let { it * it }   // 첫 장면 0.4초 동안 살짝 다가오며 시작 (영상도)
-            val move = if (isVideo || pan || i == 0) 1f else if (i % 2 == 1) 1.06f - 0.06f * k else 1f + 0.06f * k   // 사진은 천천히 다가가기·물러나기를 번갈아 (6%)
-            val aim = if (fit || d.blocks.getOrNull(i)?.whole == true) null else cx
-            if (aim != null) {   // 주인공(사람·물고기)을 화면 가운데에 (웹 reelFrame 2026-12-20): 영상은 따라가고, 사진은 화면 폭 6%만 천천히 흐름
-                val s = max(W / sw, H / sh) * punch * move
-                val dw = sw * s
-                val dh = sh * s
-                val drift = if (isVideo) 0f else (if (i % 2 == 1) -1 else 1) * (k - 0.5f) * 0.06f * W
-                val x = min(0f, max(W - dw, W / 2 - aim * dw + drift))
-                c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), pic)
-            } else if (pan && !isVideo) {   // 주인공이 없는 가로 사진(풍경)·메뉴판만 끝에서 끝까지 훑음. 가로 영상은 이미 움직이니 가운데 고정
-                val s = max(W / sw, H / sh) * punch
-                val e = k * k * (3 - 2 * k)                                       // 처음·끝은 천천히
-                val q = if (i % 2 == 1) 1 - e else e                               // 장면마다 방향을 번갈아
-                val x = -(sw * s - W) * q
-                val y = -(sh * s - H) * q
-                c.drawBitmap(src, null, RectF(x, y, x + sw * s, y + sh * s), pic)
-            } else if (fit) {
-                val bg = max(W / sw, H / sh) * 1.1f
-                c.drawBitmap(blur(src, bg), null, RectF((W - sw * bg) / 2, (H - sh * bg) / 2, (W + sw * bg) / 2, (H + sh * bg) / 2), dim)
-                c.drawColor(Color.argb(64, 0, 0, 0))                               // rgba(0,0,0,.25)
-                val s = W / sw * FIT_ZOOM * punch * move
-                c.drawBitmap(src, null, RectF((W - sw * s) / 2, H * FIT_Y - sh * s / 2, (W + sw * s) / 2, H * FIT_Y + sh * s / 2), pic)
-            } else {
-                val s = max(W / sw, H / sh) * punch * move                       // cover: 꽉 채우고 넘치는 부분은 잘림
-                c.drawBitmap(src, null, RectF((W - sw * s) / 2, (H - sh * s) / 2, (W + sw * s) / 2, (H + sh * s) / 2), pic)
-            }
+    // ---------- 화면 모양 V03 (2026-12-30, 웹 app.js '화면 모양 V03' 과 같은 계산. 고칠 때는 웹을 먼저) ----------
+    // 큰 자막 + 라임 강조, 두 덩어리 자막, 액자, 순서 번호, 흑백 '잠깐', 끝의 '한 장 정리'. 초안의 새 칸(hi·step·stop·badge·tease·card*)은 Rules 가 extra 에서 읽는다
+
+    /** 장면 i, 장면 시작 후 t초 한 프레임 (720×1280 좌표). 순서: 사진/영상 → 흑백 → 장면 바뀜 효과 → 글자 → [광고] 배지(맨 위). i = 장면 수면 끝 카드 */
+    fun frame(c: Canvas, d: Draft, i: Int, src: Bitmap?, t: Float, sec: Float, isVideo: Boolean, cx: Float? = null, tone: DoubleArray? = null, full: Float = 1f) {   // full = 원본이 읽은 그림보다 몇 배 큰지 (다가가는 한도를 원본으로)
+        c.drawColor(BG)
+        if (i == d.blocks.size) return card(c, d, src, t)
+        val b = d.blocks.getOrNull(i) ?: return adMark(c, d)
+        val stop = Rules.stop(b)
+        val hi = Rules.blockStr(b, "hi")
+        val box = ok(src) && (pano(src) || b.whole == true && !isVideo)              // 전체가 보여야 하는 장면(메뉴판·간판·파노라마)은 액자에
+        // 자막은 두 덩어리로 차례로 뜬다. 앞 덩어리 시간은 글자 수만큼 (35~60%, 0.7초 이상)
+        val txt = b.text.ifEmpty { if (i > 0) "" else d.title }
+        val parts = if (i > 0) Rules.beatsOf(txt, sec, hi) else listOf(txt)
+        val long = { s: String -> s.count { it != ' ' } }
+        val cut = max(0.7f, sec * (long(parts[0]).toFloat() / max(1, long(txt))).coerceIn(0.35f, 0.6f))
+        val n = if (parts.size > 1 && t >= cut) 1 else 0
+        val near = if (parts.size > 1) cut else max(0.6f, sec * 0.4f)                // 전체를 보여 주다가 다가가기 시작하는 때
+        val pic = { to: Canvas ->
+            if (ok(src)) { if (box) boxPic(to, src!!, i, t, sec, stop) else fillPic(to, src!!, i, t, sec, cx, picPaint(tone, stop), near, stop, full, parts.size < 2 && sec <= 1.6f) }
+            if (stop) to.drawColor(DARK_HALF)                                       // '잠깐!' 장면: 흑백(붓에서) + 어둡게
         }
-        // 인스타가 위 14%·아래 35%를 가리므로 그 사이에 (웹과 같음: 커버 24%, 자막 26% 또는 60%, 광고 93u)
-        val b = d.blocks.getOrNull(i)
-        val sub = b?.text.orEmpty()
-        val cover = i == 0 && d.title.isNotEmpty() && sub.isEmpty()              // 첫 장면은 훅 하나만 크게 (R-01). 훅 자막이 없을 때만 커버 문구
-        if (cover) box(c, d.title, H * 0.24f, 26f, Color.WHITE, INK)
-        val a = if (i == 0) 1f else (t / 0.25f).coerceAtMost(1f)                  // 둘째 장면부터 자막이 0.25초 동안 떠오름
-        val at = subAt(d, i, src, cover)
-        val y = H * at + (1 - a) * 12 * U
-        val tall = if (sub.isNotEmpty()) say(c, sub, y, a, big = i == 0) else 0f   // 첫 장면 훅은 크게 (R-01)
-        if (i == 1 && !d.pin.isNullOrEmpty()) {                                   // 둘째 장면 위치 칩: 자막이 위면 자막 아래, 아래면 자막 위
-            val up = at > 0.5f
-            pill(c, "📍 " + d.pin, y + (if (up) -1 else 1) * (tall / 2 + 24 * U), a)
+        // 웹 녹화는 컷 뒤 첫 그림이 이미 조금 지난 때라 약하게 찍힌다 → 앱도 그만큼 약하게 (두 칸)
+        if (i > 0 && t < 0.066f) rush(c, 1 - (t + 1f / FPS) / 0.1f, pic) else pic(c)
+        // 인스타가 위 14%·아래 35%를 가리므로 글자는 그 사이에: 첫 장면 훅은 위(주인공을 안 가리게), 나머지는 아래 60%
+        val wait = stop && n == 0                                                    // '잠깐!'
+        val y = when {
+            wait -> H * 0.46f
+            i > 0 || box -> min(H * 0.62f, max(H * 0.6f, if (box) boxLow(src!!) + 42 * U else 0f))
+            else -> H * (if (d.ad.isNullOrEmpty()) 0.25f else 0.285f)
         }
+        val big = when { wait && parts.size > 1 -> 76; i == 0 -> 46; else -> 50 }
+        val base = when {
+            wait -> HOT
+            !stop && n == 1 && parts.none { q -> Rules.hiParts(q, hi).any { it.second } } -> LIME    // 뒤 덩어리는 답이라, 앞뒤 어디에도 색 낱말이 없으면 통째로 라임
+            else -> Color.WHITE
+        }
+        val head = if (txt.isEmpty()) y else caption(c, parts[n], hi, y, big, if (i == 0) 9f else if (n > 0) t - cut else t, base, if (stop) HOT else LIME, if (box) 30 else 38)
+        val badge = Rules.badge(d)
+        if (i == 0 && badge != null && !box) priceTag(c, badge[0], badge[1], !d.ad.isNullOrEmpty())
+        val step = Rules.blockStr(b, "step")
+        if (step != null) stepChip(c, d.blocks.take(i + 1).count { Rules.blockStr(it, "step") != null }, step, t)
+        val over = if (box) H * 0.165f else head - 22 * U                    // 위치·예고 칩은 자막 바로 위 (액자면 액자 위)
+        if (i == 1 && !(box && step != null) && !d.pin.isNullOrEmpty()) chip(c, d.pin, over, INK, Color.WHITE, t / 0.2f)
+        if (i == 2 && !stop && !(box && step != null)) Rules.draftStr(d, "tease")?.let { chip(c, it, over, LIME, INK, (t - 0.3f) / 0.2f) }
         adMark(c, d)
     }
 
-    /** 사진·영상을 그리는 붓. tone = 명암 펴기 [b, g] → (x - b) × g (웹 toneOn) */
-    private fun picPaint(tone: DoubleArray?) = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+    /** 사진·영상을 그리는 붓: 명암 펴기 tone = [b, g] → (x - b) × g (웹 toneOn) → 흑백 */
+    private fun picPaint(tone: DoubleArray?, gray: Boolean) = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        if (tone == null && !gray) return@apply
+        val m = ColorMatrix()
         if (tone != null) {
             val g = tone[1].toFloat(); val o = (-tone[0] * tone[1]).toFloat()
-            colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(g, 0f, 0f, 0f, o, 0f, g, 0f, 0f, o, 0f, 0f, g, 0f, o, 0f, 0f, 0f, 1f, 0f))
+            m.postConcat(ColorMatrix(floatArrayOf(g, 0f, 0f, 0f, o, 0f, g, 0f, 0f, o, 0f, 0f, g, 0f, o, 0f, 0f, 0f, 1f, 0f)))
         }
+        if (gray) m.postConcat(GRAY)
+        colorFilter = ColorMatrixColorFilter(m)
     }
+
+    private val GRAY = ColorMatrix(floatArrayOf(.3f, .59f, .11f, 0f, 0f, .3f, .59f, .11f, 0f, 0f, .3f, .59f, .11f, 0f, 0f, 0f, 0f, 0f, 1f, 0f))   // 캔버스 'saturation' 덧칠과 같은 밝기
 
     private fun ok(src: Bitmap?) = src != null && !src.isRecycled && src.width > 0 && src.height > 0
 
-    private const val FIT_Y = 0.47f      // 전체 보기 사진의 가운데 높이 (인스타가 가리는 위 14%·아래 35% 사이)
-    private const val FIT_ZOOM = 1.15f   // 양옆 7%만 잘라 조금 크게
-
-    /** 가로·정사각 사진·가로 영상 (세로 3:4 보다 넓으면) → 꽉 채워 훑기 (웹 wideOf 가 true 이거나 'pano') */
+    /** 가로·정사각 (세로 3:4 보다 넓으면, 웹 wideOf 가 true 이거나 'pano') */
     internal fun wide(src: Bitmap?): Boolean = ok(src) && src!!.width.toFloat() / src.height > 0.8f
 
-    /** 가로 2.2배 넘는 파노라마 → 전체 보기 + 흐린 배경 (웹 wideOf === 'pano') */
+    /** 가로 2.2배 넘는 파노라마 → 액자 (웹 wideOf === 'pano') */
     internal fun pano(src: Bitmap?): Boolean = ok(src) && src!!.width.toFloat() / src.height > 2.2f
 
-    /** 자막 세로 자리 (화면 높이 비율). 파노라마 전체 보기는 사진 윗변 바로 위, 단 [광고] 표시 아래(24.5%)부터 (웹 fitSub). 그 밖(훑기 포함)은 subY */
-    internal fun subAt(d: Draft, i: Int, src: Bitmap?, cover: Boolean): Float =
-        if (pano(src)) max(0.245f, FIT_Y - src!!.height.toFloat() * W * FIT_ZOOM / src.width / H / 2 - 0.05f) else subY(d, i, src, cover)
-
-    // 흐린 배경 (웹 blur(18px) brightness(.55)). 회의: RenderEffect 는 안드로이드 12 이상·하드웨어 캔버스에서만 되고 영상 인코딩 캔버스·미리보기에서
-    // 결과가 달라질 수 있어, 모든 버전에서 같은 '줄였다가 부드럽게 키우기'로 한다 (출력 기준 약 24px 덩어리 → 18px 흐림과 비슷). 밝기는 색 행렬 0.55.
-    private val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(0.55f, 0.55f, 0.55f, 1f) })
+    /** 전체를 먼저 보여 주고 다가간다 (웹 reelPic, 사용자 2026-12-30). at = 다가가기 시작하는 때(둘째 덩어리 자막과 함께), 0.35초.
+     *  가로·정사각은 흐린 배경 위에 전체 → 원본 화소의 1.3배·처음의 2.2배까지만 (화면의 85% 넘게 찰 만큼 다가갈 수 있으면 끝까지). 세로는 꽉 찬 화면에서 12% 만, 짧은 장면은 6% 만 느리게 */
+    private fun fillPic(c: Canvas, src: Bitmap, i: Int, t: Float, sec: Float, cx: Float?, pic: Paint, at: Float, gray: Boolean, full: Float, short: Boolean) {
+        val sw = src.width.toFloat()
+        val sh = src.height.toFloat()
+        val cover = max(W / sw, H / sh)
+        val fit = min(W / sw, H / sh)
+        val wide = wide(src)
+        val from = if (wide) fit else cover
+        val cap = if (fit * 2.2f >= cover * 0.85f) cover else fit * 2.2f
+        val calm = !wide && short
+        val z = min(cap, 1.3f * W / 1080f * full)                                   // 거의 다 차면(88%) 마저 채운다: 얇은 띠는 덜 맞춘 것처럼 보인다
+        val to = if (wide) max(fit, if (z >= cover * 0.88f) cover else z) else if (calm) cover else cover * 1.12f
+        val r = 1f - ((t - at) / 0.35f).coerceIn(0f, 1f)
+        val e = 1f - r * r * r
+        val s = (from + (to - from) * e) * (1f + (if (calm) 0.06f else 0.03f) * (if (sec > 0f) t / sec else 0f))
+        val dw = sw * s
+        val dh = sh * s
+        val aim = cx ?: 0.5f                                                        // 주인공(사람·음식) 쪽으로
+        val x = min(0f, max(W - dw, W / 2 - (if (wide) 0.5f + (aim - 0.5f) * e else aim) * dw))
+        val y = if (dh < H) min(H * (0.39f + 0.11f * e) - dh / 2, H - dh) else (H - dh) / 2   // 전체를 보여 줄 때는 조금 위로 (아래 자막이 덜 가리게)
+        if (dh < H - 1) blurBg(c, src, i, 0.45f, gray)
+        c.drawBitmap(src, null, RectF(x, y, x + dw, y + dh), pic)
     }
-    private var blurKey: Bitmap? = null
+
+    private fun boxScale(src: Bitmap) = min((W - 28 * U) / src.width, H * 0.31f / src.height)
+    /** 액자 아랫변 (자막 자리 계산용) */
+    private fun boxLow(src: Bitmap) = H * 0.385f + src.height * boxScale(src) / 2
+
+    /** 액자 (웹 reelBox): 흐린 배경 위에 전체가 보이게, 흰 테두리·살짝 기울임 */
+    private fun boxPic(c: Canvas, src: Bitmap, i: Int, t: Float, sec: Float, gray: Boolean) {
+        blurBg(c, src, i, 0.62f, gray)
+        val w = src.width * boxScale(src)
+        val h = src.height * boxScale(src)
+        val z = (0.985f + 0.03f * (if (sec > 0f) t / sec else 0f)) * (0.94f + 0.06f * min(1f, t / 0.16f))
+        c.save()
+        c.translate(W / 2f, H * 0.385f)
+        c.rotate(Math.toDegrees((if (i % 2 == 1) 1 else -1) * 0.022).toFloat())
+        c.scale(z, z)
+        c.drawRoundRect(-w / 2 - 3 * U, -h / 2 - 3 * U, w / 2 + 3 * U, h / 2 + 3 * U, 9 * U, 9 * U, brush(Color.WHITE).shadow(14, 5, 0.55f))
+        c.clipPath(Path().apply { addRoundRect(RectF(-w / 2, -h / 2, w / 2, h / 2), 7 * U, 7 * U, Path.Direction.CW) })
+        c.drawBitmap(src, null, RectF(-w / 2, -h / 2, w / 2, h / 2), picPaint(null, gray))
+        c.restore()
+    }
+
+    // 흐린 배경 (웹 blurBg): 18×32 로 줄였다가 조금씩 밀어 겹쳐 72×128 로 키운다. 장면마다 처음 한 번만 만들어 다시 쓴다
+    // (영상이 배경인 끝 카드는 멈춘 그림이라 한 번이면 되고, 파노라마 영상은 첫 그림의 흐린 배경을 그대로 쓴다)
+    private var blurOf = WeakReference<Bitmap>(null)
+    private var blurAt = -1
     private var blurOut: Bitmap? = null
 
-    /** src 를 화면 배율 scale 로 깔 때 쓸 흐린 그림 (마지막 하나만 기억: 사진 장면은 한 번만 만든다) */
     @Synchronized
-    private fun blur(src: Bitmap, scale: Float): Bitmap {
-        if (blurKey === src) blurOut?.let { return it }
-        val tw = max(1f, src.width * scale / 24).roundToInt()
-        val th = max(1f, src.height * scale / 24).roundToInt()
-        var b = src
-        while (b.width / 2 >= tw * 2 && b.height / 2 >= 2) {                     // 반씩 줄여 가며 (한 번에 줄이면 깜빡이는 점이 생김)
-            val n = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
-            if (b !== src) b.recycle()
-            b = n
+    private fun blur(src: Bitmap, i: Int): Bitmap {
+        if (blurOf.get() === src && blurAt == i) blurOut?.let { return it }
+        val f = Paint(Paint.FILTER_BITMAP_FLAG)
+        val s = max(144f / src.width, 256f / src.height) * 1.1f
+        var b = Bitmap.createBitmap(144, 256, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawBitmap(src, null, RectF((144 - src.width * s) / 2, (256 - src.height * s) / 2, (144 + src.width * s) / 2, (256 + src.height * s) / 2), f)
+        repeat(3) { b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true) }   // 반씩 줄여 18×32 (한 번에 줄이면 점이 튐)
+        val out = Bitmap.createBitmap(72, 128, Bitmap.Config.ARGB_8888)
+        val g = Canvas(out)
+        listOf(0 to 0, -3 to 0, 3 to 0, 0 to -3, 0 to 3, -2 to -2, 2 to 2, -2 to 2, 2 to -2).forEachIndexed { n, (x, y) ->
+            f.alpha = 255 / (n + 1)
+            g.drawBitmap(b, null, RectF(x - 4f, y - 4f, x + 76f, y + 132f), f)
         }
-        val small = Bitmap.createScaledBitmap(b, tw, th, true)
-        if (b !== src && b !== small) b.recycle()
-        val out = Bitmap.createScaledBitmap(small, tw * 4, th * 4, true)         // 한 번 더 부드럽게 키워 마름모 무늬를 없앰
-        if (small !== out) small.recycle()
-        blurKey = src
-        blurOut = out
+        blurOf = WeakReference(src); blurAt = i; blurOut = out
         return out
     }
 
-    /** [광고] 배지. 법적 표시: 정보 카드까지 모든 프레임 처음부터 끝까지 */
-    private fun adMark(c: Canvas, d: Draft) {
-        if (d.ad.isNullOrEmpty()) return
-        c.drawRoundRect(14 * U, 93 * U, (14 + 44) * U, (93 + 24) * U, 5 * U, 5 * U, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        val p = textPaint(13 * U, INK)
-        val fm = p.fontMetrics
-        c.drawText("광고", 36 * U, 105.5f * U - (fm.ascent + fm.descent) / 2, p)
+    private fun blurBg(c: Canvas, src: Bitmap, i: Int, dark: Float, gray: Boolean = false) {
+        c.drawBitmap(blur(src, i), null, RectF(-W * 0.02f, -H * 0.02f, W * 1.02f, H * 1.02f), picPaint(null, gray))
+        c.drawColor(alpha(INK, dark))
     }
 
-    private fun alpha(color: Int, a: Float) = Color.argb((Color.alpha(color) * a).roundToInt(), Color.red(color), Color.green(color), Color.blue(color))
+    // 장면이 바뀌는 0.1초 (웹 reelFrame): 세로를 40줄로 줄였다 늘려 덮어 위아래로 휙 지나가는 느낌. 같은 그림을 밀어 겹치면 그물무늬가 남았다 (릴스회의_V05).
+    // 화면을 되읽을 수 없어 1/4 크기 비트맵에 한 번 더 그린다. 비트맵은 미리보기(메인)·녹화가 하나씩 다시 쓴다
+    private val snaps = arrayOfNulls<Bitmap>(2)
+    private val ALL = RectF(0f, 0f, W.toFloat(), H.toFloat())
 
-    /** 가운데 맞춘 글자를 세로 가운데 y 에. max 보다 넓으면 가로로 줄임 (canvas fillText maxWidth) */
+    private fun rush(c: Canvas, k: Float, pic: (Canvas) -> Unit) {
+        pic(c)
+        val me = if (Looper.myLooper() == Looper.getMainLooper()) 0 else 1
+        val snap = snaps[me] ?: Bitmap.createBitmap(W / 4, H / 4, Bitmap.Config.ARGB_8888).also { snaps[me] = it }
+        pic(Canvas(snap).apply { drawColor(BG); scale(0.25f, 0.25f) })
+        var b: Bitmap = snap
+        repeat(3) { b = Bitmap.createScaledBitmap(b, b.width, b.height / 2, true) }   // 320 → 40줄. 매번 새 그림이라 다음 프레임이 안 덮어씀
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        p.alpha = (255 * 0.8f * k).roundToInt()
+        c.drawBitmap(b, null, ALL, p)
+        p.alpha = (255 * 0.6f * k).roundToInt()
+        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+        c.drawBitmap(b, null, ALL, p)
+    }
+
+    /** [광고] 배지. 법적 표시: 끝 카드까지 모든 프레임 처음부터 끝까지 */
+    private fun adMark(c: Canvas, d: Draft) {
+        if (d.ad.isNullOrEmpty()) return
+        c.drawRoundRect(14 * U, 93 * U, (14 + 44) * U, (93 + 24) * U, 5 * U, 5 * U, brush(Color.WHITE))
+        mid(c, "광고", 36 * U, 105.5f * U, brush(BG).apply { typeface = heavy; textSize = 13 * U; textAlign = Paint.Align.CENTER })
+    }
+
+    private fun alpha(color: Int, a: Float) = Color.argb((Color.alpha(color) * a.coerceIn(0f, 1f)).roundToInt(), Color.red(color), Color.green(color), Color.blue(color))
+
+    private fun brush(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c }
+
+    /** 캔버스 shadowBlur(흐림 = blur/2) 를 안드로이드 그림자 반지름(흐림 = 0.577r + 0.5)으로. 단위 u */
+    private fun Paint.shadow(blur: Int, dy: Int, a: Float) = apply { setShadowLayer(blur * U * 0.866f, 0f, dy * U, alpha(Color.BLACK, a)) }
+
+    /** 세로 가운데 y 에 글자. max 보다 넓으면 가로로 줄임 (canvas fillText maxWidth) */
     private fun mid(c: Canvas, txt: String, x: Float, y: Float, p: Paint, maxW: Float = Float.MAX_VALUE) {
         val w = p.measureText(txt)
         val sx = p.textScaleX
@@ -193,179 +270,187 @@ object Reel {
         p.textScaleX = sx
     }
 
-    /** 흰 알약 칩 하나 (웹 pill) */
     /** 오른쪽 인스타 버튼 줄 폭 (R-03): 화면 높이 45% 아래 줄은 오른쪽 44u 를 비운다 (웹 SIDE) */
     internal fun side(y: Float): Float = if (y > H * 0.45f) 44 * U else 0f
 
-    private fun pill(c: Canvas, txt: String, y: Float, a: Float) {
-        val W = Reel.W - side(y)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy; textSize = 15 * U; textAlign = Paint.Align.CENTER; color = alpha(0xFF16181B.toInt(), a) }
-        val w = minOf(W - 48 * U, p.measureText(txt) + 26 * U)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb((242 * a).roundToInt(), 255, 255, 255)
-            setShadowLayer(4 * U, 0f, 0f, Color.argb((64 * a).roundToInt(), 0, 0, 0))
-        }
-        c.drawRoundRect((W - w) / 2, y - 16 * U, (W + w) / 2, y + 16 * U, 16 * U, 16 * U, bg)
-        mid(c, txt, W / 2f, y + U, p, W - 64 * U)
-    }
+    /** 릴스 글씨: 웹은 검은고딕, 앱은 폰의 가장 굵은 글꼴 (사용자 결정 2026-12-30 '폰 글씨 그대로') */
+    private fun capPaint(px: Float, c: Int, align: Paint.Align = Paint.Align.LEFT) = brush(c).apply { typeface = black; textSize = px; textAlign = align }
 
-    /** 마지막 정보 카드 (웹 reelCard): 마지막 장면 사진을 어둡게 깔고 '가기 전에 저장해 두세요' + [이름, 값] 줄 */
-    private fun card(c: Canvas, d: Draft, src: Bitmap?, t: Float, cx: Float, pic: Paint) {
-        val a = (t / 0.25f).coerceAtMost(1f)
-        if (ok(src)) {
-            val s = max(W / src!!.width.toFloat(), H / src.height.toFloat()) * 1.05f
-            val dw = src.width * s
-            val dh = src.height * s
-            val x = min(0f, max(W - dw, W / 2 - cx * dw))                        // 마지막 장면처럼 주인공을 가운데에
-            c.drawBitmap(src, null, RectF(x, (H - dh) / 2, x + dw, (H + dh) / 2), pic)
-        }
-        c.drawColor(Color.argb((0.62f * a * 255).roundToInt(), 12, 13, 15))
-        // 위 노란 띠 = 저장 권유(서버 card_head), 아래 흰 알약 = 보내기 권유(cardShare, 0.6초 뒤 떠오르고 1.4초에 한 번 톡). 웹 reelCard 와 같게 (2026-12-20 11명 회의)
-        val none = d.card.isNullOrEmpty()   // 줄이 없으면 띠·알약을 가운데로 모은다
-        val top = H * (if (none) 0.34f else 0.21f)
-        val rise = (1 - a) * 12 * U
-        val head = Rules.draftStr(d, "cardHead") ?: if (!d.ad.isNullOrEmpty()) "저장해 두고 확인하세요" else "가기 전에 저장해 두세요"
-        val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = black; textAlign = Paint.Align.CENTER; color = alpha(0xFF16181B.toInt(), a) }
-        var fs = 18
-        while (fs > 15) { hp.textSize = fs * U; if (hp.measureText(head) + 28 * U <= W - 48 * U) break; fs-- }
-        hp.textSize = fs * U
-        val hw = minOf(W - 48 * U, hp.measureText(head) + 28 * U)
-        c.drawRoundRect((W - hw) / 2, top - 17 * U + rise, (W + hw) / 2, top + 17 * U + rise, 3 * U, 3 * U, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(0xFFFFE38A.toInt(), a) })
-        mid(c, head, W / 2f, top + U + rise, hp, hw - 20 * U)
-        val rows = d.card.orEmpty().take(5)
-        val y0 = H * 0.30f
-        val gap = minOf(40 * U, (H * 0.52f - y0) / maxOf(1, rows.size - 1))
-        val kp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy; textSize = 15 * U; color = Color.argb((166 * a).roundToInt(), 255, 255, 255) }
-        val vp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = black; textSize = 19 * U }
-        val line = Paint().apply { color = Color.argb((46 * a).roundToInt(), 255, 255, 255) }
-        val vx = maxOf(100 * U, 50 * U + (rows.maxOfOrNull { kp.measureText(it.getOrElse(0) { "" }) } ?: 0f))   // 이름이 길어도 값과 겹치지 않게 ('수온·시야' 견본)
-        rows.forEachIndexed { j, r ->
-            val y = y0 + j * gap
-            mid(c, r.getOrElse(0) { "" }, 36 * U, y, kp)
-            var x = vx
-            val right = W - 36 * U - side(y)
-            for ((part, hi) in Rules.numParts(r.getOrElse(1) { "" })) {
-                vp.color = alpha(if (hi) 0xFFFFE14D.toInt() else Color.WHITE, a)
-                mid(c, part, x, y, vp, right - x)
-                x += vp.measureText(part)
-            }
-            val ly = y + minOf(22 * U, gap / 2)
-            c.drawRect(36 * U, ly, right, ly + max(1f, U / 2), line)
-        }
-        val share = Rules.draftStr(d, "cardShare")
-        if (share != null && t > 0.6f) {
-            val k = ((t - 0.6f) / 0.25f).coerceAtMost(1f)
-            val y = H * (if (none) 0.44f else 0.60f) + (1 - k) * 10 * U
-            val pop = if (t > 1.4f && t < 1.8f) 1 + 0.06f * kotlin.math.sin(Math.PI.toFloat() * (t - 1.4f) / 0.4f) else 1f
-            val cx = (W - side(y)) / 2   // pill 이 오른쪽 버튼 줄을 피해 그리는 가운데
-            c.save(); c.scale(pop, pop, cx, y); pill(c, share, y, k); c.restore()
-        }
-        adMark(c, d)
-    }
-
-    private fun textPaint(px: Float, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = heavy
-        textSize = px
-        textAlign = Paint.Align.CENTER
-        this.color = color
-    }
-
-    /** 줄마다 둥근 띠를 깐 가운데 글자 (웹 box) */
-    /** 첫 자막과 커버가 같은 말인지 (띄어쓰기 무시, 한쪽이 다른 쪽을 포함) */
-    fun same(x: String, y: String): Boolean {
-        val a = x.filterNot { it.isWhitespace() }
-        val b = y.filterNot { it.isWhitespace() }
-        return a.contains(b) || b.contains(a)
-    }
-
-    // 자막 자리 (릴스고도화안_V02, 웹 subY): 위(26%)·아래(60%) 띠 중 덜 복잡한 쪽. 커버가 있는 첫 장면은 아래.
-    // 사진을 18x32 로 줄여(cover) 이웃 칸 밝기 차이 평균으로 복잡함을 잰다. 아래가 위보다 20% 이상 덜 복잡할 때만 아래. 장면마다 한 번.
-    private val calm = object : LinkedHashMap<String, Float>() {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Float>?) = size > 64
-    }
-
-    private fun subY(d: Draft, i: Int, src: Bitmap?, cover: Boolean): Float {
-        if (cover) return 0.60f
-        if (src == null || src.isRecycled || src.width <= 0 || src.height <= 0) return 0.26f
-        val key = "${System.identityHashCode(d)}:$i"
-        calm[key]?.let { return it }
-        val sm = Bitmap.createBitmap(18, 32, Bitmap.Config.ARGB_8888)
-        val k = max(18f / src.width, 32f / src.height)
-        val dw = src.width * k
-        val dh = src.height * k
-        Canvas(sm).drawBitmap(src, null, RectF((18 - dw) / 2, (32 - dh) / 2, (18 + dw) / 2, (32 + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
-        val px = IntArray(18 * 32)
-        sm.getPixels(px, 0, 18, 0, 0, 18, 32)
-        sm.recycle()
-        val y = calmY(px)
-        calm[key] = y
-        return y
-    }
-
-    /** 18x32 화소(ARGB)에서 자막 자리. 위 띠 = 줄 6~10, 아래 띠 = 줄 18~21 */
-    fun calmY(px: IntArray): Float {
-        fun l(j: Int): Float { val v = px[j]; return 0.3f * Color.red(v) + 0.59f * Color.green(v) + 0.11f * Color.blue(v) }
-        fun busy(y0: Int, y1: Int): Float {
-            var sum = 0f
-            var n = 0
-            for (y in y0 until y1) for (x in 1 until 18) { val j = y * 18 + x; sum += abs(l(j) - l(j - 1)) + abs(l(j) - l(j - 18)); n++ }
-            return sum / n
-        }
-        return if (busy(18, 22) < busy(6, 11) * 0.8f) 0.60f else 0.26f
-    }
-
-    private val black: Typeface =
-        if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 900, false) else Typeface.DEFAULT_BOLD
-
-    // 자막 글씨 (웹 say): 상자 없이 900 굵기 흰 글씨 + 검은 테두리·그림자, 숫자+단위는 노랑(Rules.numParts). 25u(첫 장면 훅은 33u) → 21u 까지 줄이고, 그래도 길면 띄어쓰기에서 두 줄.
-    // 돌려줌 = 자막 높이 (위치 칩 자리 계산용)
-    internal fun say(c: Canvas, txt: String, y: Float, a: Float, big: Boolean = false): Float {
-        val W = Reel.W - side(y)
-        val max = W - 64 * U
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = black; textSize = (if (big) 33 else 25) * U }   // 첫 장면 훅은 33u
-        // 줄 나누기 판단은 한글 한 글자 = 글자 크기 폭으로 (웹 PC 맑은 고딕과 같게). 폰 글꼴은 한글이 좁아 웹은 두 줄인 자막이 한 줄에 작게 들어갔다
-        val wide = { s: String -> var t = 0f; s.codePoints().forEach { cp -> t += if (cp in 0xAC00..0xD7A3 || cp in 0x3131..0x318E) fill.textSize else fill.measureText(String(Character.toChars(cp))) }; t }
-        while (wide(txt) > max && fill.textSize > 21 * U) fill.textSize -= U
+    /** 자막 (웹 caption): 검은 테두리를 두른 큰 글씨가 톡 튀어나온다. 한 줄에 안 들어가면 줄이고, 그래도 길면 두 줄. t = 나온 지 몇 초, 돌려줌 = 실제로 놓인 자막의 윗변 */
+    internal fun caption(c: Canvas, txt: String, hi: String?, y: Float, big: Int, t: Float = 9f, base: Int = Color.WHITE, mark: Int = LIME, least: Int = 38): Float {
+        val max = W - side(y) - 48 * U
+        val fill = capPaint(big * U, base)
+        val wide = { s: String -> fill.measureText(s) }
+        val floor = (if (big > 40) least else 31) * U
+        while (wide(txt) > max && fill.textSize > floor) fill.textSize -= U
         var lines = listOf(txt)
         if (wide(txt) > max) {
-            val w = txt.split(" ")
-            val cut = (1 until w.size).map { k -> listOf(w.take(k).joinToString(" "), w.drop(k).joinToString(" ")) }
-                .minByOrNull { it.maxOf { z -> wide(z) } }
-            lines = if (cut != null && cut.maxOf { wide(it) } <= max) cut else Rules.wrapText(txt, max) { wide(it) }
+            fill.textSize = big * U
+            val q = txt.split(" ")
+            val cut = (1 until q.size).map { k -> listOf(q.take(k).joinToString(" "), q.drop(k).joinToString(" ")) }.minByOrNull { it.maxOf(wide) }
+            if (cut != null) {
+                while (cut.maxOf(wide) > max && fill.textSize > 26 * U) fill.textSize -= U
+                lines = cut
+            }
+            if (lines.maxOf(wide) > max) { fill.textSize = 28 * U; lines = Rules.wrapText(txt, max, wide) }
         }
-        val stroke = Paint(fill).apply {
-            style = Paint.Style.STROKE; strokeWidth = 5 * U; strokeJoin = Paint.Join.ROUND
-            color = Color.argb((224 * a).roundToInt(), 0, 0, 0)
-            setShadowLayer(5 * U, 0f, 0f, Color.argb((140 * a).roundToInt(), 0, 0, 0))
-        }
+        val size = fill.textSize
+        val w = if (lines.maxOf(wide) > 268 * U) W - side(y) else W.toFloat()          // 오른쪽 버튼 줄에 닿을 만큼 길 때만 왼쪽으로
+        val at = if (big > 45 && lines.size < 2) y else min(y, H * 0.64f - lines.size * size * 0.61f)   // 아래 35%는 인스타 글이 가린다
+        val lh = size * 1.22f
+        val k = min(1f, t / 0.16f)
+        val z = 0.8f + 0.2f * k + 0.07f * sin(Math.PI.toFloat() * k)
+        val a = min(1f, 0.75f + k)
+        val edge = Paint(fill).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeWidth = size * 0.24f; color = alpha(INK, a) }.shadow(3, 3, 0.5f * a)
         val fm = fill.fontMetrics
-        val lh = fill.textSize * 1.28f
-        lines.forEachIndexed { k, l ->
-            val yy = y + (k - (lines.size - 1) / 2f) * lh - (fm.ascent + fm.descent) / 2
-            var x = (W - fill.measureText(l)) / 2
-            for ((part, hi) in Rules.numParts(l)) {
-                c.drawText(part, x, yy, stroke)
-                fill.color = if (hi) Color.rgb(0xFF, 0xE1, 0x4D) else Color.WHITE
-                fill.alpha = (255 * a).roundToInt()
+        c.save()
+        c.translate(w / 2, at)
+        c.scale(z, z)
+        for (pass in 0..1) lines.forEachIndexed { j, l ->   // 테두리를 먼저 다 그려야 옆 글자를 덮지 않는다
+            val yy = (j - (lines.size - 1) / 2f) * lh - (fm.ascent + fm.descent) / 2
+            var x = -wide(l) / 2
+            if (pass == 0) c.drawText(l, x, yy, edge)
+            else for ((part, on) in Rules.hiParts(l, hi)) {
+                fill.color = alpha(if (on) mark else base, a)
                 c.drawText(part, x, yy, fill)
-                x += fill.measureText(part)
+                x += wide(part)
             }
         }
-        return lines.size * lh
+        c.restore()
+        return at - lines.size * lh / 2
     }
 
-    private fun box(c: Canvas, text: String, y: Float, size: Float, bg: Int, fg: Int, a: Float = 1f) {
-        val p = textPaint(size * U, fg).apply { alpha = (Color.alpha(fg) * a).roundToInt() }
-        val lines = Rules.wrapText(text, W - 56 * U) { p.measureText(it) }
-        val lh = size * 1.35f * U
-        val fm = p.fontMetrics
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg; alpha = (Color.alpha(bg) * a).roundToInt() }
-        lines.forEachIndexed { k, l ->
-            val w = p.measureText(l) + 20 * U
-            val yy = y + (k - (lines.size - 1) / 2f) * lh
-            c.drawRoundRect((W - w) / 2, yy - lh / 2, (W + w) / 2, yy + lh / 2, 6 * U, 6 * U, bgPaint)
-            c.drawText(l, W / 2f, yy + U - (fm.ascent + fm.descent) / 2, p)
+    private val SAVE = floatArrayOf(1f, -9f, 14f, -9f, 14f, 9f, 7.5f, 3.5f, 1f, 9f)    // 책갈피
+    private val SEND = floatArrayOf(0f, -4f, 17f, -9f, 10f, 9f, 6.5f, 1.5f)             // 종이비행기
+
+    /** 알약 칩 한 줄 (웹 chip). on = 떠오르는 정도 0~1, icon 이 있으면 끝 카드의 큰 알약 (흰 표 한가운데 = 176u) */
+    private fun chip(c: Canvas, txt: String, y: Float, bg: Int, fg: Int, on: Float, icon: FloatArray? = null) {
+        val a = on.coerceIn(0f, 1f)
+        if (a == 0f) return
+        val ic = if (icon != null) 24 * U else 0f
+        var fs = if (icon != null) 19 else 15
+        val p = capPaint(fs * U, alpha(fg, a))
+        while (p.measureText(txt) + ic > 262 * U && fs > 12) p.textSize = --fs * U
+        val tw = p.measureText(txt) + ic
+        val h = (if (icon != null) 34 else 28) * U
+        val w = tw + (if (icon != null) 32 else 24) * U
+        val z = 0.85f + 0.15f * a + 0.06f * sin(Math.PI.toFloat() * a)
+        c.save()
+        c.translate(if (icon != null) 176 * U else W / 2f, y)
+        c.scale(z, z)
+        c.drawRoundRect(-w / 2, -h / 2, w / 2, h / 2, h / 2, h / 2, brush(alpha(bg, a)).shadow(6, 2, 0.35f * a))
+        val x = -tw / 2
+        if (icon != null) c.drawPath(poly(icon.size / 2) { floatArrayOf(x + icon[it * 2] * U, icon[it * 2 + 1] * U) }, p)
+        mid(c, txt, x + ic, U, p)
+        c.restore()
+    }
+
+    /** 폭에 맞게 글자 크기를 줄인다 (가로로 누르지 않음) */
+    private fun shrink(p: Paint, txt: String, w: Float) = p.apply { textSize *= min(1f, w / measureText(txt).coerceAtLeast(1f)) }
+
+    private fun poly(n: Int, at: (Int) -> FloatArray) = Path().apply {
+        for (k in 0 until n) at(k).let { (x, y) -> if (k == 0) moveTo(x, y) else lineTo(x, y) }
+        close()
+    }
+
+    /** 위 가운데 ① 채소 (웹 stepChip) */
+    private fun stepChip(c: Canvas, n: Int, name: String, t: Float) {
+        val y = H * 0.185f
+        val a = min(1f, t / 0.2f)
+        val p = capPaint(17 * U, alpha(Color.WHITE, a))
+        val w = p.measureText(name) + 52 * U
+        val x = (W - w) / 2
+        c.drawRoundRect(x, y - 16 * U, x + w, y + 16 * U, 16 * U, 16 * U, brush(alpha(INK, a)))
+        c.drawCircle(x + 17 * U, y, 12 * U, brush(alpha(LIME, a)))
+        mid(c, "$n", x + 17 * U, y + U, capPaint(17 * U, alpha(INK, a), Paint.Align.CENTER))
+        mid(c, name, x + 36 * U, y + U, p)
+    }
+
+    /** 첫 장면 가격 스티커: 톱니 원 (웹 priceTag) */
+    private fun priceTag(c: Canvas, small: String, big: String, ad: Boolean) {
+        c.save()
+        c.translate(288 * U, (if (ad) 300 else 288) * U)   // 광고 글은 훅이 아래로 내려와 있어 조금 더 아래에
+        c.rotate(Math.toDegrees(-0.12).toFloat())
+        c.drawPath(poly(40) { k -> val r = (if (k % 2 == 1) 47 else 53) * U; val a = k * Math.PI.toFloat() / 20; floatArrayOf(cos(a) * r, sin(a) * r) }, brush(RED).shadow(8, 3, 0.4f))
+        mid(c, small, 0f, -15 * U, capPaint(15 * U, Color.WHITE, Paint.Align.CENTER), 78 * U)
+        mid(c, big, 0f, 9 * U, shrink(capPaint(24 * U, LIME, Paint.Align.CENTER), big, 76 * U))
+        c.restore()
+    }
+
+    private val CARE = Regex("^(주의|휴무|브레이크)")
+    private val WON = Regex("[0-9]\\s?[만천]?\\s?원")
+
+    /** 끝 '한 장 정리' (웹 reelCard): 흰 표(검은 머리 + [이름표, 값] 줄 + 방문 기준·계정) 아래에 저장 권유 → 보내기 권유가 차례로. 줄이 없으면 권유만 */
+    private fun card(c: Canvas, d: Draft, src: Bitmap?, t: Float) {
+        val rows = d.card.orEmpty().take(6)
+        val k = min(1f, t / 0.22f)
+        if (ok(src)) blurBg(c, src!!, d.blocks.size, 0.42f)
+        val head = Rules.draftStr(d, "cardHead") ?: if (!d.ad.isNullOrEmpty()) "저장해 두고 확인하세요" else "가기 전에 저장해 두세요"
+        val share = Rules.draftStr(d, "cardShare")
+        val name = Rules.draftStr(d, "cardName") ?: d.title
+        val turn = if (share != null) Rules.cardSec(d).toFloat() * 0.55f else 99f
+        var bottom = H * 0.44f
+        if (rows.isEmpty()) caption(c, name, null, H * 0.34f, 34, t)
+        else {
+            val x = 26 * U
+            val w = W - 60 * U
+            val top = 122 * U
+            val hh = 46 * U
+            val footTxt = Rules.draftStr(d, "cardFoot")
+            val foot = (if (footTxt != null) 20 else 8) * U
+            val vx = x + 70 * U
+            val vw = w - 82 * U
+            val big = (if (rows.size < 4) 21 else if (rows.size < 5) 19 else 17) * U   // 줄이 적으면 크게
+            val vp = capPaint(big, INK)
+            val vals = rows.map { r ->   // 값은 두 줄까지. 가격(각 3,000원)은 갈라지지 않게 띄어쓰기에서 나눈다
+                val v = r.getOrElse(1) { "" }
+                val q = v.split(" ")
+                if (q.size < 2 || vp.measureText(v) <= vw) return@map listOf(v)
+                var j = q.size - 1
+                while (j > 1 && vp.measureText(q.take(j).joinToString(" ")) > vw) j--
+                if (j > 1 && q[j - 1] == "각") j--
+                listOf(q.take(j).joinToString(" "), q.drop(j).joinToString(" "))
+            }
+            val units = vals.fold(0f) { a, v -> a + if (v.size > 1) 1.55f else 1f }
+            val rh = min(big * 2.18f, (H * 0.585f - top - hh - foot - 8 * U) / units)
+            val fs = min(big, rh * 0.5f)
+            val h = hh + 8 * U + units * rh + foot
+            bottom = top + h
+            if (k < 1f) c.saveLayerAlpha(null, (255 * k).roundToInt()) else c.save()
+            c.translate(0f, (1 - k) * 26 * U)
+            c.drawRoundRect(x + 4 * U, top + 5 * U, x + 4 * U + w, top + 5 * U + h, 16 * U, 16 * U, brush(alpha(Color.BLACK, 0.45f)))
+            c.drawRoundRect(x, top, x + w, top + h, 16 * U, 16 * U, brush(Color.WHITE))
+            c.drawPath(Path().apply { val r = 16 * U; addRoundRect(RectF(x, top, x + w, top + hh), floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f), Path.Direction.CW) }, brush(INK))
+            mid(c, name, x + w / 2, top + 12.5f * U, capPaint(13 * U, Color.WHITE, Paint.Align.CENTER), w - 30 * U)   // 웹 14u·21u: 폰 글꼴은 글자가 커서 두 줄이 맞닿아 조금 줄임
+            mid(c, "한 장 정리", x + w / 2, top + 32.5f * U, capPaint(19 * U, LIME, Paint.Align.CENTER))
+            vp.textSize = fs
+            val price = rows.indexOfFirst { WON.containsMatchIn(it.getOrElse(1) { "" }) }     // 대표 가격 = 첫 가격 줄
+            val line = brush(alpha(Color.BLACK, 0.12f))
+            var y = top + hh + 4 * U
+            rows.forEachIndexed { j, r ->
+                val label = r.getOrElse(0) { "" }
+                val h1 = rh * (if (vals[j].size > 1) 1.55f else 1f)
+                val m = y + h1 / 2
+                val care = CARE.containsMatchIn(label)
+                val a = ((t - 0.18f - 0.13f * j) / 0.18f).coerceIn(0f, 1f)                // 한 줄씩 왼쪽에서 (멈춘 그림처럼 보이지 않게)
+                if (a <= 0f) { y += h1; return@forEachIndexed }
+                if (a < 1f) c.saveLayerAlpha(x, y, x + w, y + h1, (255 * a).roundToInt()) else c.save()
+                c.translate(-10 * U * (1 - a) * (1 - a), 0f)
+                c.drawRoundRect(x + 11 * U, m - fs * 0.75f, x + 61 * U, m + fs * 0.75f, 6 * U, 6 * U, brush(if (care) RED else LIME))
+                mid(c, label, x + 36 * U, m + U * 0.6f, shrink(capPaint(fs * 0.82f, if (care) Color.WHITE else INK, Paint.Align.CENTER), label, 44 * U))
+                vp.color = if (care || j == price) RED else INK
+                vals[j].forEachIndexed { q, l -> mid(c, l, vx, m + (q - (vals[j].size - 1) / 2f) * fs * 1.22f + U * 0.6f, vp, vw) }
+                c.restore()
+                y += h1
+                if (j < rows.size - 1) c.drawRect(x + 11 * U, y, x + w - 11 * U, y + max(1f, U * 0.7f), line)
+            }
+            if (footTxt != null) mid(c, footTxt, x + w / 2, top + h - 11 * U, brush(0xFF666B73.toInt()).apply { typeface = semi; textSize = 10.5f * U; textAlign = Paint.Align.CENTER }, w - 24 * U)
+            c.restore()
         }
+        val y = min(bottom + 24 * U, H * 0.62f)
+        if (share != null && t >= turn) chip(c, share, y, RED, Color.WHITE, (t - turn) / 0.2f, SEND)
+        else chip(c, head, y, LIME, INK, (t - 0.3f - 0.13f * rows.size) / 0.2f, SAVE)
+        adMark(c, d)
     }
 
     /**
@@ -373,15 +458,15 @@ object Reel {
      * 크기: 넉넉한 폰은 인스타 권장 1080×1920·16Mbps, 그 밖은 720×1280·8Mbps (hd = null 이면 [canHd] 로 판단, 시험은 직접 지정).
      * onProgress(완료/전체) 는 메인 스레드에서 1% 바뀔 때마다. 실패 시 ReelError(문구).
      */
-    suspend fun makeMp4(ctx: Context, p: Post, hd: Boolean? = null, onProgress: (Float) -> Unit): File = Clip.heavy.withLock { make(ctx, p, hd, onProgress) }
+    suspend fun makeMp4(ctx: Context, p: Post, hd: Boolean? = null, voice: File? = null, onProgress: (Float) -> Unit): File = Clip.heavy.withLock { make(ctx, p, hd, voice, onProgress) }
 
-    private suspend fun make(ctx: Context, p: Post, hd: Boolean?, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
+    private suspend fun make(ctx: Context, p: Post, hd: Boolean?, voice: File?, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
         val d = p.draft
         if (d == null || d.blocks.isEmpty()) throw ReelError(FAIL)
         if (d.blocks.any { b -> sceneMedia(p, d, b)?.let { it.file.isEmpty() || !File(ctx.filesDir, it.file).isFile } == true })
             throw ReelError(if (p.media.any { it.file.isEmpty() && it.vr && !it.gone }) FETCHING else NO_SRC)
         val counts = d.blocks.map { (secOf(it).toDouble() * FPS).roundToInt().coerceAtLeast(0) }   // 장면 프레임 수 = round(sec×30)
-        val cardN = if (!Rules.hasCard(d)) 0 else (Rules.CARD_SEC * FPS).roundToInt()   // 정보 카드 프레임 = round(1.5×30)
+        val cardN = if (!Rules.hasCard(d)) 0 else (Rules.cardSec(d) * FPS).roundToInt()   // 끝 카드 프레임
         val total = counts.sum() + cardN
         if (total == 0) throw ReelError(FAIL)
         val first = hd ?: canHd(ctx)
@@ -392,7 +477,7 @@ object Reel {
         for ((k, t) in tries.withIndex()) {
             try {
                 stills = 0
-                val f = make(ctx, p, d, counts, cardN, total, t.first, t.second, onProgress)
+                val f = make(ctx, p, d, counts, cardN, total, t.first, t.second, voice, onProgress)
                 lowered = first && made < 1920
                 Log.i("Reel", "만든 크기 ${made * 9 / 16}×$made (시도 ${k + 1}${if (t.second) ", 천천히" else ""})")
                 return@withContext f
@@ -421,11 +506,11 @@ object Reel {
     /** 다 만든 뒤 알림에 붙일 말 (평소대로면 "") */
     val note: String get() = (if (stills > 0) " · 이 폰에서 못 읽는 영상 장면 ${stills}개는 멈춘 그림으로 넣었어요" else "") + (if (lowered) " · 이 폰에서는 720 으로 만들었어요" else "")
 
-    private suspend fun make(ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, hd: Boolean, safe: Boolean, onProgress: (Float) -> Unit): File {
+    private suspend fun make(ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, hd: Boolean, safe: Boolean, voice: File?, onProgress: (Float) -> Unit): File {
         val tmp = File(ctx.cacheDir, "reel_making.mp4")
         tmp.delete()
         try {
-            val out = encode(ctx, p, d, counts, cardN, total, tmp, hd, safe, onProgress)
+            val out = encode(ctx, p, d, counts, cardN, total, tmp, hd, safe, voice, onProgress)
             // 자체 점검: 인코더가 프레임을 많이 버렸으면(0.2초 넘게) 조용히 넘기지 않는다. 몇 장은 길이 점검이 허용 (소리와 0.2초 안)
             if (abs(out - total) > 6) { Log.w("Reel", "프레임 수 다름 out=$out total=$total"); throw ReelError("$FAIL (기록 F$out/$total)") }
             val r = MediaMetadataRetriever()
@@ -484,9 +569,9 @@ object Reel {
 
     /** 인코딩 본체. 돌려줌 = 먹서에 쓴 프레임 수 */
     private suspend fun encode(
-        ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, tmp: File, hd: Boolean, safe: Boolean, onProgress: (Float) -> Unit,
+        ctx: Context, p: Post, d: Draft, counts: List<Int>, cardN: Int, total: Int, tmp: File, hd: Boolean, safe: Boolean, voice: File?, onProgress: (Float) -> Unit,
     ): Int {
-        val sound = runCatching { sound(ctx, p, d, counts, total) }.getOrNull()   // 현장음 (R-02). 못 만들면 소리 없이
+        val sound = runCatching { sound(ctx, p, d, counts, total, voice) }.onFailure { if (it is ReelError) throw it }.getOrNull()   // 현장음 (R-02). 못 만들면 소리 없이
         val enc = try { MediaCodec.createEncoderByType(MIME) } catch (e: Exception) { throw ReelError(NO_ENCODER) }
         // 1080: 폰이 넉넉하고 이 인코더가 1080×1920 30fps 를 지원할 때만. 설정이 거절되면 720 으로 다시
         val caps = runCatching { enc.codecInfo.getCapabilitiesForType(MIME) }.getOrNull()
@@ -561,12 +646,12 @@ object Reel {
         var f = 0
         var lastPct = -1
         var posted = 0L
-        suspend fun put(i: Int, src: Bitmap?, j: Int, sec: Float, isVideo: Boolean, cx: Float? = null, tone: DoubleArray? = null) {
+        suspend fun put(i: Int, src: Bitmap?, j: Int, sec: Float, isVideo: Boolean, cx: Float? = null, tone: DoubleArray? = null, full: Float = 1f) {
             currentCoroutineContext().ensureActive()
             val c = surface.lockHardwareCanvas()
             try {
                 if (big) c.scale(1.5f, 1.5f)                                       // 720×1280 좌표로 그려 1080×1920 에 (글씨는 선명하게 다시 그려짐)
-                frame(c, d, i, src, j.toFloat() / FPS, sec, isVideo, cx, tone)
+                frame(c, d, i, src, j.toFloat() / FPS, sec, isVideo, cx, tone, full)
             } finally {
                 // HWUI 는 앞 프레임과 2ms 안에 들어온 프레임을 (줄이 밀려 있으면) 버린다 → 올리는 간격을 4ms 이상으로 (영상 13초에 최대 약 1.6초 늘어남)
                 val gap = (if (safe) 20_000_000L else 4_000_000L) - (System.nanoTime() - posted)   // 다시 만들 때는 20ms (인코더가 받을 틈)
@@ -586,14 +671,11 @@ object Reel {
 
         val decode = testDecode ?: { path, n, rot, us, rate, side, on -> Clip.decode(path, n, rot, us, rate, side, on) }
         var last: Bitmap? = null                                                   // 마지막 장면 그림 (정보 카드 바탕)
-        var lastCx: Float? = null                                                  // 마지막 장면 주인공 위치 (정보 카드도 같은 곳)
-        var tone: DoubleArray? = null                                              // 장면마다 명암 펴기 값 (영상은 첫 그림으로 정해 끝까지 같게, 정보 카드는 마지막 장면 것)
         try {
             for ((i, b) in d.blocks.withIndex()) {
                 val n = counts[i]
                 last = null
-                lastCx = null
-                tone = null
+                var tone: DoubleArray? = null                                      // 명암 펴기 값 (영상은 첫 그림으로 정해 끝까지 같게)
                 if (n == 0) continue
                 val sec = secOf(b)
                 val m = sceneMedia(p, d, b)
@@ -607,15 +689,15 @@ object Reel {
                         val rot = if (ok) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0 else 0
                         val durUs = if (ok) (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000 else -1L
                         val startUs = startUs(b, durUs, m.off)
-                        val rate = if (i == d.blocks.size - 1) Rules.SLOW else 1.0   // 마지막 영상 컷은 0.7배 느리게 (원본 시각 = 시작 + 출력 시각×0.7)
-                        val path = if (ok && b.whole != true) aimVideo(file, r, rot, startUs, minOf(sec * rate.toFloat(), Clip.MAX_FRAMES.toFloat() / FPS), aimX(b)) else null       // 녹화 전에 0.2초마다 주인공 위치를 미리 봄
-                        val cxAt = { j: Int -> path?.let { Aim.now(it, (minOf(j, Clip.MAX_FRAMES - 1).toFloat() / FPS * rate).toFloat()) } }   // 8초 뒤 멈춘 그림은 위치도 멈춤
+                        val path = if (ok) aimVideo(file, r, rot, startUs, minOf(sec, Clip.MAX_FRAMES.toFloat() / FPS), aimX(b)) else null       // 녹화 전에 0.2초마다 주인공 위치를 미리 봄
+                        val cxAt = { j: Int -> path?.let { Aim.now(it, minOf(j, Clip.MAX_FRAMES - 1).toFloat() / FPS) } }   // 8초 뒤 멈춘 그림은 위치도 멈춤
                         var j = 0
                         var cur: Bitmap? = null
                         var still: Float? = null
+                        var full = 1f                                                      // 720 으로 저장해도 미리보기와 똑같이 다가가게
                         try {
-                            decode(file, minOf(n, Clip.MAX_FRAMES), rot, startUs, rate, if (big) 1920 else 1280) { b -> cur = b; if (j == 0) tone = toneSee(b, true); put(i, b, j, sec, true, cxAt(j), tone); j++ }
-                            while (j < n) { put(i, cur, j, sec, true, cxAt(j), tone); j++ }   // 8초 넘는 장면은 마지막 그림 유지
+                            decode(file, minOf(n, Clip.MAX_FRAMES), rot, startUs, 1.0, if (big) 1920 else 1280) { b -> cur = b; if (j == 0) { tone = toneSee(b, true); full = fullOf(ctx, m, b) }; put(i, b, j, sec, true, cxAt(j), tone, full); j++ }
+                            while (j < n) { put(i, cur, j, sec, true, cxAt(j), tone, full); j++ }   // 8초 넘는 장면은 마지막 그림 유지
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: ReelError) {
@@ -624,28 +706,28 @@ object Reel {
                             Log.w("Reel", "영상 풀기 실패(${j}프레임, 천천히=$safe): ${e.message}")
                             if (!safe) throw e
                             stills++
-                            if (cur == null) { cur = grab(r, startUs, if (big) 1920 else 1280); still = aimSee(cur, aimX(b)); tone = toneSee(cur, true) }
-                            while (j < n) { put(i, cur, j, sec, true, cxAt(j) ?: still, tone); j++ }
+                            if (cur == null) { cur = grab(r, startUs, if (big) 1920 else 1280); still = aimSee(cur, aimX(b)); tone = toneSee(cur, true); full = fullOf(ctx, m, cur) }
+                            while (j < n) { put(i, cur, j, sec, true, cxAt(j) ?: still, tone, full); j++ }
                         }
                         last = cur
-                        lastCx = cxAt(n - 1) ?: still   // 마지막으로 보인 그림의 위치 (느린 장면은 원본 0.7×sec 시점)
                     } finally {
                         r.release()
                     }
                 } else {
-                    val src = m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, if (big) 1920 else 1440) }   // 사진은 장면마다 한 번 읽어 재사용
+                    val src = m?.src?.takeIf { it.isNotEmpty() }?.let { Images.load(ctx, it, if (big) 2560 else 1920) }?.apply { setHasMipMap(true) }   // 사진은 장면마다 한 번 읽어 재사용. 2배 넘게 줄여 그려도 자글거리지 않게
+                    val full = fullOf(ctx, m, src)
                     val cx = aimSee(src, aimX(b))
                     tone = toneSee(src, false)
-                    for (j in 0 until n) put(i, src, j, sec, false, cx, tone)
+                    for (j in 0 until n) put(i, src, j, sec, false, cx, tone, full)
                     last = src
-                    lastCx = cx
                 }
             }
-            for (j in 0 until cardN) put(d.blocks.size, last, j, Rules.CARD_SEC.toFloat(), false, lastCx, tone)
+            for (j in 0 until cardN) put(d.blocks.size, last, j, Rules.cardSec(d).toFloat(), false)
             enc.signalEndOfInputStream()
             drain(true, 0)
             return out
         } finally {
+            snaps[1] = null
             runCatching { enc.stop() }
             runCatching { enc.release() }
             runCatching { surface.release() }
@@ -655,7 +737,7 @@ object Reel {
     }
 
     /** 영상 장면들의 원래 소리를 장면 자리에 깔고 배경 음악(p.music)을 더한 AAC (둘 다 없으면 null = 소리 없는 영상) */
-    private fun sound(ctx: Context, p: Post, d: Draft, counts: List<Int>, total: Int): Pair<MediaFormat, List<Sound.Sample>>? {
+    private fun sound(ctx: Context, p: Post, d: Draft, counts: List<Int>, total: Int, voice: File?): Pair<MediaFormat, List<Sound.Sample>>? {
         val parts = mutableListOf<Sound.Part>()
         var f = 0
         for ((i, b) in d.blocks.withIndex()) {
@@ -664,18 +746,25 @@ object Reel {
                 val path = File(ctx.filesDir, m.file).path
                 val r = MediaMetadataRetriever()
                 val durUs = try { r.setDataSource(path); (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000 } catch (e: Exception) { -1L } finally { r.release() }
-                parts += Sound.Part(path, startUs(b, durUs, m.off), (f.toLong() * Sound.RATE / FPS).toInt(), (minOf(counts[i], Clip.MAX_FRAMES).toLong() * Sound.RATE / FPS).toInt(), if (i == d.blocks.size - 1) Rules.SLOW else 1.0)
+                parts += Sound.Part(path, startUs(b, durUs, m.off), (f.toLong() * Sound.RATE / FPS).toInt(), (minOf(counts[i], Clip.MAX_FRAMES).toLong() * Sound.RATE / FPS).toInt())
             }
             f += counts[i]
         }
         val n = (total.toLong() * Sound.RATE / FPS).toInt()
         val pcm = if (parts.isEmpty()) null else Sound.mix(parts, n)
         val music = p.music.orEmpty()   // 부르는 쪽이 기본값(마지막에 고른 곡)까지 채워 넘긴다 (Store.musicOf)
-        if (music.isEmpty()) return pcm?.let { Sound.aac(it) }
+        if (music.isEmpty() && voice == null) return pcm?.let { Sound.aac(it) }
         val out = pcm ?: ShortArray(n)
         // 배경 음악: 영상 장면이 있으면 현장음 아래로 작게 0.25, 사진만이면 0.8. 못 불러오면 음악 없이
-        val ok = runCatching { Sound.bed(ctx, music, out, if (parts.isNotEmpty()) 0.25f else 0.8f) }.getOrDefault(false)
-        return if (ok || pcm != null) Sound.aac(out) else null
+        // 영상 + 음성이면 음악은 음성 뒤에 깐다: 말하는 동안 현장음만 줄이고 음악은 0.25 그대로 (함께 줄이면 음악이 안 들리고 말 사이가 비었다, 릴스회의_V05)
+        val late = voice != null && parts.isNotEmpty()
+        val bed = { runCatching { Sound.bed(ctx, music, out, if (parts.isNotEmpty()) 0.25f else 0.8f) }.getOrDefault(false) }
+        var ok = !late && bed()
+        // 음성: 말하는 동안 음악·현장음을 줄이고 그 위에. 골랐는데 못 넣으면 소리 없는 영상 대신 알린다
+        if (voice != null && !runCatching { Voice.into(voice, out) }.getOrDefault(false)) throw ReelError("음성 파일을 열지 못했어요 · 초안의 [음성]에서 다시 만들어 주세요")
+        if (late) ok = bed()
+        if (ok || voice != null) Sound.fx(ctx, d, counts.map { it * Sound.RATE / FPS }, out)
+        return if (ok || pcm != null || voice != null) Sound.aac(out) else null
     }
 
     // ---------- 주인공 따라가기 (웹 rules.js aimCols·aimAt·aimPath 와 같은 계산, golden aim.json 으로 검사. 2026-12-20) ----------
@@ -700,6 +789,19 @@ object Reel {
         if (sm !== src) sm.recycle()
         return px
     }
+
+    /** 원본이 읽은 그림보다 몇 배 큰지 (웹 fitPic 의 _full): 다가가는 한도를 원본으로 재야 작게 읽은 미리보기도 저장한 영상과 똑같이 다가간다. 영상은 1920 으로 푸니 그만큼까지만 */
+    internal fun fullOf(ctx: Context, m: Media?, src: Bitmap?): Float = runCatching {
+        if (m == null || !ok(src)) return 1f
+        val side = if (m.kind == "영상" && m.file.isNotEmpty()) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(File(ctx.filesDir, m.file).path)
+                min(1920, max(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt(), r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()))
+            } finally { r.release() }
+        } else BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(File(ctx.filesDir, m.src!!).path, this) }.let { max(it.outWidth, it.outHeight) }
+        max(1f, side.toFloat() / max(src!!.width, src.height))
+    }.getOrDefault(1f)
 
     /** 이 장면의 명암 펴기 값 (웹 toneSee) */
     internal fun toneSee(src: Bitmap?, video: Boolean): DoubleArray? = runCatching { if (ok(src)) Aim.tone(aimPx(src!!), video) else null }.getOrNull()

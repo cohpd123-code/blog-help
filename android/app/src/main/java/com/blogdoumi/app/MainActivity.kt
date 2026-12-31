@@ -39,6 +39,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var afterMic: () -> Unit = {}
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val then = afterMic
+        afterMic = {}
+        when {
+            ok -> then()
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) -> {
+                store.toast("설정 → 권한 → 마이크를 허용으로 바꾼 뒤 다시 눌러 주세요", 8000)
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+            }
+            else -> store.toast("녹음하려면 마이크를 허용해 주세요", 4000)
+        }
+    }
+
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }   // 거절해도 앱은 그대로
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +66,10 @@ class MainActivity : ComponentActivity() {
         store.onAskStorage = { then ->
             afterStorage = then
             askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        store.onAskMic = { then ->
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) then()
+            else { afterMic = then; askMic.launch(Manifest.permission.RECORD_AUDIO) }
         }
         store.inSplit = { isInMultiWindowMode }
         store.launch = { startActivity(it) }
@@ -84,6 +102,7 @@ class MainActivity : ComponentActivity() {
         store.onPick = {}
         store.onOpenBackup = {}
         store.onAskStorage = {}
+        store.onAskMic = {}
         store.onAskNotify = {}
         store.inSplit = { false }
         store.launch = { application.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

@@ -53,6 +53,31 @@ class RulesTest {
         assertTrue(Rules.reblur(q, map) { null } === q && Rules.reblur(p, map) { null } === p)
     }
 
+    /** 릴스 화면 모양 V03 의 글자 규칙 (정답 = 웹 app.js beatsOf·hiParts·cardSec·fxOf 를 그대로 돌린 값) */
+    @Test fun reelLookRules() {
+        fun beats(t: String, hi: String? = null, sec: Float = 2.4f) = Rules.beatsOf(t, sec, hi).joinToString("|")
+        assertEquals("태백에만 있는|물닭갈비", beats("태백에만 있는 물닭갈비", "물닭갈비"))
+        assertEquals("태백에만|있는 물닭갈비", beats("태백에만 있는 물닭갈비"))
+        assertEquals("사리 추가|각 3,000원", beats("사리 추가 각 3,000원", "3,000원"))
+        assertEquals("잠깐!|반만 먹은 거예요", beats("잠깐! 반만 먹은 거예요", "반만"))
+        assertEquals("잠깐!|물", beats("잠깐! 물"))
+        assertEquals("채소부터 듬뿍", beats("채소부터 듬뿍", "듬뿍"))
+        assertEquals("마무리는 꼭|볶음밥", beats("마무리는 꼭 볶음밥", "볶음밥"))          // 8~9자는 색 낱말이 뒤에 있을 때만 나눈다
+        assertEquals("마무리는 꼭 볶음밥", beats("마무리는 꼭 볶음밥"))
+        assertEquals("태백에만 있는 물닭갈비", beats("태백에만 있는 물닭갈비", sec = 1.4f))   // 짧은 장면은 나누지 않음
+        assertEquals("", beats(""))
+        assertEquals(listOf("태백 " to false, "물닭갈비" to true, "!" to false), Rules.hiParts("태백 물닭갈비!", "물닭갈비"))
+        assertEquals(listOf("보글보글 5분" to false), Rules.hiParts("보글보글 5분", "듬뿍"))   // 색 낱말이 다른 줄에 있으면 숫자도 안 칠한다
+        assertEquals(listOf("보글보글 " to false, "5분" to true), Rules.hiParts("보글보글 5분", null))
+        val d = Draft(kind = "reels", blocks = listOf(Block(1), Block(1, extra = """{"stop":true}"""), Block(1, extra = """{"step":"채소"}"""), Block(1)))
+        assertEquals(listOf("", "thud", "pop", "whoosh", "ding"), (0..4).map { Rules.fxOf(d, it) })
+        fun sec(x: String?) = Rules.cardSec(d.copy(extra = x))
+        assertEquals(listOf(2.8, 2.8, 4.5, 8.0, 1.0, 2.8), listOf(null, "{}", """{"cardSec":4.5}""", """{"cardSec":99}""", """{"cardSec":0.2}""", """{"cardSec":null}""").map(::sec))
+        assertEquals(13, Rules.secs(d.copy(extra = """{"cardSec":4.5,"cardShare":"보내기"}""")))
+        assertNull(Rules.badge(d.copy(extra = """{"badge":["1인분"]}""")))
+        assertNull(Rules.draftStr(d.copy(extra = """{"tease":null}"""), "tease"))
+    }
+
     // ---------- 공통 정답 견본 (9.1) ----------
     // 3.7: exportText·exportCaption·pieces·categoryOf·rhythm·monthly·portfolio·resultReport 는 앱이 rules.js 로 돌린다.
     // 그 정답 비교는 가상 폰 시험 RulesJsTest(다리 golden), 여기서는 rules.js 판 확인과 결과 해석만 본다. 예전 Kotlin 은 얼려서 비교하지 않음
